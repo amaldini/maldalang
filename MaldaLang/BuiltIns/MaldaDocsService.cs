@@ -111,6 +111,67 @@ public static class MaldaDocsService
             // Ignore unreadable CWD.
         }
 
+        foreach (var pathDir in EnumeratePathMaldaDirectories(System.Environment.GetEnvironmentVariable("PATH")))
+            seeds.Add(pathDir);
+
+        return ResolveMaldaHomeFromSeeds(seeds);
+    }
+
+    internal static List<string> EnumeratePathMaldaDirectories(string? pathEnv)
+    {
+        var results = new List<string>();
+        if (string.IsNullOrWhiteSpace(pathEnv))
+            return results;
+
+        var candidateNames = OperatingSystem.IsWindows()
+            ? new[] { "malda.exe", "malda.bat", "malda.cmd", "malda" }
+            : new[] { "malda" };
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var rawEntry in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var entry = rawEntry.Trim().Trim('"');
+            if (string.IsNullOrWhiteSpace(entry))
+                continue;
+
+            foreach (var name in candidateNames)
+            {
+                string candidate;
+                try
+                {
+                    candidate = Path.Combine(entry, name);
+                }
+                catch
+                {
+                    continue;
+                }
+
+                if (!File.Exists(candidate))
+                    continue;
+
+                if (seen.Add(entry))
+                    results.Add(entry);
+
+                try
+                {
+                    var target = File.ResolveLinkTarget(candidate, returnFinalTarget: true);
+                    var targetDir = target?.FullName != null ? Path.GetDirectoryName(target.FullName) : null;
+                    if (!string.IsNullOrWhiteSpace(targetDir) && seen.Add(targetDir))
+                        results.Add(targetDir);
+                }
+                catch
+                {
+                    // Ignore unreadable symlink targets.
+                }
+                break;
+            }
+        }
+
+        return results;
+    }
+
+    internal static MaldaDocsRoot? ResolveMaldaHomeFromSeeds(IEnumerable<string> seeds)
+    {
         var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var seed in seeds)
         {

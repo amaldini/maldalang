@@ -234,4 +234,38 @@ public class MaldaDocsToolTests : TestBase
             if (Directory.Exists(externalDir)) Directory.Delete(externalDir, true);
         }
     }
+
+    [Fact]
+    public void MaldaDocs_ResolveMaldaHome_DiscoversInstallFromPathWhenMaldaHomeUnset()
+    {
+        var fakeInstall = Path.Combine(Path.GetTempPath(), "malda_path_discover_" + Guid.NewGuid().ToString("N"));
+        var binDir = Path.Combine(fakeInstall, "bin");
+        var llmDir = Path.Combine(fakeInstall, "docs", "llm");
+        try
+        {
+            Directory.CreateDirectory(binDir);
+            Directory.CreateDirectory(llmDir);
+            var exeName = OperatingSystem.IsWindows() ? "malda.exe" : "malda";
+            File.WriteAllText(Path.Combine(binDir, exeName), "");
+            File.WriteAllText(Path.Combine(llmDir, "malda-syntax.md"), "# MALDA Syntax\n");
+
+            var fakePath = string.Join(Path.PathSeparator, new[]
+            {
+                Path.Combine(fakeInstall, "nonexistent"),
+                binDir
+            });
+
+            var seeds = MaldaDocsService.EnumeratePathMaldaDirectories(fakePath).ToList();
+            Assert.Contains(binDir, seeds);
+
+            var resolved = MaldaDocsService.ResolveMaldaHomeFromSeeds(seeds);
+            Assert.NotNull(resolved);
+            Assert.Equal(Path.GetFullPath(fakeInstall), resolved!.Value.HomeDir);
+            Assert.Equal(Path.GetFullPath(llmDir), resolved.Value.LlmDir);
+        }
+        finally
+        {
+            if (Directory.Exists(fakeInstall)) Directory.Delete(fakeInstall, true);
+        }
+    }
 }
