@@ -345,9 +345,9 @@ public partial class CSharpTranspiler
         _output.AppendLine("{");
         _indentLevel++;
         WriteIndent();
-        _output.AppendLine("var idx = (int)CoerceToInt(index);");
+        _output.AppendLine("var idx = RequireArrayIndex(index);");
         WriteIndent();
-        _output.AppendLine("if (idx < 0 || idx >= arr.Count) throw new IndexOutOfRangeException($\"Index {idx} out of range for array with length {arr.Count}\");");
+        _output.AppendLine("if (idx < 0 || idx >= arr.Count) throw new InvalidOperationException(\"Array index out of bounds.\");");
         WriteIndent();
         _output.AppendLine("return arr[idx];");
         _indentLevel--;

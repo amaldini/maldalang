@@ -186,7 +186,7 @@ public partial class CSharpTranspiler
         WriteIndent();
         _output.AppendLine("if (value is MaldaLang.BuiltIns.TypedBufferInstance typedBuffer)");
         WriteIndent();
-        _output.AppendLine("    return UnwrapRuntimeValue(typedBuffer.GetAt((int)CoerceToInt(index)));");
+        _output.AppendLine("    return UnwrapRuntimeValue(typedBuffer.GetAt(RequireArrayIndex(index)));");
         _output.AppendLine();
         WriteIndent();
         _output.AppendLine("// Arrays: integer index");
@@ -198,7 +198,7 @@ public partial class CSharpTranspiler
         WriteIndent();
         _output.AppendLine("var arr = GetArray(value);");
         WriteIndent();
-        _output.AppendLine("int i = (int)CoerceToInt(index);");
+        _output.AppendLine("int i = RequireArrayIndex(index);");
         WriteIndent();
         _output.AppendLine("if (i < 0 || i >= arr.Count)");
         WriteIndent();
@@ -240,7 +240,7 @@ public partial class CSharpTranspiler
         _output.AppendLine("}");
         _output.AppendLine();
         WriteIndent();
-        _output.AppendLine("throw new InvalidOperationException(\"Only arrays and dictionaries can be indexed in compiled code.\");");
+        _output.AppendLine("throw new InvalidOperationException(\"Only arrays can be indexed with integers, or objects/dictionaries can be indexed with strings.\");");
         _indentLevel--;
         WriteIndent();
         _output.AppendLine("}");
@@ -315,7 +315,7 @@ public partial class CSharpTranspiler
         WriteIndent();
         _output.AppendLine("{");
         WriteIndent();
-        _output.AppendLine("    typedBuffer.SetAt((int)CoerceToInt(index), ToRuntimeValue(newValue));");
+        _output.AppendLine("    typedBuffer.SetAt(RequireArrayIndex(index), ToRuntimeValue(newValue));");
         WriteIndent();
         _output.AppendLine("    return;");
         WriteIndent();
@@ -331,7 +331,7 @@ public partial class CSharpTranspiler
         WriteIndent();
         _output.AppendLine("var arr = GetArray(value);");
         WriteIndent();
-        _output.AppendLine("int i = (int)CoerceToInt(index);");
+        _output.AppendLine("int i = RequireArrayIndex(index);");
         WriteIndent();
         _output.AppendLine("if (i < 0)");
         WriteIndent();
@@ -383,7 +383,7 @@ public partial class CSharpTranspiler
         _output.AppendLine("}");
         _output.AppendLine();
         WriteIndent();
-        _output.AppendLine("throw new InvalidOperationException(\"Only arrays and dictionaries can be indexed in compiled code.\");");
+        _output.AppendLine("throw new InvalidOperationException(\"Only arrays can be indexed.\");");
         _indentLevel--;
         WriteIndent();
         _output.AppendLine("}");

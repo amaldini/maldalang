@@ -250,26 +250,28 @@ public partial class CSharpTranspiler
                 }
                 break;
             case "int":
-                var intArgumentNeedsAsync = arguments.Count > 0 && ExpressionContainsAwaitingCall(arguments[0]);
+                if (arguments.Count != 1)
+                {
+                    _output.Append("RuntimeHelpers.IntBuiltinArity()");
+                    break;
+                }
+                var intArgumentNeedsAsync = ExpressionContainsAwaitingCall(arguments[0]);
                 if (ProfilingEnabled && !intArgumentNeedsAsync)
                 {
-                    _output.Append("MaldaProfiler.ProfileBuiltIn<object>(\"int\", () => RuntimeHelpers.CoerceToInt(");
-                    if (arguments.Count > 0)
-                        TranspileExpression(arguments[0]);
+                    _output.Append("MaldaProfiler.ProfileBuiltIn<object>(\"int\", () => RuntimeHelpers.IntBuiltin(");
+                    TranspileExpression(arguments[0]);
                     _output.Append("))");
                 }
                 else if (ProfilingEnabled)
                 {
-                    _output.Append("await MaldaProfiler.ProfileBuiltInAsync<object>(\"int\", async () => RuntimeHelpers.CoerceToInt(");
-                    if (arguments.Count > 0)
-                        TranspileExpression(arguments[0]);
+                    _output.Append("await MaldaProfiler.ProfileBuiltInAsync<object>(\"int\", async () => RuntimeHelpers.IntBuiltin(");
+                    TranspileExpression(arguments[0]);
                     _output.Append("))");
                 }
                 else
                 {
-                    _output.Append("RuntimeHelpers.CoerceToInt(");
-                    if (arguments.Count > 0)
-                        TranspileExpression(arguments[0]);
+                    _output.Append("RuntimeHelpers.IntBuiltin(");
+                    TranspileExpression(arguments[0]);
                     _output.Append(")");
                 }
                 break;

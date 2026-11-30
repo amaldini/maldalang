@@ -177,7 +177,7 @@ Used by `if`, `while`, `&&`, `||`, and `not`.
 
 ### 7.4 Builtin coercions
 
-Tier 1 builtins such as `int()`, `float()`, and `string()` perform explicit conversion and may throw on invalid input. They are **not** implicit coercions in expressions unless documented for a specific builtin. `int()` of a string that is not a decimal integer in the 32-bit range returns `0`.
+Tier 1 builtins such as `int()`, `float()`, and `string()` perform explicit conversion and may throw on invalid input. They are **not** implicit coercions in expressions unless documented for a specific builtin. `int()` of a string that is not a decimal integer in the 32-bit range returns `0`. `int()` of a bool, `null`, or any other non-number throws with message `Cannot convert to int`. A float truncates toward zero. A magnitude outside the 32-bit range, and a non-finite float, become `-2147483648` (the unchecked cast to `int.MinValue`).
 
 ### 7.5 Evaluation order
 

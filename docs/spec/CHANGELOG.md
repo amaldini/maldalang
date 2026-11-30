@@ -107,6 +107,11 @@ Optional packs and platform hosts are versioned **separately** from Tier 0. Pack
 
 ### [Unreleased]
 
+#### Fixed (PATCH — one error text on every backend)
+
+- An array read outside `0 .. length-1`, division or remainder by `0` / `0.0`, and `/=` by zero throw `Array index out of bounds.` or `Division by zero.` on the interpreter, C# and JavaScript. A write past the end pads with `null` (a negative index still throws, and `a[i] += 1` throws when the read does). Indexing a string throws; an index that is not a whole number throws `Array index must be an integer.`
+- `int("abc")` stays `0` on every backend (spec §7.4). `int(true)` and `int(null)` throw `Cannot convert to int`. `int(1e20)` is `-2147483648` on every backend, the unchecked 32-bit cast, where JavaScript used to wrap the low 32 bits.
+
 #### Changed (examples — single-source SDF kernels, G23c)
 
 - `Examples/Games/three_sdf_interpreter.malda` and `Examples/Games/three_sdf_invaders.malda` no longer keep hand-written host copies of their distance functions. The interpreter example picks the surface under the mouse through `glsl.host("sceneDistance", material)`, the same bytecode walk the pixels run, in place of `cpuSceneDistance`. The invaders example tests and carves its shields with the shader's own `sdShield` and a new `cutDistance` kernel (the cut formula `evalOp` used inline) in place of `cpuShield`, and calls `shapeRadius` in place of `boundRadius`. Both declare their opcodes, shape kinds and limits once as top-level MALDA consts instead of repeating them in a `consts:` list. Old and new host code were compared in Node before the old code was deleted (worst difference 9e-16). Examples only; no language or runtime change.

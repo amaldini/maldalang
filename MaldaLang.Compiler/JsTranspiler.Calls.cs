@@ -198,9 +198,7 @@ public partial class JsTranspiler
                 transpiled = "mlRuntime.actors.receiveAsync()";
                 return true;
             case "int":
-                transpiled = arguments.Count == 0
-                    ? "mlRuntime.coerceToInt(0)"
-                    : $"mlRuntime.coerceToInt({TranspileExpression(arguments[0])})";
+                transpiled = $"mlRuntime.intBuiltin({JoinArguments(arguments)})";
                 return true;
             case "float":
                 transpiled = arguments.Count == 0

@@ -326,7 +326,7 @@ public partial class CSharpTranspiler
                 {
                     _output.Append("{ var __typedArr = RuntimeHelpers.CoerceToDoubleList(");
                     TranspileExpression(arrayAccess.Array);
-                    _output.Append("); var __typedIdx = (int)RuntimeHelpers.CoerceToInt(");
+                    _output.Append("); var __typedIdx = RuntimeHelpers.RequireArrayIndex(");
                     TranspileExpression(arrayAccess.Index);
                     _output.Append("); if (__typedIdx < 0 || __typedIdx >= __typedArr.Count) throw new InvalidOperationException(\"Array index out of bounds.\"); __typedArr[__typedIdx] = (double)RuntimeHelpers.CoerceToFloat(");
                     TranspileExpression(assignment.Value);
@@ -337,7 +337,7 @@ public partial class CSharpTranspiler
                     var opString = GetOperatorString(assignment.Operator);
                     _output.Append("{ var __typedArr = RuntimeHelpers.CoerceToDoubleList(");
                     TranspileExpression(arrayAccess.Array);
-                    _output.Append("); var __typedIdx = (int)RuntimeHelpers.CoerceToInt(");
+                    _output.Append("); var __typedIdx = RuntimeHelpers.RequireArrayIndex(");
                     TranspileExpression(arrayAccess.Index);
                     _output.Append("); if (__typedIdx < 0 || __typedIdx >= __typedArr.Count) throw new InvalidOperationException(\"Array index out of bounds.\"); __typedArr[__typedIdx] = __typedArr[__typedIdx] ");
                     _output.Append(opString);

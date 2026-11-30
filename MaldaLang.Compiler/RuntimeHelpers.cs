@@ -28,6 +28,64 @@ public static class RuntimeHelpers
         };
     }
 
+    /// <summary>
+    /// <c>int()</c> as the interpreter implements it. A string that is not a decimal integer
+    /// gives 0. A bool, null, or any other non-number throws. A float truncates toward zero.
+    /// </summary>
+    public static object IntBuiltinArity() =>
+        throw new InvalidOperationException("int() expects 1 argument");
+
+    public static object IntBuiltin(object? value)
+    {
+        value = UnwrapRuntimeValue(value);
+        switch (value)
+        {
+            case int i:
+                return i;
+            case long l when l >= int.MinValue && l <= int.MaxValue:
+                return (int)l;
+            case long:
+                throw new OverflowException("Value was either too large or too small for an Int32.");
+            case double:
+            case float:
+                return (int)Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture);
+            case string s:
+                return int.TryParse(s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsed) ? parsed : 0;
+            default:
+                throw new InvalidOperationException("Cannot convert to int");
+        }
+    }
+
+    /// <summary>
+    /// Array index with the interpreter's rule: an int, or a whole-valued float in the 32-bit
+    /// range. A fractional float or a numeric string is an error, not a truncation.
+    /// </summary>
+    public static int RequireArrayIndex(object? index)
+    {
+        var value = UnwrapRuntimeValue(index);
+        switch (value)
+        {
+            case int i:
+                return i;
+            case long l when l >= int.MinValue && l <= int.MaxValue:
+                return (int)l;
+            case double d when IsWholeInt(d):
+                return (int)d;
+            case float f when IsWholeInt(f):
+                return (int)f;
+            default:
+                throw new InvalidOperationException("Array index must be an integer.");
+        }
+    }
+
+    private static bool IsWholeInt(double value)
+    {
+        if (!double.IsFinite(value))
+            return false;
+        var truncated = Math.Truncate(value);
+        return value == truncated && value >= int.MinValue && value <= int.MaxValue;
+    }
+
     public static object CoerceToFloat(object? value)
     {
         if (value == null) return 0.0;
@@ -757,7 +815,7 @@ public static class RuntimeHelpers
         if (IsArray(value))
         {
             var arr = GetArray(value);
-            int i = (int)CoerceToInt(index);
+            int i = RequireArrayIndex(index);
             if (i < 0 || i >= arr.Count)
                 throw new InvalidOperationException("Array index out of bounds.");
             return arr[i];
@@ -777,7 +835,7 @@ public static class RuntimeHelpers
             return UnwrapRuntimeValue(rv);
         }
 
-        throw new InvalidOperationException("Only arrays and dictionaries can be indexed in compiled code.");
+        throw new InvalidOperationException("Only arrays can be indexed with integers, or objects/dictionaries can be indexed with strings.");
     }
 
     public static void SetIndexed(object? target, object? index, object? newValue)
@@ -788,7 +846,7 @@ public static class RuntimeHelpers
         if (IsArray(value))
         {
             var arr = GetArray(value);
-            int i = (int)CoerceToInt(index);
+            int i = RequireArrayIndex(index);
             if (i < 0)
                 throw new InvalidOperationException("Array index out of bounds.");
             // A write past the end pads with null, as on the interpreter.
@@ -814,7 +872,7 @@ public static class RuntimeHelpers
             return;
         }
 
-        throw new InvalidOperationException("Only arrays and dictionaries can be indexed in compiled code.");
+        throw new InvalidOperationException("Only arrays can be indexed.");
     }
 
     public static GraphInstance GetGraph(object? value)

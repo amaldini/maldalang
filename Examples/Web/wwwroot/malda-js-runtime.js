@@ -17,6 +17,29 @@
     return 0;
   }
 
+  // int(x): the interpreter's builtin, not the internal coerceToInt sink. A finite number
+  // truncates toward zero and rejects a value outside the 32-bit range; a string that is not
+  // a decimal integer gives 0; a bool, null, or anything else throws.
+  function intBuiltin(value) {
+    if (arguments.length !== 1) {
+      throw new Error("int() expects 1 argument");
+    }
+    if (typeof value === "number") {
+      // Unchecked (int) cast: out of range and non-finite values become int.MinValue.
+      if (!Number.isFinite(value) || value <= -2147483649 || value >= 2147483648) {
+        return -2147483648;
+      }
+      return Math.trunc(value);
+    }
+    if (typeof value === "string") {
+      const text = value.trim();
+      if (!/^[+-]?\d+$/.test(text)) return 0;
+      const parsed = Number(text);
+      return parsed >= -2147483648 && parsed <= 2147483647 ? parsed : 0;
+    }
+    throw new Error("Cannot convert to int");
+  }
+
   // Infinity and NaN are real floats (as in the interpreter/C#): pass them through instead of
   // zeroing them, since every transpiled arithmetic operator goes through this helper.
   function coerceToFloat(value) {
@@ -1267,8 +1290,8 @@
   }
 
   // Array reads and writes with the interpreter's checks: a read outside 0..length-1 throws,
-  // and a write past the end pads with null (JavaScript would leave holes). Other values
-  // (dicts, strings, host objects) keep plain JavaScript indexing.
+  // and a write past the end pads with null (JavaScript would leave holes). A string is not
+  // indexable. Dicts and host objects keep plain JavaScript indexing.
   function arrayIndex(index) {
     if (typeof index !== "number" || !Number.isInteger(index)) {
       throw new Error("Array index must be an integer.");
@@ -1290,6 +1313,9 @@
   }
 
   function getIndexOther(object, index) {
+    if (typeof object === "string") {
+      throw new Error("Only arrays can be indexed with integers, or objects/dictionaries can be indexed with strings.");
+    }
     if (isBuffer(object)) {
       return object[bufIndex(object, index)];
     }
@@ -1312,6 +1338,9 @@
   }
 
   function setIndexOther(object, index, value) {
+    if (typeof object === "string") {
+      throw new Error("Only arrays can be indexed.");
+    }
     if (isBuffer(object)) {
       const i = bufIndex(object, index);
       object[i] = bufRequireNumber(object, value);
@@ -5923,6 +5952,7 @@
 
   const runtime = {
     coerceToInt,
+    intBuiltin,
     coerceToFloat,
     coerceToString,
     formatValue,
