@@ -1,0 +1,79 @@
+{
+  "examples": [
+    {
+      "name": "Simple Step",
+      "description": "Minimal workflow with a single step",
+      "file": "simple_step.malda",
+      "track": "ai-builder",
+      "difficulty": "beginner",
+      "minutes": 8,
+      "concepts": ["workflow", "step"],
+      "prerequisites": ["Basics/functions.malda"],
+      "learningGoal": "See the smallest durable workflow declaration.",
+      "expectedOutput": "Declares a one-step workflow (use retry_and_inspect to run and inspect).",
+      "next": "Workflows/determinism_helpers.malda",
+      "documentationPath": "/?lesson=build-ai-apps#lesson-build-ai-apps",
+      "documentationTitle": "Durable Workflows"
+    },
+    {
+      "name": "Determinism Helpers",
+      "description": "now() inside a helper is allowed in a step; the same helper from the workflow body is WF1001",
+      "file": "determinism_helpers.malda",
+      "track": "ai-builder",
+      "difficulty": "beginner",
+      "minutes": 8,
+      "concepts": ["workflow", "step", "WF1001", "call-graph"],
+      "prerequisites": ["Workflows/simple_step.malda"],
+      "learningGoal": "See that workflow determinism follows in-file helpers, not only direct built-in names.",
+      "expectedOutput": "Prints instance id and COMPLETED status after stamping the clock inside a step.",
+      "next": "Workflows/retry_and_inspect.malda",
+      "documentationPath": "/?lesson=build-ai-apps#lesson-build-ai-apps",
+      "documentationTitle": "Durable Workflows"
+    },
+    {
+      "name": "Retry and Inspect",
+      "description": "startWorkflow with retry, inspect FAILED instances, peek dead letters",
+      "file": "retry_and_inspect.malda",
+      "track": "ai-builder",
+      "difficulty": "intermediate",
+      "minutes": 15,
+      "concepts": ["startWorkflow", "retry", "listWorkflows", "getWorkflowSteps", "listWorkflowDeadLetters"],
+      "prerequisites": ["Workflows/simple_step.malda", "Basics/errors_and_match.malda"],
+      "learningGoal": "Run local durable workflows, recover from flaky steps, and inspect failures without cloud infra.",
+      "expectedOutput": "Prints a successful retry run, then FAILED inspection and dead-letter count; exits 0.",
+      "next": "Workflows/ops_report.malda",
+      "documentationPath": "/?lesson=build-ai-apps#lesson-build-ai-apps",
+      "documentationTitle": "Durable Workflows",
+      "featured": true
+    },
+    {
+      "name": "runProgram in a step",
+      "description": "Closed api plan via evalPrompt, then step result = runProgram (durable, no re-prompt on replay)",
+      "file": "runprogram_in_step.malda",
+      "track": "ai-builder",
+      "difficulty": "intermediate",
+      "minutes": 10,
+      "concepts": ["api", "program(Api)", "evalPrompt", "runProgram", "workflow", "step"],
+      "prerequisites": ["Prompts/api_program_calc.malda", "Workflows/simple_step.malda"],
+      "learningGoal": "See that a closed LLM plan is executed inside a memoized step, not by awaiting a prompt in the workflow body.",
+      "expectedOutput": "Prints COMPLETED and the step output 20.",
+      "next": "Workflows/retry_and_inspect.malda",
+      "documentationPath": "/?lesson=build-ai-apps#lesson-build-ai-apps",
+      "documentationTitle": "Durable Workflows"
+    },
+    {
+      "name": "Ops Report",
+      "description": "Seed a FAILED instance for malda workflow report (timeline + steps + DLQ)",
+      "file": "ops_report.malda",
+      "track": "ai-builder",
+      "difficulty": "intermediate",
+      "minutes": 10,
+      "concepts": ["startWorkflow", "listWorkflows", "workflow report", "DLQ"],
+      "prerequisites": ["Workflows/retry_and_inspect.malda"],
+      "learningGoal": "Use the unified CLI ops report after a terminal failure.",
+      "expectedOutput": "Prints instanceId and CLI report commands; exits 0 after expected failure.",
+      "documentationPath": "/?lesson=build-ai-apps#lesson-build-ai-apps",
+      "documentationTitle": "Durable Workflows"
+    }
+  ]
+}

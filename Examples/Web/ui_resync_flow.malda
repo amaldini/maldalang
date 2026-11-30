@@ -1,0 +1,23 @@
+// Protocol recovery example: resync and diagnostics.
+
+var sid = "resync-demo";
+
+var tree = ui.row(
+    {"componentId": "Root"},
+    [
+        ui.text({"value": "hello"})
+    ]
+);
+
+var mountEnvelope = ui.mount(tree, sid);
+io.print(mountEnvelope.version);
+io.print(mountEnvelope.type);
+
+// Simulate recovery request.
+var full = ui.resync(sid);
+io.print(full.type);
+
+// Tune policy for this session.
+ui.configure("maxPayloadBytes", 131072, sid);
+ui.configure("maxPatchCount", 2048, sid);
+io.print(ui.snapshot(sid));

@@ -1,0 +1,619 @@
+{
+  "terms": [
+    {
+      "id": "capability-tokens",
+      "term": "Capability tokens",
+      "aliases": [
+        "cap",
+        "cap.fileRead",
+        "cap.fileWrite",
+        "cap.dirList",
+        "cap.confine",
+        "cap.read",
+        "cap.write",
+        "cap.list",
+        "cap.is",
+        "cap.httpGet",
+        "cap.mcpCall",
+        "cap.shell",
+        "cap.fetch",
+        "cap.invoke",
+        "cap.run",
+        "capability",
+        "capability token"
+      ],
+      "href": "12-input-output.html#capability-tokens",
+      "also": [
+        "13-built-in-functions.html#capability-tokens",
+        "19-agent-orchestration.html#capability-tokens-for-tools",
+        "19-agent-orchestration.html#specialized-kinds-are-not-sandboxes"
+      ],
+      "summary": "A permission object (a key to one file, HTTP origin, MCP tool, or argv prefix) so a tool cannot invent a path, URL, tool name, or command. The host mints cap.fileRead / httpGet / mcpCall / shell; cap.confine narrows. There is no flat cap() alias."
+    },
+    {
+      "id": "prompt",
+      "term": "prompt",
+      "aliases": ["prompts", "prompt block"],
+      "href": "10-prompts.html",
+      "summary": "First-class prompt templates. Await runs the model; without await the call is a rendered template."
+    },
+    {
+      "id": "schema",
+      "term": "schema",
+      "aliases": ["schemas", "structured output"],
+      "href": "04-data-types.html#schema",
+      "summary": "Named JSON object shape. validate(name, value) checks a payload. Prompt -> Schema stays in chapter 10."
+    },
+    {
+      "id": "validate",
+      "term": "validate",
+      "aliases": ["validate()"],
+      "href": "13-built-in-functions.html#validate",
+      "summary": "validate(schema, value) checks a dict against a schema name. Same check await would run on model JSON."
+    },
+    {
+      "id": "await-prompt",
+      "term": "await prompt",
+      "aliases": ["await", "runPrompt"],
+      "href": "10-prompts.html",
+      "summary": "Execute a prompt against an LLM. Without await, a prompt call only renders the template."
+    },
+    {
+      "id": "closed-api",
+      "term": "Closed APIs and runProgram",
+      "aliases": ["api", "program", "runProgram", "Mode C"],
+      "href": "10-prompts.html",
+      "summary": "Closed api / program(ApiName) values run deterministically with runProgram — no further LLM calls."
+    },
+    {
+      "id": "modules",
+      "term": "include, using, import, export",
+      "aliases": ["include", "using", "import", "export", "modules"],
+      "href": "01-introduction.html#modules",
+      "summary": "How MALDA composes source files: include, using, import, and export."
+    },
+    {
+      "id": "keywords",
+      "term": "Keywords",
+      "aliases": ["reserved words", "reserved"],
+      "href": "03-lexical-structure.html#keywords",
+      "also": ["38-appendix.html"],
+      "summary": "Lexer reserved words. fn and def are not reserved; the parser rejects them as function keywords."
+    },
+    {
+      "id": "const",
+      "term": "const",
+      "aliases": ["constant", "constants"],
+      "href": "05-variables.html#const",
+      "summary": "Constant bindings. Constants are shallow — the binding cannot be reassigned, nested values still can."
+    },
+    {
+      "id": "sum-types",
+      "term": "Sum types",
+      "aliases": ["type", "tagged union", "variant", "asVariant"],
+      "href": "04-data-types.html",
+      "also": ["13-built-in-functions.html#asVariant"],
+      "summary": "Tagged unions declared with type. Match on variants; asVariant(typeName, value) wraps a payload."
+    },
+    {
+      "id": "dict",
+      "term": "dict",
+      "aliases": ["dictionary", "dictionaries"],
+      "href": "04-data-types.html",
+      "summary": "Dictionary literals and methods. Also a keyword for the dict constructor."
+    },
+    {
+      "id": "match",
+      "term": "match",
+      "aliases": ["case", "pattern matching"],
+      "href": "08-control-structures.html",
+      "summary": "Pattern matching with match / case / default."
+    },
+    {
+      "id": "defer",
+      "term": "defer and using",
+      "aliases": ["defer", "using", "cleanup"],
+      "href": "08-control-structures.html#cleanup",
+      "summary": "Deterministic cleanup: defer runs at scope exit; using disposes a resource."
+    },
+    {
+      "id": "argument-passing",
+      "term": "Argument passing",
+      "aliases": ["by value", "by reference", "by ref", "pass by value", "pass by reference", "pass by sharing"],
+      "href": "09-functions.html#argument-passing",
+      "summary": "Parameters are new local bindings (no ref/out). Reassignment stays in the callee; mutating arrays, dicts, and objects is visible to the caller."
+    },
+    {
+      "id": "lambda",
+      "term": "Lambda expressions",
+      "aliases": ["lambda", "=>", "arrow"],
+      "href": "09-functions.html#lambda-expressions",
+      "summary": "Anonymous functions with => expression or block bodies, including closure capture."
+    },
+    {
+      "id": "decorators",
+      "term": "Decorators",
+      "aliases": ["@", "@Tool", "@pure", "@effects", "@within", "@budget", "@GET", "@PAGE", "@AIPAGE"],
+      "href": "09-functions.html",
+      "summary": "At-decorators on functions: @Tool, @pure, @effects, @within, @budget, and HTTP / page routes."
+    },
+    {
+      "id": "effects-cap",
+      "term": "@effects and @pure",
+      "aliases": ["@effects", "@pure", "malda-pure", "malda-effects"],
+      "href": "09-functions.html",
+      "also": ["13-built-in-functions.html#capability-tokens"],
+      "summary": "@pure forbids I/O. @effects lists allowed side effects. @effects(\"cap\") marks handlers that mint or consume capability tokens."
+    },
+    {
+      "id": "interpolation",
+      "term": "String interpolation",
+      "aliases": ["$\"", "interpolated string"],
+      "href": "07-expressions.html",
+      "summary": "Interpolated strings with $\"...\". Type annotations elsewhere are IDE/LSP hints, not runtime checks."
+    },
+    {
+      "id": "pipe",
+      "term": "Pipe operator",
+      "aliases": ["|>", "pipe"],
+      "href": "07-expressions.html",
+      "summary": "Forward pipe |>. Binds looser than the ternary, so a ? b : c |> f pipes the whole conditional."
+    },
+    {
+      "id": "null-conditional",
+      "term": "Null-conditional access",
+      "aliases": ["?.", "?[", "null-conditional"],
+      "href": "07-expressions.html#null-conditional",
+      "summary": "Safe member / index access: a?.b and a?[i]."
+    },
+    {
+      "id": "null-coalesce",
+      "term": "Null-coalescing",
+      "aliases": ["??", "null-coalesce"],
+      "href": "07-expressions.html#null-coalesce",
+      "summary": "The ?? operator supplies a fallback when the left side is null."
+    },
+    {
+      "id": "comprehensions",
+      "term": "Comprehensions",
+      "aliases": ["list comprehension", "dictionary comprehension"],
+      "href": "07-expressions.html#comprehensions",
+      "summary": "List and dictionary comprehensions."
+    },
+    {
+      "id": "async-await",
+      "term": "async and await",
+      "aliases": ["async", "await"],
+      "href": "07-expressions.html",
+      "summary": "await is a unary prefix operator. await a.b() awaits the call; (await a).b() needs parentheses."
+    },
+    {
+      "id": "io",
+      "term": "io.*",
+      "aliases": ["io", "io.print", "io.readFile", "print", "readFile", "writeFile"],
+      "href": "12-input-output.html",
+      "summary": "Console, files, paths, environment, and host I/O. Prefer namespaced io.* calls; flat print still runs."
+    },
+    {
+      "id": "stdlib-namespaces",
+      "term": "Stdlib namespaces",
+      "aliases": ["math", "str", "io", "flat alias"],
+      "href": "13-built-in-functions.html#stdlib-namespaces",
+      "summary": "Prefer math / str / io namespaces. Flat aliases are deprecated — do not add new ones."
+    },
+    {
+      "id": "glob-grep",
+      "term": "glob and grep",
+      "aliases": ["glob", "grep"],
+      "href": "13-built-in-functions.html",
+      "also": ["12-input-output.html"],
+      "summary": "File search helpers. Default glob cap is 200 results (hard cap 500); grep defaults to recursive search."
+    },
+    {
+      "id": "result-option",
+      "term": "result and option",
+      "aliases": ["result", "option", "result.ok", "option.some"],
+      "href": "13-built-in-functions.html#result-option",
+      "summary": "Explicit success / absence wrappers instead of null."
+    },
+    {
+      "id": "grounded",
+      "term": "grounded.wrap",
+      "aliases": ["grounded", "citations"],
+      "href": "13-built-in-functions.html#grounded-values",
+      "summary": "Wrap a value with retrieval citations. GraphMemory ASK can return grounded hits."
+    },
+    {
+      "id": "evalPrompt",
+      "term": "evalPrompt",
+      "aliases": ["evalPrompt()"],
+      "href": "13-built-in-functions.html#evalPrompt",
+      "summary": "Run a prompt against a fixture without calling a model — useful in tests."
+    },
+    {
+      "id": "actor",
+      "term": "Actors",
+      "aliases": ["actor", "spawn", "send", "receive", "self"],
+      "href": "18-actors.html",
+      "also": ["18-actors.html#actor-state-isolation"],
+      "summary": "Native actor model: spawn, send, receive, self, and isolated state."
+    },
+    {
+      "id": "agent",
+      "term": "Agent",
+      "aliases": ["agents", "think", "CodingAgent", "GitAgent", "DevAgent", "HumanAgent"],
+      "href": "19-agent-orchestration.html",
+      "also": ["19-agent-orchestration.html#specialized-kinds-are-not-sandboxes"],
+      "summary": "Built-in Agent class and specialized agents. think() runs a turn with tools. Specialized kinds are tool bundles, not sandboxes."
+    },
+    {
+      "id": "agent-team",
+      "term": "Agent teams",
+      "aliases": [
+        "agents.team",
+        "agents.define",
+        "AgentTeam",
+        "handoff",
+        "team.handoff",
+        "team.review",
+        "team.reject",
+        "team.consult",
+        "team.run",
+        "team.decompose"
+      ],
+      "href": "19-agent-orchestration.html#declarative-agent-teams",
+      "also": [
+        "13-built-in-functions.html#agent-teams",
+        "15-graphs.html"
+      ],
+      "summary": "Declarative multi-agent teams: agents.define / agents.team bind role specs to a directed graph. Typed hops stay validate-only unless think is true."
+    },
+    {
+      "id": "tool",
+      "term": "Tools",
+      "aliases": ["@Tool", "Tool", "createReadFileTool", "createWebFetchTool"],
+      "href": "19-agent-orchestration.html",
+      "summary": "Agent tools: @Tool decorator, new Tool, and built-in tool factories."
+    },
+    {
+      "id": "llm-client",
+      "term": "LLM clients",
+      "aliases": ["LLMClient", "OpenRouterClient", "LlamaCppClient", "Conversation"],
+      "href": "19-agent-orchestration.html",
+      "summary": "Built-in LLM clients and Conversation. A default local GGUF model is used when no client is passed."
+    },
+    {
+      "id": "graphmemory",
+      "term": "GraphMemory",
+      "aliases": ["GraphMemory", "semantic memory", "ask"],
+      "href": "20-graph-memory.html",
+      "summary": "Semantic memory: knowledge graph plus vector search for agents."
+    },
+    {
+      "id": "vectordb",
+      "term": "VectorDB",
+      "aliases": ["VectorDB", "searchSimilar", "embeddings"],
+      "href": "16-vectordb.html",
+      "summary": "In-process vector database for similarity search and embeddings."
+    },
+    {
+      "id": "neural-net",
+      "term": "Neural net",
+      "aliases": ["neural network", "neural nets", "nn", "perceptron", "backpropagation", "backprop"],
+      "href": "14-neural-nets.html#what-a-net-is",
+      "also": [
+        "14-neural-nets.html#dense",
+        "14-neural-nets.html#compose",
+        "14-neural-nets.html#conv2d",
+        "14-neural-nets.html#examples"
+      ],
+      "summary": "A function of stacked units. Each unit is a weighted sum, a bias, and an activation. Training nudges the weights; a forward pass uses them. Smaller nets compose with Sequential. A picture uses a shared kernel."
+    },
+    {
+      "id": "network-composition",
+      "term": "Network composition",
+      "aliases": ["composition", "smaller networks", "nested sequential", "Sequential", "Parallel", "Identity"],
+      "href": "14-neural-nets.html#compose",
+      "also": [
+        "14-neural-nets.html#sequential",
+        "14-neural-nets.html#parallel",
+        "14-neural-nets.html#conv-net"
+      ],
+      "summary": "A Sequential is a layer. Nest them so one net is built from smaller nets. Parallel adds or concatenates branches that share an input. nn.sequential still builds only Dense rows."
+    },
+    {
+      "id": "convolution",
+      "term": "Convolution",
+      "aliases": ["cnn", "conv", "conv2d", "Conv2D", "convolutional", "convolutional neural network"],
+      "href": "14-neural-nets.html#conv2d",
+      "also": [
+        "14-neural-nets.html#conv-net",
+        "14-neural-nets.html#conv"
+      ],
+      "summary": "A shared kernel slid across a map. Backward sums each window into that kernel and returns the image gradient. Conv2D adds channels, a bias, stride, and padding. A full conv net is 14.11.7."
+    },
+    {
+      "id": "graph",
+      "term": "graph",
+      "aliases": ["graphs", "directed", "undirected"],
+      "href": "15-graphs.html",
+      "summary": "Graph literals, algorithms, and serialization."
+    },
+    {
+      "id": "mcp",
+      "term": "MCP Server",
+      "aliases": ["MCP", "mcp"],
+      "href": "21-mcp-server.html",
+      "summary": "Expose MALDA functions as Model Context Protocol tools."
+    },
+    {
+      "id": "acp",
+      "term": "ACP",
+      "aliases": ["ACP", "Agent Communication Protocol"],
+      "href": "22-acp.html",
+      "summary": "Agent Communication Protocol for multi-agent collaboration."
+    },
+    {
+      "id": "workflow",
+      "term": "Durable workflows",
+      "aliases": ["workflow", "step", "approval", "compensate", "DLQ"],
+      "href": "23-durable-workflows.html",
+      "summary": "Durable workflow syntax, storage, CLI, dead letters, and operations."
+    },
+    {
+      "id": "web-ui",
+      "term": "Web UI (ui.*)",
+      "aliases": ["ui", "ui.button", "component", "property", "UIHost"],
+      "href": "26-web-ui.html",
+      "also": ["25-web-ui-hub.html"],
+      "summary": "Server-driven UI: component, property, and ui.* controls. Start at chapter 24 if choosing a UI model."
+    },
+    {
+      "id": "page",
+      "term": "@PAGE and @AIPAGE",
+      "aliases": ["@PAGE", "@AIPAGE", "HttpServer"],
+      "href": "27-http-server-html-ui.html",
+      "summary": "Route-first HTML pages on HttpServer, including LLM-generated @AIPAGE."
+    },
+    {
+      "id": "rest",
+      "term": "REST API",
+      "aliases": ["@GET", "@POST", "@PUT", "@DELETE", "REST"],
+      "href": "29-rest-api.html",
+      "also": ["29-rest-api.html#web-concepts"],
+      "summary": "Decorator-based REST routes on the MALDA HTTP server. Primer: 28.1.1 (REST, middleware, auth, CSRF, CORS, security map)."
+    },
+    {
+      "id": "middleware",
+      "term": "Middleware",
+      "aliases": ["server.use", "@Use", "@Middleware", "next()"],
+      "href": "29-rest-api.html#concept-middleware",
+      "also": ["29-rest-api.html#middleware"],
+      "summary": "A (req, res, next) function that runs before a route handler for shared work such as auth or logging. Call next() to continue."
+    },
+    {
+      "id": "authentication",
+      "term": "Authentication and authorization",
+      "aliases": ["auth", "authn", "authz", "req.auth", "401", "403"],
+      "href": "29-rest-api.html#concept-authentication",
+      "also": ["29-rest-api.html#req-auth", "13-built-in-functions.html#jwt-security"],
+      "summary": "Authentication is who the caller is; authorization is what they may do. 401 = not authenticated; 403 = authenticated but not allowed."
+    },
+    {
+      "id": "jwt",
+      "term": "JWT and Bearer tokens",
+      "aliases": ["JWT", "Bearer", "createJwt", "verifyJwt", "authenticateBearerJwt"],
+      "href": "29-rest-api.html#concept-jwt",
+      "also": ["13-built-in-functions.html#jwt-security"],
+      "summary": "Signed JSON claims, usually sent as Authorization: Bearer <token>. Verify with req.auth.authenticateBearerJwt; mint with createJwt."
+    },
+    {
+      "id": "csrf",
+      "term": "CSRF",
+      "aliases": ["CSRF", "cross-site request forgery", "enableCsrf", "X-CSRF-Token"],
+      "href": "29-rest-api.html#concept-csrf",
+      "also": ["29-rest-api.html#csrf-rate-limit"],
+      "summary": "A forged request that rides the user's cookies. Defense: a secret token the real page sends and the attacker cannot read."
+    },
+    {
+      "id": "cors",
+      "term": "CORS",
+      "aliases": ["CORS", "cross-origin", "preflight", "enableCORS"],
+      "href": "29-rest-api.html#concept-cors",
+      "also": ["29-rest-api.html#cors", "30-rest-web-client.html#cors-host-browser"],
+      "summary": "Browser rule: a page may read another origin's response only if that origin opts in. Same-origin MALDA apps do not need it; host RestClient ignores it."
+    },
+    {
+      "id": "rate-limit",
+      "term": "Rate limiting",
+      "aliases": ["rate limit", "setRateLimit", "429"],
+      "href": "29-rest-api.html#concept-rate-limit",
+      "also": ["29-rest-api.html#csrf-rate-limit"],
+      "summary": "Cap requests per IP, user, or token in a time window. Runs after middleware so verifiedSub* can key on the JWT subject."
+    },
+    {
+      "id": "session-cookie",
+      "term": "Sessions and cookies",
+      "aliases": ["session", "cookie", "enableSession", "req.session", "HttpOnly", "SameSite"],
+      "href": "29-rest-api.html#concept-session",
+      "summary": "Cookies are name/value pairs the browser stores and resends. A session is server-side data keyed by a session-id cookie (req.session)."
+    },
+    {
+      "id": "https-tls",
+      "term": "HTTPS / TLS",
+      "aliases": ["HTTPS", "TLS", "enableHttps", "certificate"],
+      "href": "29-rest-api.html#concept-https",
+      "also": ["27-http-server-html-ui.html#https"],
+      "summary": "HTTP over TLS: encrypts the connection and authenticates the server with a certificate. Enable on HttpServer with enableHttps."
+    },
+    {
+      "id": "password-hash",
+      "term": "Password hashing",
+      "aliases": ["hashPassword", "verifyPassword", "PBKDF2", "salt"],
+      "href": "29-rest-api.html#concept-password",
+      "also": ["13-built-in-functions.html#jwt-security"],
+      "summary": "One-way salted hash of a login password (PBKDF2). Store the hash, never plaintext; verifyPassword on login. Not JWT signing and not HTTPS."
+    },
+    {
+      "id": "xss",
+      "term": "XSS",
+      "aliases": ["XSS", "cross-site scripting"],
+      "href": "29-rest-api.html#concept-xss",
+      "also": ["29-rest-api.html#concept-security-map", "27-http-server-html-ui.html"],
+      "summary": "Injected script that runs in the victim's browser. Do not concatenate untrusted strings into HTML; HttpOnly cookies reduce the blast radius but do not fix XSS."
+    },
+    {
+      "id": "correlation-id",
+      "term": "Correlation ID",
+      "aliases": ["correlationId", "X-Correlation-ID"],
+      "href": "29-rest-api.html#concept-correlation",
+      "also": ["29-rest-api.html"],
+      "summary": "A string that tags one request across logs and error payloads. MALDA honors inbound X-Correlation-ID or generates one."
+    },
+    {
+      "id": "openapi",
+      "term": "OpenAPI / Swagger",
+      "aliases": ["OpenAPI", "Swagger", "enableSwagger", "swagger.json"],
+      "href": "29-rest-api.html#concept-correlation",
+      "also": ["29-rest-api.html#cors"],
+      "summary": "Machine-readable description of routes and schemas. enableSwagger(true) serves JSON at /swagger.json. Not a security control."
+    },
+    {
+      "id": "security-map",
+      "term": "Web security map",
+      "aliases": ["threat", "defense", "hardening"],
+      "href": "29-rest-api.html#concept-security-map",
+      "also": ["29-rest-api.html#web-concepts", "27-http-server-html-ui.html"],
+      "summary": "Which MALDA switch matches which threat: auth, CSRF, CORS, XSS, HTTPS, rate limits, password hashing."
+    },
+    {
+      "id": "game-three",
+      "term": "game.* and three.*",
+      "aliases": ["game", "three", "three.js", "@shader", "GLSL"],
+      "href": "28-browser-javascript-backend.html#game-canvas",
+      "also": ["25-web-ui-hub.html#browser-games", "28-browser-javascript-backend.html#three-scene-api", "28-browser-javascript-backend.html#shader-kernels", "35-examples.html#game", "39-appendix-gpu-billiards.html"],
+      "summary": "Browser games kit (JS backend): game.* , three.* scene API, and @shader() to GLSL. Preview with malda play."
+    },
+    {
+      "id": "fullstack",
+      "term": "Full-stack",
+      "aliases": ["@client", "@server", "fullstack"],
+      "href": "31-full-stack-development.html",
+      "summary": "MALDA-native and hybrid full-stack apps: server UI or JS frontend plus MALDA backend."
+    },
+    {
+      "id": "dotnet",
+      "term": ".NET interop",
+      "aliases": ["loadNativeModule", "createNativeCallback", "NuGet"],
+      "href": "32-dotnet-interop.html",
+      "summary": "Load external .NET libraries and wrap MALDA functions as delegates."
+    },
+    {
+      "id": "lsp",
+      "term": "Language Server (LSP)",
+      "aliases": ["LSP", "malda-lsp", "language server"],
+      "href": "02-tools.html#language-server",
+      "summary": "Editor intelligence via malda-lsp. Interpret debug is malda debug-adapter, not the language server."
+    },
+    {
+      "id": "debug",
+      "term": "Interpret-mode debug",
+      "aliases": ["debug-adapter", "DAP", "breakpoint"],
+      "href": "02-tools.html#interpret-mode-debug",
+      "summary": "Source-level debug for the interpreter: malda debug-adapter (DAP). Do not mix DAP into malda-lsp."
+    },
+    {
+      "id": "property-testing",
+      "term": "Property testing",
+      "aliases": ["@requires", "@targets", "runProperty", "property"],
+      "href": "36-property-testing.html",
+      "summary": "Deterministic property tests, shrinking, and backend capability hints."
+    },
+    {
+      "id": "skills",
+      "term": "Skills",
+      "aliases": ["skill", "malda skill"],
+      "href": "34-personal-assistant.html#skills",
+      "summary": "Personal-assistant skills: reusable instruction packs for the CLI assistant."
+    },
+    {
+      "id": "optional-packs",
+      "term": "Optional packs",
+      "aliases": ["optional pack", "vertical pack"],
+      "href": "38-appendix.html#optional-packs",
+      "also": ["13-built-in-functions.html#optional-pack-builtins"],
+      "summary": "Domain packs stay out of OSS core. Load them with loadNativeModule; core does not auto-register pack globals."
+    },
+    {
+      "id": "repl",
+      "term": "Interpreter and REPL",
+      "aliases": ["REPL", "malda", "interpreter"],
+      "href": "02-tools.html",
+      "summary": "Run .malda files or an interactive REPL. malda check diagnoses without executing."
+    },
+    {
+      "id": "compile",
+      "term": "Compiler / transpile",
+      "aliases": ["compile", "transpile", "malda compile"],
+      "href": "02-tools.html",
+      "summary": "malda compile produces a self-contained executable. Default runtime mode is Interpreter; use --mode transpile for typed C# publish."
+    },
+    {
+      "id": "suite",
+      "term": "suite",
+      "aliases": ["eval suite", "case", "expect", "malda eval"],
+      "href": "24-agentic-runs.html",
+      "summary": "Named eval cases. Ordinary malda run skips them; malda eval runs them. expect throws like assert."
+    },
+    {
+      "id": "cassette",
+      "term": "cassette",
+      "aliases": ["MALDA_RECORD", "MALDA_REPLAY", "MALDA_REPLAY_STRICT", "cassette_miss"],
+      "href": "24-agentic-runs.html",
+      "summary": "JSONL record/replay of every LLM Chat. Key is prompt hash + args + model + mode + schema. A miss falls through to a live call unless STRICT."
+    },
+    {
+      "id": "trace-journal",
+      "term": "trace.journal",
+      "aliases": ["run journal", "trace.span", "trace.lastUsage", ".usage"],
+      "href": "24-agentic-runs.html",
+      "summary": "In-process journal of prompt, tool, cap, hop, and workflow-step events. MALDA_TRACE exports it; malda trace still reads session files."
+    },
+    {
+      "id": "within",
+      "term": "within",
+      "aliases": ["within scope", "@within"],
+      "href": "24-agentic-runs.html",
+      "summary": "Statement within (30s) is a wall-clock cancel scope (ms/s/m). The decorator @within(ms) is a per-function deadline."
+    },
+    {
+      "id": "declared-context",
+      "term": "declared context",
+      "aliases": ["context", "context Session"],
+      "href": "24-agentic-runs.html",
+      "summary": "context Name { budget / pin / retain / evict / compact } then new Name(). Compaction inside a workflow must sit in a step (WF1006)."
+    },
+    {
+      "id": "policy",
+      "term": "policy",
+      "aliases": ["ToolDenied", "MALDA_POLICY_APPROVE"],
+      "href": "24-agentic-runs.html",
+      "summary": "File-level fs/net/shell/mcp deny list on cap consume. Not the same as @effects. approve needs MALDA_POLICY_APPROVE or a host callback."
+    },
+    {
+      "id": "agent-error",
+      "term": "AgentError",
+      "aliases": ["agentError", "SchemaMismatch", "ToolDenied", "Timeout"],
+      "href": "24-agentic-runs.html",
+      "summary": "Built-in sum type attached beside the string error on result objects. Throws still throw."
+    },
+    {
+      "id": "cli-index",
+      "term": "CLI command index",
+      "aliases": ["malda new", "malda play", "malda doctor", "malda help", "CLI"],
+      "href": "02-tools.html#cli-index",
+      "also": ["34-personal-assistant.html", "28-browser-javascript-backend.html"],
+      "summary": "Every malda verb with a pointer to the chapter that documents it. malda play serves .malda-play/, not the source folder."
+    }
+  ]
+}

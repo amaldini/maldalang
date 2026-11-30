@@ -1,0 +1,734 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="MALDA Tools & Tooling - Interpreter, compiler, package manager, and CLI command index">
+    <title>2. Tools & Tooling - MALDA Reference Manual</title>
+    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="syntax.css">
+    <link rel="stylesheet" href="print.css" media="print">
+</head>
+<body>
+    <header>
+        <h1>MALDA&trade; Reference Manual</h1>
+        <p>The AI-First Programming Language - Version 1.0.51</p>
+    </header>
+
+    <nav></nav>
+
+    <main>
+        <div class="breadcrumbs"><a href="index.html">Home</a> <span>/</span> <span>2. Tools & Tooling</span></div>
+
+        <h1>2. Tools & Tooling</h1>
+
+        <p>MALDA provides a complete set of development tools including an interactive interpreter, a dual-mode compiler, and a package manager. This chapter covers how to use these tools to develop, run, and deploy MALDA applications. The table in <a href="#cli-index">2.0</a> is the command index: every <code>malda &lt;verb&gt;</code> with a one-line pointer. How-tos stay in the sections named there. <code>malda help</code> or <code>malda help &lt;command&gt;</code> prints the same list from the binary.</p>
+        <div class="info-box">
+            <strong>Student need only this:</strong> on Windows, get the win-x64 zip from <a href="https://github.com/amaldini/maldalang/releases">GitHub Releases</a> and run <code>MaldaDesktop.bat</code> (CLI + Desktop IDE), then <strong>Start With MALDA</strong>. Linux: unzip the linux-x64 zip and run <code>./malda</code>. From source: <code>dotnet run --project MaldaLang -- file.malda</code>. No install: the Web IDE playground. Then run a file with <code>malda file.malda</code>. Diagnose without executing with <code>malda check</code>. The rest of this chapter is the command index. The course that uses those facts is <a href="learn.html">Learn MALDA</a>.
+        </div>
+
+        <h2 id="cli-index">2.0 CLI command index</h2>
+        <p>Run a file with no verb: <code>malda app.malda</code> (optional <code>--strict-types</code>, <code>--profile</code>). <code>malda -e "…"</code> / <code>--exec</code> executes a snippet — that is not <code>malda eval</code>, which runs <code>suite</code> / <code>case</code>. <code>malda --eval</code> is rejected so the two are not confused. <code>malda --check "…"</code> is a syntax-only compile check; prefer <code>malda check --json</code> for IDE/LSP diagnostics.</p>
+
+        <h3>Getting started</h3>
+        <table>
+            <thead><tr><th>Command</th><th>Does</th><th>Where</th></tr></thead>
+            <tbody>
+                <tr><td><code>malda &lt;file.malda&gt;</code></td><td>Interpret a source file</td><td><a href="#interpreter">2.1</a></td></tr>
+                <tr><td><code>malda doctor</code></td><td>Fast diagnostics for runtime, config, providers, and scaffold</td><td><a href="34-personal-assistant.html">34.1</a></td></tr>
+                <tr><td><code>malda onboard</code></td><td>Create <code>~/.malda</code>, starter config, optional model downloads</td><td><a href="34-personal-assistant.html">34.2.2</a></td></tr>
+                <tr><td><code>malda status</code></td><td>Show home, config, provider, gateway, and cron health</td><td><a href="34-personal-assistant.html">34.2.3</a></td></tr>
+                <tr><td><code>malda new webapi|fullstack|game|agent</code></td><td>Scaffold a starter. <code>game --fullstack</code> is a score API, not <code>malda play</code></td><td><a href="35-examples.html#scaffold">35.6</a>, <a href="31-full-stack-development.html">31</a></td></tr>
+                <tr><td><code>malda play &lt;file.malda&gt;</code></td><td>JS preview: compile <code>--mode js</code> and serve <code>.malda-play/</code> (not the source folder; live-reloads source / <code>index.html</code> / <code>assets/</code>)</td><td><a href="28-browser-javascript-backend.html">28</a></td></tr>
+            </tbody>
+        </table>
+
+        <h3>Build, test, and ship</h3>
+        <table>
+            <thead><tr><th>Command</th><th>Does</th><th>Where</th></tr></thead>
+            <tbody>
+                <tr><td><code>malda check</code></td><td>Diagnose without executing (<code>--json</code>, <code>--fix</code>, <code>--strict-types</code>)</td><td><a href="#check">2.1.2</a>, <a href="24-agentic-runs.html">24.10</a></td></tr>
+                <tr><td><code>malda fmt</code></td><td>Format files in place (<code>--check</code> for CI, <code>--stdin</code> for editors)</td><td><a href="#fmt">2.1.2</a></td></tr>
+                <tr><td><code>malda lint</code></td><td>Report gotchas as <code>ML0xxx</code> findings (<code>--json</code>; exit 1 on warnings)</td><td><a href="#lint">2.1.2</a></td></tr>
+                <tr><td><code>malda eval</code></td><td>Run <code>suite</code> / <code>case</code> (ordinary run skips them; not <code>malda test</code>)</td><td><a href="24-agentic-runs.html">24.1</a></td></tr>
+                <tr><td><code>malda prompts --diff</code></td><td>Compare prompt hashes against an eval baseline</td><td><a href="24-agentic-runs.html">24.10</a></td></tr>
+                <tr><td><code>malda compile</code> / <code>publish</code></td><td>Exe, DLL, JS, PWA, or fullstack. <code>publish</code> is <code>compile --mode transpile</code></td><td><a href="#compiler">2.2</a></td></tr>
+                <tr><td><code>malda test</code></td><td>Discover and run <code>property</code> tests and <code>*.test.malda</code></td><td><a href="36-property-testing.html">36</a>, <a href="#property-testing">2.7</a></td></tr>
+                <tr><td><code>malda db</code></td><td>Inspect / migrate / seed scaffolded local-first SQLite (not arbitrary <code>SqliteClient</code>)</td><td><a href="17-database.html">17</a></td></tr>
+                <tr><td><code>malda deploy</code></td><td>Validate deploy / profile / observability contracts (no orchestration)</td><td><a href="38-appendix.html">38.5</a></td></tr>
+                <tr><td><code>malda workflow</code></td><td>Start, inspect, approve, DLQ, and maintain durable workflows</td><td><a href="23-durable-workflows.html">23</a></td></tr>
+            </tbody>
+        </table>
+
+        <h3>AI and automation</h3>
+        <table>
+            <thead><tr><th>Command</th><th>Does</th><th>Where</th></tr></thead>
+            <tbody>
+                <tr><td><code>malda agent</code></td><td>Interactive or one-shot assistant chat</td><td><a href="34-personal-assistant.html">34.2.1</a></td></tr>
+                <tr><td><code>malda gateway</code></td><td>Long-running Telegram poller with optional in-process cron</td><td><a href="34-personal-assistant.html">34.2.4</a></td></tr>
+                <tr><td><code>malda cron</code></td><td>Add, list, remove, or install scheduled jobs</td><td><a href="34-personal-assistant.html">34.2.5</a></td></tr>
+                <tr><td><code>malda memory</code></td><td>Inspect and maintain GraphMemory artifacts</td><td><a href="20-graph-memory.html">20.3.14</a></td></tr>
+            </tbody>
+        </table>
+
+        <h3>Packages and diagnostics</h3>
+        <table>
+            <thead><tr><th>Command</th><th>Does</th><th>Where</th></tr></thead>
+            <tbody>
+                <tr><td><code>malda init</code> / <code>install</code> / <code>uninstall</code> / <code>list</code> / <code>search</code></td><td>Workspace packages; remote search/install needs <code>MALDA_REGISTRY_URL</code></td><td><a href="#packages">2.3</a></td></tr>
+                <tr><td><code>malda trace</code></td><td>Summarize, inspect, or replay session <code>.malda-trace.jsonl</code> files (not <code>MALDA_TRACE</code>)</td><td><a href="24-agentic-runs.html">24.3</a>, <a href="38-appendix.html">38.4</a></td></tr>
+                <tr><td><code>malda symbols</code></td><td>Print classes, functions, and actors from a file</td><td><a href="38-appendix.html">38.4</a></td></tr>
+                <tr><td><code>malda debug-adapter</code></td><td>DAP on stdio (interpret-only). Do not mix with <code>malda-lsp</code></td><td><a href="#interpret-mode-debug">2.6.5</a></td></tr>
+                <tr><td><code>malda help</code></td><td>Top-level help, or <code>malda help check</code> for one command</td><td><a href="#getting-help">2.1.3</a></td></tr>
+            </tbody>
+        </table>
+        <p><code>malda play</code> writes into a sibling <code>.malda-play/</code> directory and copies <code>assets/</code> when present. It watches the source, sibling <code>index.html</code>, and <code>assets/</code>, rebuilds in place, and reloads the browser. Use <code>--no-watch</code> to serve the first compile only. Full-stack score apps (<code>malda new game --fullstack</code>) are refused; compile <code>--mode fullstack</code> instead. Details: <a href="../docs/llm/malda-gotchas.md"><code>docs/llm/malda-gotchas.md</code></a>.</p>
+
+        <h2 id="interpreter">2.1 Interpreter</h2>
+
+        <p>The MALDA interpreter allows you to run MALDA code interactively or execute MALDA source files. It provides both an interactive REPL (Read-Eval-Print Loop) mode and command-line execution capabilities.</p>
+
+        <h3>2.1.1 Interactive Mode</h3>
+
+        <p>To start the interactive interpreter, simply run <code>malda</code> without any arguments:</p>
+
+        <pre><code>$ malda
+MALDA (Multi Agent Language with Development Automation) Interpreter
+Version 1.0.51
+You can enter multiline code - type 'run', 'compile', or 'transpile' to execute the buffer, or a blank line to submit it and return to the prompt
+Type 'exit' to quit, 'vars' to list definitions, 'source' to print their code, 'help' for help
+(c) 2026 - Andrea Maldini
+> </code></pre>
+
+        <p>In interactive mode, you can:</p>
+
+        <ul>
+            <li><strong>Enter code</strong>: Type MALDA code line by line. A complete statement runs as soon as you press Enter; a block that is still open continues on the <code>..&gt;</code> continuation prompt. A blank line at <code>..&gt;</code> (typical after a closing <code>}</code>) submits the buffer and returns to <code>&gt;</code> — it does not quit the session. Type <code>exit</code> to leave the interpreter.</li>
+            <li><strong>Session state</strong>: Variables, functions, and classes defined in one entry stay visible in later entries. A later <code>class Name { … }</code> or brace-less <code>class Name function …</code> for a name already defined in this session <strong>augments</strong> that class (same rules as in a file: no primary constructor, no changing <code>extends</code>, no repeated member names). Instances created before the later entry see the new methods. <code>schema</code>, sum-type, and <code>api</code> declarations are not carried across entries — declare them in the same entry that uses them.</li>
+            <li><strong>Bare expressions</strong>: An expression with no trailing <code>;</code> and no assignment echoes its value, so <code>1 + 2</code> prints <code>3</code>.</li>
+            <li><strong><code>vars</code></strong> (aliases <code>defs</code>, <code>who</code>): List user-defined variables, functions, classes, prompts, actors, and workflows. Host names such as <code>math</code> / <code>str</code> / <code>io</code> are omitted. Optional filter: <code>vars functions</code>, <code>vars classes</code>, and so on. This is a REPL command, not a language built-in. Typing a name still inspects that one binding.</li>
+            <li><strong><code>source</code></strong> (alias <code>src</code>): Print those definitions in source form, as they were entered. Optional filter by kind (<code>source functions</code>) or by name (<code>source add</code>). A name prints line numbers starting at 1; <code>editline</code> and <code>insert</code> use those numbers, and <code>editline add</code> or <code>insert add</code> without a line number prints the same listing. A kind filter or a full dump stays the original text so it can be re-entered. Later class augmentations are concatenated so the dump can recreate the class. This is the original text, not a live-value dump — use <code>vars</code> for current values. Failed entries are omitted.</li>
+            <li><strong><code>drop</code></strong> (alias <code>undef</code>): Remove a user definition from the session by name (<code>drop add</code>, <code>drop Point</code>). Lambdas bound to a variable (<code>var add = (a, b) =&gt; a + b</code>) appear under functions as <code>add(a, b)</code> and are dropped with that variable name. Host names such as <code>math</code> cannot be dropped. After dropping a class, a later <code>class Point(x, y);</code> is a first declaration again (it does not augment). Existing instances keep the old class object.</li>
+            <li><strong><code>replace</code></strong> (alias <code>edit</code>): Drop the named definition and reprint its recorded source so you can paste or retype a new one. Functions can also be replaced by entering <code>function name …</code> again without <code>drop</code>. A non-const lambda can be overwritten the same way with another <code>var add = …</code>; <code>replace add</code> reprints the original assignment. Classes cannot be overwritten in place — use <code>replace Point</code> first.</li>
+            <li><strong><code>editline</code></strong>: Replace one line of a recorded definition. The line number is the one <code>source add</code> prints, starting at 1. The same listing is printed again above the continuation prompt. A successful patch prints the definition with those numbers. <code>editline add 2 return a - b;</code> replaces line 2. Omit the text to type several lines in its place; a blank line on <code>..&gt;</code> finishes, and an immediate blank line deletes that line. The result has to stay a definition of the same name, or the previous definition is kept. A class is dropped and defined again from the patched source, so existing instances keep the previous class object.</li>
+            <li><strong><code>insert</code></strong>: Insert one or more lines after a source line. <code>insert add</code> prints the numbered listing; <code>insert add after 2</code> opens the continuation prompt under that listing, and a blank line finishes. On a one-line function such as <code>function add(a, b) a + b;</code>, <code>insert add after 1</code> wraps it in a block, places the new lines first, and keeps the original expression as the final <code>return</code>.</li>
+            <li><strong><code>run</code></strong>: Execute the buffered code</li>
+            <li><strong><code>compile</code></strong>: Compile the buffered code to an executable (interpreter mode)</li>
+            <li><strong><code>transpile</code></strong>: Compile the buffered code to an executable (transpiled to C#)</li>
+            <li><strong><code>help</code></strong>: Show help message with available commands and language features</li>
+            <li><strong><code>exit</code></strong>: Exit the interpreter</li>
+        </ul>
+
+        <h4>Example: Interactive Session</h4>
+
+        <pre><code>> var x = 10;
+> var y = 20;
+> function add(a, b) { return a + b; }
+> add(x, y)
+30
+> vars
+variables:
+  x = 10
+  y = 20
+functions:
+  add(a, b)
+> source
+var x = 10;
+var y = 20;
+function add(a, b) { return a + b; }
+> print(x + y);
+30
+> </code></pre>
+
+        <h4>Example: Edit or insert lines</h4>
+
+        <pre><code>&gt; function add(a, b) {
+..&gt;     return a + b;
+..&gt; }
+..&gt;
+&gt; source add
+1| function add(a, b) {
+2|     return a + b;
+3| }
+&gt; editline add 2
+1| function add(a, b) {
+2|     return a + b;
+3| }
+..&gt;     return a - b;
+..&gt;
+Updated function 'add'.
+1| function add(a, b) {
+2|     return a - b;
+3| }
+&gt; add(5, 2)
+3
+&gt; insert add after 1
+1| function add(a, b) {
+2|     return a - b;
+3| }
+..&gt;     if (a &lt; 0) return 0;
+..&gt;
+&gt; add(-1, 4)
+0
+&gt; </code></pre>
+
+        <h4>Example: Multiline Entry</h4>
+
+        <pre><code>> var total = 0;
+> while (total &lt; 3) {
+..>     total = total + 1;
+..> }
+..> print(total);
+..> run
+3
+> </code></pre>
+
+        <h3 id="check">2.1.2 Command-Line Usage</h3>
+
+        <p>The interpreter can also execute code from the command line:</p>
+
+        <h4>Run a MALDA File</h4>
+
+        <pre><code>malda &lt;file.malda&gt;</code></pre>
+
+        <p>Executes the specified MALDA source file.</p>
+
+        <h4>Execute Code Directly</h4>
+
+        <pre><code>malda -e "&lt;code&gt;"
+malda --exec "&lt;code&gt;"</code></pre>
+
+        <p>Executes the provided code string directly. That is not <code>malda eval</code> (suite / case). <code>malda --eval</code> is rejected.</p>
+
+        <h4>Execute from Standard Input</h4>
+
+        <pre><code>echo "print('Hello, World!');" | malda</code></pre>
+
+        <p>Reads and executes code from standard input.</p>
+
+        <h4>Diagnose without executing</h4>
+
+        <pre><code>malda check app.malda
+malda check app.malda --json
+malda check -e "&lt;code&gt;" --json</code></pre>
+
+        <p><code>malda check</code> runs the same <code>LanguageService</code> diagnostics as the IDE and LSP (parser, type hints, schema / sum-type names, interpolation, UI loop, workflow determinism) and <strong>does not execute</strong> the program. Default type-mismatch severity matches the IDE (Errors). <code>--strict-types</code> adds match / <code>@pure</code> / bounds / const; <code>--lenient-types</code> turns type mismatches into warnings. Exit <code>0</code> when there are no errors (warnings are allowed), <code>1</code> when any diagnostic is an error, <code>2</code> for usage or missing files.</p>
+        <p><code>--json</code> prints a stable object for generate → diagnose → patch loops: <code>ok</code>, <code>executed</code> (always <code>false</code>), <code>file</code>, <code>errorCount</code> / <code>warningCount</code> / <code>infoCount</code>, and <code>diagnostics[]</code> with 1-based <code>line</code> / <code>column</code>, <code>code</code> (for example <code>parser</code>, <code>malda-schema</code>, <code>malda-interp</code>), <code>message</code>, optional <code>hint</code> / <code>suggestedFix</code> / <code>fix</code>.</p>
+        <pre><code>malda --check "&lt;code&gt;"</code></pre>
+        <p><code>malda --check "&lt;code&gt;"</code> remains a syntax-only compiler validate (parse errors, no IDE diagnostics). Prefer <code>malda check --json</code> for agent loops.</p>
+        <p><code>--fix</code> applies mechanical edits only (flat aliases, with the same rules as <code>malda lint --fix</code> below; <code>$"…"</code> interpolation, <code>.length()</code> → <code>.length</code>). Not every gotcha is auto-fixed. Narrative: <a href="24-agentic-runs.html">24. Agentic Runs</a> §24.10.</p>
+        <pre><code>malda check app.malda --fix</code></pre>
+
+        <h4 id="fmt">Formatting with <code>malda fmt</code></h4>
+        <pre><code>malda fmt app.malda
+malda fmt src
+malda fmt src --check
+malda fmt --stdin &lt; app.malda</code></pre>
+        <p><code>malda fmt</code> rewrites files in place; a directory is searched recursively for <code>*.malda</code>. It normalizes indentation (4 spaces per bracket level; <code>--indent-size N</code> or <code>--use-tabs</code>), spacing around operators, commas and braces, trailing whitespace, runs of blank lines (at most one is kept) and the final newline. It never joins or splits lines. Comments are kept, and string literals of every kind, including interpolation holes and triple-quoted prompt bodies, are copied unchanged. The output is lexed again and must give the same tokens as the input, so formatting cannot change what a program does. A file the lexer rejects is reported and left alone.</p>
+        <p><code>--check</code> writes nothing: it lists the files that need formatting and exits <code>1</code> if there are any (use it in CI). <code>--stdin</code> prints the formatted source on stdout. Exit <code>2</code> is a usage error. The LSP <code>textDocument/formatting</code> request and the Desktop IDE <em>Format Document</em> command use the same formatter.</p>
+
+        <h4 id="lint">Linting with <code>malda lint</code></h4>
+        <pre><code>malda lint app.malda
+malda lint src --json
+malda lint --stdin &lt; app.malda
+malda lint --list-rules
+malda lint --fix src</code></pre>
+        <p><code>malda lint</code> reports the gotchas from <code>docs/llm/malda-gotchas.md</code> that run without error but do the wrong thing, as findings with stable codes <code>ML0001</code>, <code>ML0002</code>, … It does not execute the program and does not repeat what <code>malda check</code> reports (parser, types, <code>malda-interp</code>, WF1001 / WF1002, UI1001–UI1003), so run both. A directory is searched recursively for <code>*.malda</code>. A file that does not parse gets one <code>ML0000</code> error and no other findings.</p>
+        <table>
+            <thead><tr><th>Code</th><th>Severity</th><th>Finds</th></tr></thead>
+            <tbody>
+                <tr><td><code>ML0001</code></td><td>warning</td><td><code>{name.field}</code>, <code>{items[0]}</code> or <code>{f(x)}</code> in a plain (non-<code>$</code>) string; it prints literally</td></tr>
+                <tr><td><code>ML0002</code></td><td>warning</td><td><code>parseJSON</code> of model output (a prompt, <code>runPrompt</code>, <code>.think(…)</code>) whose result never reaches <code>validate</code> / <code>asVariant</code></td></tr>
+                <tr><td><code>ML0003</code></td><td>info</td><td>Prompt with <code>tools:</code> and <code>-&gt; Type</code> but no <code>gather:</code> (Mode B: structured output only if the backend supports it)</td></tr>
+                <tr><td><code>ML0004</code></td><td>warning</td><td>Model call, network, file, repository or job effect in a workflow body outside a <code>step</code>, directly or through same-file helpers (beyond the WF1001 / WF1002 deny-list)</td></tr>
+                <tr><td><code>ML0005</code></td><td>warning</td><td>Assignment in an expression-bodied lambda (<code>x =&gt; x.done = true</code>); the parser keeps only the right-hand side</td></tr>
+                <tr><td><code>ML0006</code></td><td>warning</td><td><code>step</code> inside a loop in a workflow; steps are memoized by name</td></tr>
+                <tr><td><code>ML0007</code></td><td>warning</td><td><code>case BUY:</code> where <code>BUY</code> is a <code>var</code>; the pattern binds and always matches</td></tr>
+                <tr><td><code>ML0008</code></td><td>warning</td><td>Condition that is always true: <code>0</code>, <code>""</code>, <code>[]</code>, <code>items.length</code></td></tr>
+                <tr><td><code>ML0009</code></td><td>warning</td><td><code>result.map</code> / <code>option.map</code> callback that returns <code>Ok</code> / <code>Some</code> (use <code>andThen</code>)</td></tr>
+                <tr><td><code>ML0010</code></td><td>warning</td><td><code>str.*</code> call directly on <code>io.getEnv(…)</code>, which is <code>null</code> when unset</td></tr>
+                <tr><td><code>ML0011</code></td><td>warning</td><td><code>str.repeat(s, n / 2)</code>: <code>/</code> yields a float and an odd numerator fails</td></tr>
+                <tr><td><code>ML0012</code></td><td>warning</td><td><code>ui.dispatchEvent(event, 1)</code>: the second argument is the session id</td></tr>
+                <tr><td><code>ML0013</code></td><td>warning</td><td><code>case</code> after an unguarded <code>case x:</code> / <code>case _:</code> is unreachable</td></tr>
+            </tbody>
+        </table>
+        <p>Suppress a finding with a comment: <code>// malda-lint-disable-next-line ML0011</code> on the line before, <code>// malda-lint-disable-line ML0011</code> at the end of the line, or <code>// malda-lint-disable-file ML0003</code> anywhere for the whole file. List several codes with commas or spaces; a directive without a code silences every rule. Text after the codes (for example <code>-- reason</code>) is ignored.</p>
+        <p>Human output is <code>file:line:column: severity[ML0xxx]: message</code> plus a <code>fix:</code> line. <code>--json</code> has the <code>malda check --json</code> shape (<code>ok</code>, <code>executed</code>, <code>file</code> when one source is linted, <code>errorCount</code> / <code>warningCount</code> / <code>infoCount</code>, <code>diagnostics[]</code> with 1-based <code>line</code> / <code>column</code>, <code>code</code>, <code>message</code>, <code>hint</code> naming the gotcha, <code>suggestedFix</code>) plus <code>fileCount</code> and <code>suppressedCount</code>. Exit <code>0</code> when there is no warning or error (info findings such as <code>ML0003</code> never fail), <code>1</code> when at least one finding is a warning or an error (including <code>ML0000</code>), <code>2</code> on a usage or I/O error. <code>malda-lsp</code> publishes the same findings as diagnostics with source <code>malda-lint</code> and the rule code.</p>
+        <p><code>malda lint --fix &lt;file|dir&gt;...</code> rewrites deprecated flat stdlib aliases in place before linting: <code>print(</code> becomes <code>io.print(</code>, <code>max(</code> becomes <code>math.max(</code>, <code>upper(</code> becomes <code>str.upper(</code>, and <code>Math.floor(</code> becomes <code>math.floor(</code>. These are the <code>malda-style</code> warnings of <code>malda check</code>, so <code>--fix</code> adds no rule code of its own. Only the name token changes; line endings, a UTF-8 BOM, comments and strings are kept byte for byte, and calls inside <code>$"{…}"</code> holes are rewritten too. A call is left alone when the program binds that name anywhere (a function, class member, variable, parameter, pattern, or a name from <code>include</code> / <code>import</code>), when it binds the target module name (<code>var str = …</code>), inside <code>@shader()</code> bodies, and in files that do not parse. <code>// malda-lint-disable-next-line malda-style</code> (or <code>-line</code> / <code>-file</code>) keeps a line as it is. The summary names each file changed and the number of replacements; <code>--json</code> adds <code>fixedFileCount</code> and <code>replacementCount</code>. <code>malda-lsp</code> offers the same rewrite as a quick fix on the <code>malda-style</code> warning.</p>
+
+        <h4>Eval suites</h4>
+        <p><code>malda eval</code> runs <code>suite</code> / <code>case</code> declarations. Ordinary <code>malda run</code> skips them (like <code>property</code>). That is not <code>malda test</code>. See <a href="24-agentic-runs.html">24.1</a>.</p>
+        <pre><code>malda eval Examples/Prompts/eval_suite_offline.malda
+malda eval path.malda --baseline .malda/evals.json
+malda eval path.malda --baseline .malda/evals.json --update-baseline</code></pre>
+
+        <h4>Prompt hash diff</h4>
+        <pre><code>malda prompts --diff .malda/evals.json</code></pre>
+        <p>Compares prompt hashes against an eval baseline. Optional <code>@version("…")</code> on a <code>prompt</code> is an informational pin.</p>
+
+        <h4>Cassettes and the run journal</h4>
+        <pre><code>MALDA_RECORD=tests/cassettes/name.jsonl   malda Examples/path.malda
+MALDA_REPLAY=tests/cassettes/name.jsonl   malda Examples/path.malda
+MALDA_REPLAY_STRICT=1                    malda Examples/path.malda
+MALDA_TRACE=jsonl                        malda Examples/path.malda</code></pre>
+        <p>Cassettes record/replay every LLM <code>Chat</code>. A miss journals <code>cassette_miss</code> and falls through to a live call unless <code>MALDA_REPLAY_STRICT=1</code>. <code>MALDA_TRACE</code> exports the in-process run journal; it is not the existing <code>malda trace</code> CLI (session <code>.malda-trace.jsonl</code> files). See <a href="24-agentic-runs.html">24.2</a> and <a href="24-agentic-runs.html">24.3</a>.</p>
+
+        <h3 id="getting-help">2.1.3 Getting Help</h3>
+
+        <p>To see all available commands and language features, use:</p>
+
+        <pre><code>malda help
+malda --help
+malda -h</code></pre>
+
+        <p>This displays comprehensive help including:</p>
+
+        <ul>
+            <li>Interactive commands</li>
+            <li>Command-line usage examples</li>
+            <li>Compilation options</li>
+            <li>Language basics and syntax</li>
+            <li>Built-in functions</li>
+            <li>AI features</li>
+            <li>Quick examples</li>
+        </ul>
+
+        <h2 id="compiler">2.2 Compiler</h2>
+
+        <p>The MALDA compiler can create standalone executables from MALDA source code. It supports two compilation modes: <strong>interpreter mode</strong> and <strong>transpile mode</strong>.</p>
+
+        <h3>Runtime modes at a glance</h3>
+        <p>MALDA code can run in three common execution contexts. Use this table to choose the right path before you compile or deploy.</p>
+        <table>
+            <tr><th>Capability</th><th>Interpreter<br><code>malda &lt;file.malda&gt;</code></th><th>Transpiled executable<br><code>malda compile --mode transpile</code></th><th>JavaScript backend<br>(see <a href="28-browser-javascript-backend.html">28. Browser JavaScript UI Backend</a>)</th></tr>
+            <tr><td>Core language (variables, functions, classes, match, async)</td><td>Yes</td><td>Yes</td><td>Yes (documented subset)</td></tr>
+            <tr><td>Prompts, agents, tool calling</td><td>Yes</td><td>Yes</td><td>Limited; server-side preferred</td></tr>
+            <tr><td><code>HttpServer</code>, <code>RestServer</code>, <code>@PAGE</code></td><td>Yes</td><td>Yes</td><td>Server-side only; browser uses HTTP to MALDA API</td></tr>
+            <tr><td>Database clients (<code>SqliteClient</code>, etc.)</td><td>Yes</td><td>Yes</td><td>No (keep on server)</td></tr>
+            <tr><td>Target decorators (<code>@server()</code>, <code>@client()</code>, <code>@shared()</code>)</td><td>N/A at runtime</td><td>C# target</td><td>JS + C# split at transpile time</td></tr>
+            <tr><td>Desktop IDE debugger</td><td>Full support (Desktop/Web IDE; VS Code/Cursor F5 via <code>malda debug-adapter</code>)</td><td>Transpiled runs supported via <code>#line</code> mapping — not DAP</td><td>Desktop IDE F5 (WebView2 + source map; full-stack files also debug the host interpreter); browser DevTools on compiled <code>.js</code></td></tr>
+            <tr><td>Typical performance</td><td>Fast iteration</td><td>Best for production .exe</td><td>Browser-dependent</td></tr>
+        </table>
+        <p><strong>Rule of thumb:</strong> develop and debug with the interpreter; ship performance-sensitive server apps with transpile mode; use the JavaScript backend when the UI must run in the browser and MALDA stays on the server or in a JS bundle.</p>
+
+        <h3>2.2.1 Compilation Modes</h3>
+
+        <h4>Interpreter Mode (Default)</h4>
+
+        <p>In interpreter mode, the compiler embeds the MALDA source code and the MALDA runtime interpreter into a standalone executable. When the executable runs, it uses the embedded interpreter to execute the source code.</p>
+
+        <p><strong>Advantages:</strong></p>
+        <ul>
+            <li>Fast compilation</li>
+            <li>Full runtime flexibility</li>
+            <li>Easy debugging</li>
+        </ul>
+
+        <p><strong>Use when:</strong></p>
+        <ul>
+            <li>Rapid development and testing</li>
+            <li>You need full interpreter features</li>
+            <li>Code size is not a concern</li>
+        </ul>
+
+        <h4>Transpile Mode</h4>
+
+        <p>In transpile mode, the compiler first transpiles MALDA code to <code>C#</code>, then compiles the <code>C#</code> code to a native <code>.NET</code> executable. The resulting executable includes the MALDA runtime integrated directly into the compiled code.</p>
+
+        <p><strong>Advantages:</strong></p>
+        <ul>
+            <li>Better performance (native <code>.NET</code> code)</li>
+            <li>Smaller executable size (no embedded interpreter)</li>
+            <li>Full <code>.NET</code> integration</li>
+        </ul>
+
+        <p><strong>Use when:</strong></p>
+        <ul>
+            <li>Performance is critical</li>
+            <li>You want smaller executables</li>
+            <li>You need native <code>.NET</code> performance</li>
+        </ul>
+
+        <h4>DLL Mode</h4>
+
+        <p>DLL mode transpiles MALDA code to <code>C#</code> and compiles it as a <code>.NET DLL</code> library instead of an executable. This allows you to create reusable MALDA libraries that can be referenced by other <code>.NET</code> projects.</p>
+
+        <p><strong>Use when:</strong></p>
+        <ul>
+            <li>Creating reusable libraries</li>
+            <li>Integrating MALDA code into existing .NET projects</li>
+            <li>Building component libraries</li>
+        </ul>
+
+        <h3>2.2.2 Compiling from Command Line</h3>
+
+        <h4>Basic Compilation</h4>
+
+        <pre><code>malda compile &lt;file.malda&gt;</code></pre>
+
+        <p>Compiles a MALDA file to an executable using interpreter mode (default). The output executable will be named based on the input file (e.g., <code>program.exe</code> from <code>program.malda</code>).</p>
+
+        <h4>Specify Output Path</h4>
+
+        <pre><code>malda compile &lt;file.malda&gt; -o &lt;output.exe&gt;
+malda compile &lt;file.malda&gt; --output &lt;output.exe&gt;</code></pre>
+
+        <p>Specifies the output executable path.</p>
+
+        <h4>Choose Compilation Mode</h4>
+
+        <pre><code>malda compile &lt;file.malda&gt; --mode interpreter
+malda compile &lt;file.malda&gt; --mode transpile
+malda compile &lt;file.malda&gt; --mode dll</code></pre>
+
+        <p>Selects the compilation mode. If not specified, <code>interpreter</code> mode is used by default.</p>
+
+        <h4>Embed a Folder into the Executable</h4>
+
+        <pre><code>malda compile app.malda -o app.exe --mode transpile --embed-folder secondbrain
+malda compile app.malda -o app.exe --mode transpile --embed-folder ./data=assets</code></pre>
+
+        <p>Packs a directory into the published executable as assembly resources. At runtime, programs read those files with the virtual scheme <code>embed:&lt;alias&gt;/&lt;relative&gt;</code> (see <a href="13-built-in-functions.html">Built-in Functions</a> §13.8.0). The alias defaults to the folder name; use <code>path=alias</code> to rename. The flag is repeatable. Files are not extracted to disk.</p>
+
+        <h4>Compile Code Directly</h4>
+
+        <pre><code>malda -c "&lt;code&gt;" -o output.exe --mode transpile
+malda --compile "&lt;code&gt;" -o output.exe --mode interpreter</code></pre>
+
+        <p>Compiles code provided directly on the command line instead of from a file. If <code>--mode</code> is not specified, <code>interpreter</code> mode is used by default.</p>
+
+        <h3>2.2.3 Compilation Examples</h3>
+
+        <h4>Example 1: Basic Compilation (Interpreter Mode)</h4>
+
+        <pre><code>$ malda compile hello.malda -o hello.exe
+Compiling hello.malda...
+Output: hello.exe
+Mode: Interpreter
+Compilation successful! Executable saved to: hello.exe</code></pre>
+
+        <h4>Example 2: Transpile Mode</h4>
+
+        <pre><code>$ malda compile app.malda -o app.exe --mode transpile
+Compiling app.malda...
+Output: app.exe
+Mode: TranspileToCSharp
+Compilation successful! Executable saved to: app.exe</code></pre>
+
+        <h4>Example 3: Create <code>DLL</code> Library</h4>
+
+        <pre><code>$ malda compile library.malda -o library.dll --mode dll
+Compiling library.malda...
+Output: library.dll
+Mode: TranspileToDll
+Compilation successful! DLL saved to: library.dll</code></pre>
+
+        <h3>2.2.4 Compiled Executable Features</h3>
+
+        <p>Compiled executables include:</p>
+
+        <ul>
+            <li><strong>Embedded MALDA Runtime</strong>: The full MALDA runtime is embedded in the executable</li>
+            <li><strong>AI Capabilities</strong>: All AI features (LLM clients, agents, tools) are available in compiled executables</li>
+            <li><strong>Standalone Execution</strong>: No need to install MALDA on the target machine (for interpreter mode)</li>
+            <li><strong>External Dependencies</strong>: Some external dependencies (e.g., SQL Server/PostgreSQL client libraries, LLamaSharp native <code>DLL</code>s) may require additional <code>DLL</code>s to be deployed alongside the executable</li>
+        </ul>
+
+        <div class="info-box">
+            <strong>Note:</strong> In transpile mode, the executable is a native <code>.NET</code> application and requires the <code>.NET</code> runtime to be installed on the target machine (unless published as self-contained).
+        </div>
+
+        <h2 id="packages">2.3 Package Manager</h2>
+
+        <p>MALDA reuses libraries through <strong>workspace packages</strong> under a local <code>packages/</code> directory, optional copies in the installed store (<code>~/.maldalang/packages</code>), and <code>import</code> in source. There is <strong>no project-hosted public package hub</strong>; remote registry commands are optional for private or self-hosted registries.</p>
+
+        <h3>2.3.1 Workspace Packages (preferred)</h3>
+
+        <p>Place a library under <code>packages/&lt;name&gt;/</code> with an entry <code>.malda</code> file (for <code>malda-foo</code>, typically <code>foo.malda</code>, else <code>index.malda</code> / <code>main.malda</code>). From a working directory inside that tree — or with <code>MALDA_PACKAGES_DIR</code> / <code>MALDA_SDK_ROOT</code> set — import without installing:</p>
+
+        <pre><code>import malda-demo-math;
+import { clamp, VERSION } from malda-demo-math;</code></pre>
+
+        <p>Resolution order: installed store first, then workspace roots (env vars, then walk-up looking for <code>packages/</code>). See the OSS demo under <code>packages/malda-demo-math/</code> and the design note <code>docs/workspace-packages.md</code>.</p>
+
+        <pre><code>malda list --workspace
+malda Examples/Modules/workspace_package.malda</code></pre>
+
+        <h3>2.3.2 Offline Package Commands</h3>
+
+        <p>These commands do <strong>not</strong> require <code>MALDA_REGISTRY_URL</code>:</p>
+
+        <h4>List Workspace or Installed Packages</h4>
+
+        <pre><code>malda list --workspace
+malda list</code></pre>
+
+        <p><code>list --workspace</code> shows packages visible from workspace roots. <code>list</code> shows packages already copied into <code>~/.maldalang/packages</code>.</p>
+
+        <h4>Install From a Local Path</h4>
+
+        <pre><code>malda install ./packages/malda-demo-math
+malda install ./my-lib/package.json</code></pre>
+
+        <p>Copies a local directory, <code>package.json</code>, or <code>.malda</code> entry into the installed store so <code>import</code> can resolve it without a workspace <code>packages/</code> tree.</p>
+
+        <h4>Uninstall / Init</h4>
+
+        <pre><code>malda uninstall mypackage
+malda uninstall mypackage@1.2.3
+malda init [directory]</code></pre>
+
+        <p><code>init</code> writes a starter <code>package.json</code> in the target directory.</p>
+
+        <h3>2.3.3 Optional Remote Registry</h3>
+
+        <p>Remote <code>install &lt;name&gt;</code> and <code>search</code> need <code>MALDA_REGISTRY_URL</code> pointing at <em>your</em> registry API. The OSS project does not operate a public npm-like hub. If the variable is unset, only remote commands fail; workspace import, <code>list</code>, <code>list --workspace</code>, local <code>install &lt;path&gt;</code>, <code>uninstall</code>, and <code>init</code> keep working.</p>
+
+        <pre><code># Optional — only for a private/self-hosted registry
+export MALDA_REGISTRY_URL=https://your-registry.example.com
+
+malda install mypackage
+malda install mypackage@1.2.3
+malda search http</code></pre>
+
+        <h3>2.3.4 Using Packages in Code</h3>
+
+        <p>Prefer <code>import</code> (canonical). <code>using</code> remains an alias for package loads:</p>
+
+        <pre><code>import mypackage;
+import { helper } from mypackage;
+
+var result = helper();</code></pre>
+
+        <h3>2.3.5 Package Dependencies and Storage</h3>
+
+        <p>When installing from a remote registry, declared dependencies in package metadata are resolved and installed first. Local path installs copy the selected folder as-is.</p>
+
+        <p>The installed store keeps package files, <code>package.json</code> metadata, and versions under <code>~/.maldalang/packages</code>. Workspace packs under repo <code>packages/</code> need not be copied there.</p>
+
+        <h2>2.4 Development Workflow</h2>
+
+        <p>Here's a typical workflow for developing MALDA applications:</p>
+
+        <ol>
+            <li><strong>Write Code</strong>: Create your MALDA source files (e.g., <code>app.malda</code>)</li>
+            <li><strong>Test Interactively</strong>: Use the interactive interpreter to test code snippets:
+                <pre><code>malda
+> // Test your code here
+> run</code></pre>
+            </li>
+            <li><strong>Run Full Program</strong>: Execute your complete program:
+                <pre><code>malda app.malda</code></pre>
+            </li>
+            <li><strong>Share Libraries</strong>: Put reusable code under <code>packages/&lt;name&gt;/</code> and <code>import</code> it (or <code>malda install ./path</code> into the local store). Use <code>malda list --workspace</code> to confirm discovery.</li>
+            <li><strong>Compile for Distribution</strong>: Create a standalone executable:
+                <pre><code>malda compile app.malda -o app.exe --mode transpile</code></pre>
+            </li>
+        </ol>
+
+        <h2>2.5 IDE Integration</h2>
+
+        <p>MALDA ships more than one editor surface. They are not feature-equivalent:</p>
+
+        <ul>
+            <li><strong>Desktop IDE</strong>: Native Windows application — the <strong>reference</strong> IDE (full project workflows, package UI, local models / MCP where available, virtual <code>@malda-section</code> tabs, richer compile). Install it from the win-x64 GitHub Release zip and run <code>MaldaDesktop.bat</code></li>
+            <li><strong>Web IDE</strong>: Browser learning playground (Monaco) for edit / run / debug and examples — useful cross-platform, but <strong>not</strong> Desktop parity</li>
+            <li><strong>VS Code / LSP</strong>: Cross-platform editing via the language server, plus interpret-mode F5 debugging through <code>vscode-malda</code> (see <a href="#interpret-mode-debug">2.6.5</a>)</li>
+        </ul>
+
+        <p>The Desktop IDE provides:</p>
+
+        <ul>
+            <li>Syntax highlighting</li>
+            <li>Code completion</li>
+            <li>Integrated interpreter for running code</li>
+            <li>Integrated compiler for creating executables</li>
+            <li>Package management UI</li>
+            <li>Debugging support</li>
+            <li>In-place update from GitHub Releases (<strong>Help → Update Installation</strong>), for zip installs only</li>
+        </ul>
+
+        <h2 id="language-server">2.6 Language Server (LSP)</h2>
+
+        <p>MALDA ships with a <strong>Language Server Protocol (LSP)</strong> implementation so that editors such as <strong>VS Code</strong>, <strong>Cursor</strong>, and any other LSP-capable editor can provide rich editing support for <code>.malda</code> files: diagnostics, completion, hover, go to definition, find references, rename, code actions, signature help, formatting, and workspace symbol search.</p>
+
+        <h3>2.6.1 What the MALDA Language Server Provides</h3>
+
+        <ul>
+            <li><strong>Document sync</strong>: Tracks open, change, and close of <code>.malda</code> files</li>
+            <li><strong>Diagnostics</strong>: Parser errors and decorator validation, plus <code>malda lint</code> findings (source <code>malda-lint</code>, see <a href="#lint">2.1.2</a>), published after a short debounce on edit</li>
+            <li><strong>Completion</strong>: Keywords, built-ins, decorators, and symbols (classes, functions, variables, members)</li>
+            <li><strong>Hover</strong>: Documentation for symbols and decorators</li>
+            <li><strong>Document symbols</strong>: Outline (classes, functions, actors, prompts and their members)</li>
+            <li><strong>Go to definition</strong>: Jump to declaration of classes, functions, actors, prompts, and variables (single-file)</li>
+            <li><strong>Find references</strong>: All references to the symbol at the cursor (single-file)</li>
+            <li><strong>Rename</strong>: Rename symbol with validation (single-file)</li>
+            <li><strong>Code actions</strong>: Quick fixes for parser errors (e.g. insert missing brace or semicolon)</li>
+            <li><strong>Signature help</strong>: Function signature and active parameter at call sites</li>
+            <li><strong>Formatting</strong>: The <code>malda fmt</code> formatter (full document or selection); see <a href="#fmt">2.1.2</a></li>
+            <li><strong>Workspace symbol</strong>: Search symbols (classes, functions, actors, prompts) across open documents</li>
+        </ul>
+
+        <h3>2.6.2 Setting Up VS Code</h3>
+
+        <ol>
+            <li>Install the <strong>Extension</strong> that adds LSP client support for custom languages (e.g. “LSP” by roguelynn, or use the built-in support if your extension uses it). Alternatively, use a generic “Language Server” or “MALDA” extension if one exists.</li>
+            <li>Configure the MALDA language server in VS Code. For a custom LSP that runs an executable:
+                <ul>
+                    <li>Open <strong>Settings</strong> (JSON) and add a client configuration that runs the <code>malda-lsp</code> executable with <strong>stdio</strong> and language id <code>malda</code> for <code>*.malda</code> files.</li>
+                </ul>
+            </li>
+        </ol>
+
+        <p>Example <code>settings.json</code> snippet (adjust the path to your <code>malda-lsp</code> executable):</p>
+
+        <pre><code>{
+  "malda-lsp.serverPath": "C:\\path\\to\\malda-lsp.exe",
+  "malda-lsp.trace.server": "off"
+}</code></pre>
+
+        <p>If your setup uses a generic LSP client (e.g. “LSP” extension) with a “server” definition:</p>
+
+        <pre><code>{
+  "lsp.servers.malda": {
+    "command": "C:\\path\\to\\malda-lsp.exe",
+    "fileTypes": ["malda"],
+    "languageId": "malda"
+  }
+}</code></pre>
+
+        <p>Ensure <code>.malda</code> files are associated with language id <code>malda</code> (e.g. via “Change Language Mode” or an extension that registers the <code>malda</code> language). Interpret-mode F5 debugging is a second process — see <a href="#interpret-mode-debug">2.6.5 Interpret-mode debug</a>.</p>
+
+        <h3>2.6.3 Setting Up Cursor</h3>
+
+        <p>Cursor is based on VS Code and uses the same configuration mechanisms. Use one of the following approaches:</p>
+
+        <ol>
+            <li><strong>Same as VS Code</strong>: If you use an LSP client extension in Cursor, add the same MALDA server configuration as in the VS Code example above (e.g. in Cursor’s <code>settings.json</code> or the extension’s config). Point <code>command</code> / <code>serverPath</code> to your <code>malda-lsp</code> executable.</li>
+            <li><strong>Workspace settings</strong>: In your project folder, create or edit <code>.vscode/settings.json</code> (Cursor respects this) and add the MALDA LSP server configuration there so that everyone in the repo gets the same setup.</li>
+        </ol>
+
+        <p>Example <code>.vscode/settings.json</code> in your project:</p>
+
+        <pre><code>{
+  "lsp.servers.malda": {
+    "command": "C:\\path\\to\\malda-lsp.exe",
+    "fileTypes": ["malda"],
+    "languageId": "malda"
+  }
+}</code></pre>
+
+        <p>Use the full path to your <code>malda-lsp</code> executable.</p>
+
+        <h3>2.6.4 Other Editors</h3>
+
+        <p>Any editor that can start a language server via <strong>stdio</strong> and send LSP requests (e.g. Sublime Text with LSP plugin, Vim/Neovim with LSP client, Emacs with eglot/lsp-mode) can use the MALDA language server. Configure the editor to run <code>malda-lsp.exe</code> (or the path to your <code>malda-lsp</code> executable) as the language server for <code>.malda</code> files and, if required, set the language id to <code>malda</code>.</p>
+
+        <h3 id="interpret-mode-debug">2.6.5 Interpret-mode debug</h3>
+
+        <p><code>malda debug-adapter</code> speaks the <strong>Debug Adapter Protocol (DAP)</strong> on stdin/stdout. It is a separate process from the language server: do not send DAP on the <code>malda-lsp</code> stdio pipe, and do not print CLI banners on the adapter’s stdout.</p>
+
+        <p>The in-repo <code>vscode-malda</code> extension contributes debugger type <code>malda</code>. Press <strong>F5</strong> on a <code>.malda</code> file to launch the interpreter under the adapter (<code>malda.cli.path</code> points at a <code>malda</code> executable that understands <code>debug-adapter</code>). Language intelligence stays on <code>malda-lsp</code>.</p>
+
+        <p>This path is <strong>interpret-only</strong>. There is no <code>debugger</code> keyword. Transpile failures and <code>#line</code> mapping stay in <a href="../docs/debugging-transpile.md"><code>docs/debugging-transpile.md</code></a>. Procedures, breakpoints, and what will not stop are in <a href="../docs/debugging-interpret.md"><code>docs/debugging-interpret.md</code></a>.</p>
+
+        <h3 id="javascript-desktop-debug">2.6.6 Desktop IDE JavaScript debug</h3>
+        <p>Programs that call browser APIs (<code>dom.*</code>, <code>game.*</code>, <code>three.*</code>) cannot pause in the interpreter. In the Desktop IDE, <strong>F5</strong> transpiles the open file to JavaScript, opens it in the Web Preview panel, and binds editor breakpoints to the generated script through the VLQ source map and WebView2's Chromium debugger.</p>
+        <p>Set a glyph breakpoint on a statement (for example a line in <code>Examples/Games/maldanoid.malda</code>), press F5, and play until that statement runs. Continue / step over / step into / step out / pause use the same Debug toolbar as interpret mode. Locals come from the JavaScript call frame; watch expressions and breakpoint conditions are JavaScript, not MALDA <code>and</code>/<code>or</code>.</p>
+        <p>Files that include both a client target (<code>@client()</code> / <code>@javascript()</code>) and a host target (<code>@server()</code> / <code>@csharp()</code> or a route decorator such as <code>@GET</code> / <code>@PAGE</code>) are full-stack. Desktop IDE <strong>F5</strong> starts both sessions: the interpreter debugs the host partition (client-only functions are skipped so <code>dom.*</code> is not executed there) and Web Preview debugs the JavaScript partition. Continue / step follow whichever side last paused; Pause stops both. Combined output is labeled <code>[server]</code> and <code>[client]</code>. One current-line highlight and inspect panel is shown at a time. <code>@shared()</code> bodies can stop in either runtime.</p>
+        <p>Ctrl+F5 (Run) on browser-only programs opens Web Preview without the debugger. Ctrl+F5 on full-stack files still offers the Server / Client preview / Full stack run dialog. VS Code F5 remains interpret-only. Browser DevTools still work on compiled <code>.js</code> + <code>.map</code> files. See <a href="28-browser-javascript-backend.html">28. Browser JavaScript UI Backend</a>.</p>
+
+        <h2 id="property-testing">2.7 Property Testing (Overview)</h2>
+
+        <p>MALDA provides deterministic, seed-based property testing through <code>malda test</code>. Typical usage in tooling workflows includes:</p>
+        <ul>
+            <li>Stable replay with <code>--iterations</code> and <code>--seed</code></li>
+            <li>CI-oriented output with <code>--format ci</code></li>
+            <li>Regression artifact generation with <code>--write-regression</code></li>
+        </ul>
+        <pre><code>malda test --iterations 100 --seed 1337
+malda test --format ci --iterations 100 --seed 1337
+malda test --write-regression --regression-dir ./artifacts/regressions</code></pre>
+        <p>For language syntax, capability decorators, <code>runProperty(...)</code>, backend eligibility semantics, and full workflows, see <a href="36-property-testing.html">Property Testing</a>.</p>
+
+        <h2>2.8 Writing MALDA with a Coding Agent</h2>
+
+        <p>MALDA does not appear in the training data of current language models, so an agent asked to write <code>.malda</code> source without context will invent syntax that does not exist. The repository ships a compact <strong>language pack</strong> that solves this: a few thousand tokens of idioms, grammar and examples that an agent reads before it writes. This is a supported authoring path, not a curiosity — large multi-file showcases in this repository (such as <code>Examples/Agents/secondbrain_semantic.malda</code> and the 3D games in <code>Examples/Games/</code>) were produced this way.</p>
+
+        <h3>2.8.1 The Language Pack</h3>
+
+        <p>The pack lives in <code>docs/llm/</code>. Each file has a distinct job, so you load only what the task needs:</p>
+
+        <table>
+            <tr><th>File</th><th>Contents</th><th>Load when</th></tr>
+            <tr><td><code>docs/llm/malda-syntax.md</code></td><td>Idioms, preferred style, do/don't pairs</td><td>Always</td></tr>
+            <tr><td><code>docs/llm/malda-gotchas.md</code></td><td>Mistakes that run without error and produce wrong output</td><td>Always</td></tr>
+            <tr><td><code>docs/llm/few-shot/</code></td><td>Small runnable programs, one construct each</td><td>Pick 2-4 matching the task</td></tr>
+            <tr><td><code>docs/llm/malda-grammar.md</code></td><td>Plain-text BNF, aligned with the parser</td><td>Unfamiliar or nested constructs</td></tr>
+            <tr><td><code>docs/llm/malda-builtins-min.md</code></td><td>High-frequency built-ins and the top-level objects that exist</td><td>The program calls library functions</td></tr>
+            <tr><td><code>docs/llm/malda-builtins.tsv</code></td><td>Every built-in with its preferred spelling, arguments and gotchas. Generated from the engine by <code>scripts/sync-llm-builtins-tsv.ps1</code></td><td>Checking one specific name</td></tr>
+        </table>
+
+        <p>For deeper questions, point the agent at <code>Examples/</code>, this manual, and the language specification in <code>docs/spec/malda-language-1.0.md</code>. The root <code>llms.txt</code> is a compact index of the documentation for tools that consume one entry point.</p>
+
+        <div class="info-box">
+            <p><strong>Two different jobs, two different contexts.</strong> Use <code>docs/llm/</code> when the agent should <em>write or review MALDA programs</em>. Use <code>AGENTS.md</code> when the agent should <em>modify the engine itself</em> — the C# lexer, parser, interpreter, transpilers or IDEs. Loading the wrong one produces confident work in the wrong layer.</p>
+        </div>
+
+        <h3>2.8.2 The Interpreter Is the Feedback Loop</h3>
+
+        <p>Generated MALDA should be executed, not reviewed by eye. The interpreter starts fast and reports parse and runtime errors with line and column, which is enough signal for an agent to correct itself without further instruction:</p>
+
+        <pre><code>malda path/to/program.malda</code></pre>
+
+        <p>From a source checkout, the equivalent is:</p>
+
+        <pre><code>dotnet run --project MaldaLang -- path/to/program.malda</code></pre>
+
+        <p>Two habits make the loop converge faster. Keep generated programs small enough to run in isolation and compose them with <code>include</code> (see <a href="01-introduction.html#modules">1.6 Source Composition</a>) rather than generating one large file. And install the language server (<a href="#language-server">2.6 Language Server (LSP)</a>) in the editor the agent runs in, so diagnostics appear on the source as it is written instead of only when it runs.</p>
+
+        <p>Programs that read input or use randomness look unverifiable to an agent, which cannot sit at a prompt. They are not. Seed the generator with <code>math.seed(n)</code> so every branch is reachable on purpose, then feed <code>input()</code> a scripted transcript on stdin:</p>
+
+        <pre><code>printf '50\n25\n39\n' | malda guess_number.malda</code></pre>
+
+        <p>Seed, pipe a transcript, assert on the output. That converts an interactive program from something an agent asserts about into something it can prove. Note that Spectre.Console strips colour when stdout is not a terminal, so piped output carries no escape codes even when the markup is correct.</p>
+
+        <h3>2.8.3 Known Failure Modes</h3>
+
+        <p>These are the mistakes an agent makes most often when the pack is not loaded, or is loaded only in part:</p>
+
+        <ul>
+            <li><strong>Borrowed keywords.</strong> <code>let</code> does not exist — variables are declared with <code>var</code>. <code>fn</code> and <code>def</code> are syntax errors; use <code>function</code>.</li>
+            <li><strong>Typed prompt parameters.</strong> Prompt declarations take name-only parameters; <code>prompt p(name: string)</code> is not valid. A <code>-&gt; ReturnType</code> on a prompt is informational only.</li>
+            <li><strong>Invented built-ins.</strong> A plausible name from another language will not resolve. <code>println</code> is the usual casualty; the call is <code>print</code>. Grep <code>docs/llm/malda-builtins.tsv</code>, which is generated from the engine, or read <a href="13-built-in-functions.html">13. Built-in Functions</a>.</li>
+            <li><strong>String interpolation outside a prompt body.</strong> <code>"n is {n}"</code> prints literally; it does not raise. Concatenate with <code>+ string(n)</code>.</li>
+            <li><strong>Interpreter-only built-ins in compiled targets.</strong> A program that runs interpreted may fail to transpile. Verify with <code>malda compile</code> before promising an executable.</li>
+            <li><strong>Type annotations treated as enforcement.</strong> Annotations parse and feed the language server. Literal initializer mismatches produce a Warning in the IDE/LSP, but nothing checks hints at runtime, so an agent should not rely on them for validation.</li>
+        </ul>
+
+        <div class="see-also">
+            <h3>See Also</h3>
+            <ul>
+                <li><a href="#cli-index">2.0 CLI command index</a> — every <code>malda &lt;verb&gt;</code></li>
+                <li><a href="28-browser-javascript-backend.html">28. Browser JavaScript UI Backend</a> — <code>malda play</code> and <code>malda new game</code></li>
+                <li><a href="34-personal-assistant.html">34. Personal Assistant and CLI</a> — <code>agent</code>, <code>onboard</code>, <code>gateway</code>, <code>cron</code></li>
+                <li><a href="23-durable-workflows.html">23. Durable Workflows</a> — <code>malda workflow</code></li>
+                <li><a href="01-introduction.html">1. Introduction</a> - Language overview and features</li>
+                <li><a href="03-lexical-structure.html">3. Lexical Structure</a> - Language syntax and structure</li>
+                <li><a href="09-functions.html">9. Functions</a> - Function definitions and usage</li>
+            </ul>
+        </div>
+
+        <div class="nav-footer">
+            <a href="01-introduction.html">← Previous: 1. Introduction</a>
+            <a href="03-lexical-structure.html">Next: 3. Lexical Structure→</a>
+        </div>
+
+        <footer>
+            <p>Copyright (c) 2026 Andrea Maldini. Licensed under the <a href="https://opensource.org/license/mit">MIT License</a> or the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>, at your option.</p>
+        </footer>
+    </main>
+    <script src="malda-highlight.js"></script>
+    <script src="navigation.js"></script>
+</body>
+</html>

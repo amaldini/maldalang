@@ -1,0 +1,1262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MALDA Cheat Sheet — 1.0.0</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #121a31;
+      --panel-2: #182344;
+      --text: #e7ecff;
+      --muted: #aab6dd;
+      --line: #2a3864;
+      --k: #80d4ff;
+      --fn: #ffd580;
+      --type: #8ef7b1;
+      --num: #ffb3c7;
+      --str: #b6f58e;
+      --com: #8e9abf;
+      --dec: #d5a6ff;
+      --id: #c4d2ff;
+      --chip: #1d2b53;
+      --chip-line: #3b4f88;
+      --accent: #5eead4;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: Inter, Segoe UI, Roboto, Arial, sans-serif;
+      background:
+        radial-gradient(circle at 20% -10%, #1b2a56 0%, transparent 35%),
+        radial-gradient(circle at 90% 0%, #17395c 0%, transparent 30%),
+        var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    .container {
+      width: min(1180px, 95vw);
+      margin: 0 auto;
+      padding: 28px 0 64px;
+    }
+
+    .hero {
+      background: linear-gradient(145deg, #111a35, #182a56);
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      padding: 24px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+      margin-bottom: 20px;
+    }
+
+    .version {
+      margin: 0 0 6px;
+      color: var(--accent);
+      font-size: 0.78rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: clamp(1.7rem, 2.4vw, 2.4rem);
+      letter-spacing: 0.4px;
+    }
+
+    .subtitle {
+      margin: 0;
+      color: var(--muted);
+      max-width: 78ch;
+    }
+
+    .hero-links {
+      margin: 12px 0 0;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      font-size: 0.88rem;
+    }
+
+    .hero-links a {
+      color: var(--accent);
+    }
+
+    .hero-links a:focus-visible,
+    .toc a:focus-visible,
+    .mini-toc a:focus-visible,
+    .copy-btn:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .chips {
+      margin-top: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .chip {
+      border: 1px solid var(--chip-line);
+      background: var(--chip);
+      color: #cfe0ff;
+      padding: 6px 10px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      white-space: nowrap;
+    }
+
+    .gotchas {
+      margin-top: 14px;
+      border: 1px solid #6b3a4a;
+      background: #1a1224;
+      border-radius: 12px;
+      padding: 12px 14px;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+
+    .gotchas strong {
+      color: #ffb4c4;
+    }
+
+    .gotchas ul {
+      margin: 6px 0 0;
+      padding-left: 18px;
+    }
+
+    .gotchas li {
+      margin: 4px 0;
+    }
+
+    .toc {
+      margin: 18px 0 22px;
+      background: rgba(16, 28, 58, 0.86);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 14px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 8px 14px;
+    }
+
+    .toc a {
+      color: #bdd2ff;
+      text-decoration: none;
+      font-size: 0.92rem;
+      padding: 6px 8px;
+      border-radius: 8px;
+    }
+
+    .toc a:hover {
+      background: #1a2b58;
+      color: #e7f1ff;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 16px;
+    }
+
+    section {
+      background: linear-gradient(160deg, rgba(24, 35, 68, 0.98), rgba(16, 27, 53, 0.98));
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      overflow: hidden;
+      min-width: 0;
+    }
+
+    .section-head {
+      padding: 14px 16px 0;
+    }
+
+    h2 {
+      margin: 0 0 6px;
+      font-size: 1.05rem;
+      letter-spacing: 0.3px;
+    }
+
+    .hint {
+      margin: 0 0 12px;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    .code-wrap {
+      position: relative;
+    }
+
+    .copy-btn {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      border: 1px solid var(--chip-line);
+      background: var(--chip);
+      color: #cfe0ff;
+      border-radius: 8px;
+      padding: 3px 8px;
+      font-size: 0.72rem;
+      cursor: pointer;
+    }
+
+    .copy-btn:hover {
+      background: #223a72;
+    }
+
+    pre {
+      margin: 0;
+      border-top: 1px solid var(--line);
+      background: #0a132b;
+      color: var(--id);
+      overflow-x: hidden;
+      padding: 12px 72px 14px 14px;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 0.86rem;
+      line-height: 1.46;
+      tab-size: 2;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+
+    .legend {
+      margin: 18px 0 0;
+      color: var(--muted);
+      font-size: 0.86rem;
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .legend span {
+      border: 1px solid var(--line);
+      background: #101b39;
+      border-radius: 6px;
+      padding: 4px 8px;
+    }
+
+    .page-break {
+      margin: 28px 0 18px;
+      border: 0;
+      border-top: 1px dashed #3f528e;
+      opacity: 0.8;
+    }
+
+    .page-hero {
+      background: linear-gradient(145deg, #101a33, #1a2f5b);
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      padding: 20px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
+      margin-bottom: 18px;
+    }
+
+    .page-title {
+      margin: 0 0 8px;
+      font-size: clamp(1.4rem, 2vw, 1.9rem);
+    }
+
+    .page-subtitle {
+      margin: 0;
+      color: var(--muted);
+      max-width: 80ch;
+    }
+
+    .mini-toc {
+      margin-top: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .mini-toc a {
+      color: #c7d9ff;
+      text-decoration: none;
+      border: 1px solid #435b9a;
+      background: #1a2d58;
+      border-radius: 999px;
+      padding: 5px 10px;
+      font-size: 0.82rem;
+      white-space: nowrap;
+    }
+
+    .mini-toc a:hover {
+      background: #223a72;
+      color: #eff6ff;
+    }
+
+    .ui-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    @media (max-width: 980px) {
+      .ui-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media print {
+      * {
+        box-shadow: none !important;
+        background-image: none !important;
+      }
+
+      body {
+        background: #fff;
+        color: #111;
+      }
+
+      .hero, .page-hero, section, .toc, .gotchas, .legend span, .chip {
+        background: #fff;
+        border-color: #ccc;
+        color: #111;
+      }
+
+      .subtitle, .hint, .page-subtitle, footer, .gotchas, .legend {
+        color: #333;
+      }
+
+      h1, h2, .page-title, .version {
+        color: #111;
+      }
+
+      .version { color: #064; }
+
+      a, .toc a, .mini-toc a, .hero-links a {
+        color: #000;
+      }
+
+      pre {
+        background: #f4f4f4;
+        color: #111;
+        border-color: #ccc;
+      }
+
+      .k { color: #024; }
+      .fn { color: #640; }
+      .type { color: #050; }
+      .num { color: #808; }
+      .str { color: #060; }
+      .com { color: #555; }
+      .dec { color: #404; }
+
+      .copy-btn, .hero-links {
+        display: none;
+      }
+
+      .page-break {
+        break-before: page;
+        page-break-before: always;
+      }
+    }
+
+    .k { color: var(--k); font-weight: 600; }
+    .fn { color: var(--fn); }
+    .type { color: var(--type); }
+    .num { color: var(--num); }
+    .str { color: var(--str); }
+    .com { color: var(--com); font-style: italic; }
+    .dec { color: var(--dec); font-weight: 600; }
+
+    footer {
+      margin-top: 26px;
+      color: var(--muted);
+      font-size: 0.84rem;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="hero">
+      <p class="version">Applies to MALDA 1.0.0</p>
+      <h1>MALDA Cheat Sheet</h1>
+      <p class="subtitle">
+        Two-page daily reference: language fundamentals, modules, prompts, actors,
+        REST/web, databases, MCP/ACP, graphs, VectorDB, .NET interop, then
+        server-driven <code>ui.*</code> on page 2.
+      </p>
+      <nav class="hero-links" aria-label="Deeper docs">
+        <a href="ReferenceManual/index.html">Reference Manual</a>
+        <a href="ReferenceManual/02-tools.html">Tools</a>
+        <a href="ReferenceManual/26-web-ui.html">UI framework</a>
+      </nav>
+      <div class="chips">
+        <span class="chip">Dynamic + OOP</span>
+        <span class="chip">AI-First</span>
+        <span class="chip">Server + UI</span>
+        <span class="chip">Agents + Tools</span>
+        <span class="chip">Compiled or Interpreted</span>
+      </div>
+      <div class="legend">
+        <span><code>var</code> / <code>const</code></span>
+        <span><code>io.</code> <code>str.</code> <code>math.</code> for stdlib</span>
+        <span><code>@DECORATOR</code> for routes/tools</span>
+        <span><code>prompt name(args)</code> (no typed prompt parameters)</span>
+        <span><code>prompt ... -&gt; TypeHint</code> needs a declared schema or sum type</span>
+      </div>
+      <aside class="gotchas">
+        <strong>Do not</strong>
+        <ul>
+          <li>Write <code>"n is {n}"</code> — that prints the braces. Use <code>$"n is {n}"</code>. Prompt bodies interpolate without <code>$</code>.</li>
+          <li>Start both <code>new RestServer(8080)</code> and <code>new HttpServer(8080)</code>. Use <code>new RestServer()</code> and <code>http.mount(api)</code>.</li>
+          <li>Call <code>ui.dispatchEvent</code> then <code>ui.render</code> without <code>ui.pullEvent</code> — the UI looks stuck.</li>
+          <li>Type prompt parameters (<code>prompt p(name: string)</code>). Name-only. <code>-&gt; Type</code> is not static typing.</li>
+        </ul>
+      </aside>
+    </header>
+
+    <nav class="toc">
+      <a href="#fundamentals">Fundamentals</a>
+      <a href="#control">Control Flow + Pattern Matching</a>
+      <a href="#match-advanced">Advanced Match Patterns</a>
+      <a href="#functions">Functions + Lambdas</a>
+      <a href="#modules">Modules</a>
+      <a href="#oop">Classes + Objects</a>
+      <a href="#collections">Arrays + Maps + JSON</a>
+      <a href="#builtins">Built-ins + File/OS</a>
+      <a href="#errors">Error Handling</a>
+      <a href="#actors">Actors + Concurrency</a>
+      <a href="#prompts">Prompt Blocks + Schema</a>
+      <a href="#agents">LLMs, Tools, Agents</a>
+      <a href="#webui">Web UI + HttpServer</a>
+      <a href="#rest">REST API Server + Client</a>
+      <a href="#db">Database Clients</a>
+      <a href="#mcp">MCP Server + Client</a>
+      <a href="#acp">ACP Agent Protocol</a>
+      <a href="#graph">Graphs</a>
+      <a href="#graphmemory">GraphMemory</a>
+      <a href="#vectordb">VectorDB</a>
+      <a href="#interop">.NET Interop</a>
+      <a href="#cli">CLI + Compile + Test</a>
+      <a href="#ui-framework-page">UI Framework (Page 2)</a>
+    </nav>
+
+    <div class="grid">
+      <section id="fundamentals">
+        <div class="section-head">
+          <h2>1) Fundamentals</h2>
+          <p class="hint">Variables, interpolation, null-safe access. Prefer <code>io.print</code> outside actors.</p>
+        </div>
+        <pre><code class="language-malda">var name = "MALDA";
+var version = 1;
+const pi = 3.14159;
+var isAwesome = true;
+var nothing = null;
+
+io.print($"Hello from {name} v{version}");
+io.print("2 + 2 = " + string(2 + 2));
+
+var user = {"id": 1, "name": "Ada", "active": true};
+io.print(user.name);
+io.print(user?.email ?? "no email");</code></pre>
+      </section>
+
+      <section id="control">
+        <div class="section-head">
+          <h2>2) Control Flow + Pattern Matching</h2>
+          <p class="hint">if/else, C-style for, <code>foreach</code>, match/case. <code>for (var x in arr)</code> is the same as foreach.</p>
+        </div>
+        <pre><code class="language-malda">var x = 7;
+if (x &gt; 10) {
+  io.print("big");
+} else {
+  io.print("small");
+}
+
+for (var i = 0; i &lt; 3; i = i + 1) {
+  io.print(i);
+}
+
+var arr = [10, 20, 30];
+foreach (var item in arr) {
+  io.print(item);
+}
+
+match x {
+  case 0: io.print("zero");
+  case 7: io.print("seven");
+  default: io.print("other");
+}</code></pre>
+      </section>
+
+      <section id="match-advanced">
+        <div class="section-head">
+          <h2>2b) Advanced Match Patterns</h2>
+          <p class="hint">Wildcard, bindings, nested object/array patterns, and sum-type variants.</p>
+        </div>
+        <pre><code class="language-malda">var data = [{ type: "A", value: 1 }, { type: "B", value: 2 }];
+var m1 = match data {
+  case [{ type: "A", value: v }, ...rest]: "first=" + v;
+  default: "none";
+};
+io.print(m1);
+
+var profile = { name: "Alice", age: 30, city: "Rome" };
+var m2 = match profile {
+  case { name, age }: name + " is " + age;
+  case { name }: name;
+  case _: "unknown";
+};
+io.print(m2);
+
+type Result = Ok(value) | Err(message);
+var r = Ok(42);
+var m3 = match r {
+  case Ok(v): "ok: " + v;
+  case Err(msg): "error: " + msg;
+};
+io.print(m3);</code></pre>
+      </section>
+
+      <section id="functions">
+        <div class="section-head">
+          <h2>3) Functions + Lambdas</h2>
+          <p class="hint">Use <code>function</code> — <code>fn</code> and <code>def</code> are syntax errors. Typed params are optional on regular functions, never on prompts.</p>
+        </div>
+        <pre><code class="language-malda">function sum(a, b) {
+  return a + b;
+}
+
+function applyTwice(value, fn) {
+  return fn(fn(value));
+}
+
+var inc = (n) =&gt; n + 1;
+var result = applyTwice(3, inc);
+io.print(result); // 5
+
+function greet(name: string) {
+  io.print("Hello " + name);
+}</code></pre>
+      </section>
+
+      <section id="modules">
+        <div class="section-head">
+          <h2>3b) Modules</h2>
+          <p class="hint"><code>import</code> merges exports; selective import takes only named ones. <code>include</code> splices source into the host.</p>
+        </div>
+        <pre><code class="language-malda">import { add, VERSION } from "helpers/math_lib.malda";
+io.print(add(2, 3));
+
+// File module: isolated env; only export bindings merge.
+import "helpers/math_lib.malda";
+
+// include splices source (shared globals). Prefer import
+// when the library is self-contained.
+include "helpers/host_contract.malda";</code></pre>
+      </section>
+
+      <section id="oop">
+        <div class="section-head">
+          <h2>4) Classes + Objects</h2>
+          <p class="hint">Constructors, methods, inheritance, this/super. A parameter list after the class name is a primary constructor — do not mix with <code>extends</code>.</p>
+        </div>
+        <pre><code class="language-malda">class Animal {
+  var name;
+  function Animal(name) {
+    this.name = name;
+  }
+  function speak() {
+    return "...";
+  }
+}
+
+class Dog extends Animal {
+  function Dog(name) {
+    super(name);
+  }
+  function speak() {
+    return $"Woof! I'm {this.name}";
+  }
+}
+
+var d = new Dog("Rex");
+io.print(d.speak());
+
+class Point(x, y) {
+  function total() {
+    return this.x + this.y;
+  }
+}</code></pre>
+      </section>
+
+      <section id="collections">
+        <div class="section-head">
+          <h2>5) Arrays + Maps + JSON</h2>
+          <p class="hint"><code>.length</code> is a property, not a call. Arrays use member methods — there is no <code>arr</code> namespace.</p>
+        </div>
+        <pre><code class="language-malda">var nums = [1, 2, 3];
+nums.append(4);
+io.print(nums.length); // 4
+
+var profile = {"name": "Lina", "age": 28};
+profile.city = "Milan";
+io.print(profile.city);
+
+var payload = parseJSON("{\"ok\": true, \"count\": 2}");
+io.print(payload.ok);
+io.print(toJSON(profile));
+
+var [a, b, ...rest] = nums;
+io.print(a + ", " + b);
+
+var {name: personName, city: personCity} = profile;
+io.print(personName + " from " + personCity);
+
+var {name, city} = profile;
+io.print(name + " - " + city);</code></pre>
+      </section>
+
+      <section id="builtins">
+        <div class="section-head">
+          <h2>6) Built-ins + File/OS</h2>
+          <p class="hint">Prefer namespaced calls. Flat aliases still run but the language server warns. <code>io.getEnv</code> returns <code>null</code> when unset.</p>
+        </div>
+        <pre><code class="language-malda">var s = string(123);
+var n = int("42");
+var f = float("2.5");
+
+io.print(str.length("hello"));
+io.print(str.substring("abcdef", 1, 3)); // "bcd"
+
+var key = io.getEnvOr("OPENAI_API_KEY");
+var here = getProgramDirectory();
+io.print(here);
+
+io.writeFile("out.txt", "Hello");
+var txt = io.readFile("out.txt");
+io.print(txt);
+
+var cmd = runCommand("dotnet --version");
+io.print(cmd);</code></pre>
+      </section>
+
+      <section id="errors">
+        <div class="section-head">
+          <h2>7) Error Handling</h2>
+          <p class="hint">Throw/catch/finally patterns and guard checks.</p>
+        </div>
+        <pre><code class="language-malda">function divide(a, b) {
+  if (b == 0) {
+    throw "Division by zero";
+  }
+  return a / b;
+}
+
+try {
+  var z = divide(10, 0);
+  io.print(z);
+} catch (e) {
+  io.print("Error: " + string(e));
+} finally {
+  io.print("cleanup done");
+}</code></pre>
+      </section>
+
+      <section id="actors">
+        <div class="section-head">
+          <h2>8) Actors + Concurrency</h2>
+          <p class="hint">Handlers do not see <code>io</code> / <code>math</code> / <code>str</code> — use flat <code>print</code> inside <code>on</code>. Outside the actor, prefer <code>io.print</code>.</p>
+        </div>
+        <pre><code class="language-malda">actor Counter {
+  var count = 0;
+
+  on increment() {
+    count = count + 1;
+    print($"count={count}");
+  }
+
+  on get() {
+    print($"current={count}");
+  }
+}
+
+var c = spawn Counter();
+sleep(100);
+send c.increment();
+send c.increment();
+send c.get();
+sleep(500);</code></pre>
+      </section>
+
+      <section id="prompts">
+        <div class="section-head">
+          <h2>9) Prompt Blocks + Schema</h2>
+          <p class="hint">Name-only prompt params. <code>-&gt; Type</code> on await validates JSON against a declared <code>schema</code> or sum type — it is not compile-time typing.</p>
+        </div>
+        <pre><code class="language-malda">schema Plan {
+  steps: string[];
+}
+
+prompt greet(name) {
+  user: "Hello {name}, how can I help?"
+}
+
+prompt planTask(task, docs) -&gt; Plan {
+  system: "You are a planner.",
+  user: """
+  Task: {task}
+  Docs:
+  {docs}
+  Return JSON only.
+  """
+}
+
+var p = planTask("Add auth", "README + API docs");
+io.print(p.user); // prompt(...) returns PromptInstance
+
+var plan = await planTask("Add auth", "README + API docs");
+io.print(plan.steps[0]);</code></pre>
+      </section>
+
+      <section id="agents">
+        <div class="section-head">
+          <h2>10) LLMs, Tools, Agents</h2>
+          <p class="hint">LLM client, conversations, tool calling, multi-agent workflows.</p>
+        </div>
+        <pre><code class="language-malda">var client = new OpenRouterClient("openai/gpt-4");
+
+var agent = new Agent(
+  "CodeMaster",
+  "software engineer",
+  "You write safe and clean code.",
+  client
+);
+
+agent.addTool(createReadFileTool("."));
+agent.addTool(createReplaceInFileTool("."));
+
+var response = agent.think("Read app.malda and improve error handling.");
+io.print(response.content);
+
+var coder = new CodingAgent("Coder", "senior dev", "Be precise.");</code></pre>
+      </section>
+
+      <section id="webui">
+        <div class="section-head">
+          <h2>11) Web UI + HttpServer</h2>
+          <p class="hint"><code>@PAGE</code> returns HTML strings. Component trees use <code>ui.*</code> on page 2 — do not mix the two models on one surface.</p>
+        </div>
+        <pre><code class="language-malda">var server = new HttpServer(8080);
+
+@PAGE("/")
+function home() {
+  return "&lt;h1&gt;Welcome to MALDA&lt;/h1&gt;";
+}
+
+@PAGE("/user/{id}")
+function userPage(id) {
+  return "&lt;h2&gt;User " + id + "&lt;/h2&gt;";
+}
+
+@POST("/submit")
+function submit(body) {
+  return {"status": 200, "message": "ok", "received": body};
+}
+
+server.start();</code></pre>
+      </section>
+
+      <section id="rest">
+        <div class="section-head">
+          <h2>12) REST API Server + HTTP Client</h2>
+          <p class="hint">API-only: <code>new RestServer(8080)</code>. Fullstack: port-less RestServer + <code>http.mount(api)</code> on the HttpServer that owns the port.</p>
+        </div>
+        <pre><code class="language-malda">@GET("/api/users/{id}")
+function getUserById(id) {
+  return {"id": id, "name": "Alice"};
+}
+
+@POST("/api/users")
+function createUser(body) {
+  return {"status": 201, "data": body};
+}
+
+var api = new RestServer();
+var http = new HttpServer(8080);
+http.mount(api);
+http.start();
+
+var client = new RestClient("https://api.example.com");
+client.setAuth("Bearer", "token");
+var r = client.get("/users", null, {"limit": "10"});
+if (r.ok) io.print(toJSON(r.body));</code></pre>
+      </section>
+
+      <section id="db">
+        <div class="section-head">
+          <h2>13) Database Clients</h2>
+          <p class="hint">SQL Server, PostgreSQL, SQLite with query + fluent CRUD support.</p>
+        </div>
+        <pre><code class="language-malda">var db = new SqliteClient();
+db.connect("Data Source=app.db;");
+
+var rows = db.query(
+  "SELECT * FROM users WHERE age &gt; @age",
+  {age: 25}
+);
+
+var result = db.select("name", "email")
+  .from("users")
+  .where("age", "&gt;", 25)
+  .query();
+
+db.insert("users", {"name": "John", "email": "john@example.com"});
+db.disconnect();</code></pre>
+      </section>
+
+      <section id="mcp">
+        <div class="section-head">
+          <h2>14) MCP Server + Client</h2>
+          <p class="hint">Expose MALDA functions as tools; call another server with <code>MCPClient</code>.</p>
+        </div>
+        <pre><code class="language-malda">schema AddArgs {
+  a: int;
+  b: int;
+}
+
+@MCPTool("add", "Adds two numbers", "AddArgs")
+function add(a, b) {
+  return int(a) + int(b);
+}
+
+var mcpServer = new MCPServer();
+var listed = mcpServer.getTools();
+io.print(listed[0].inputSchema.properties.a.type);
+var local = mcpServer.callTool("add", {"a": 5, "b": 3});
+io.print(local.data);
+
+var mcp = new MCPClient("example-server");
+var ok = mcp.connect("malda", ["server.malda"]);
+if (ok) {
+  var sum = mcp.callTool("add", {"a": 5, "b": 3});
+  io.print(sum);
+  mcp.disconnect();
+}</code></pre>
+      </section>
+
+      <section id="acp">
+        <div class="section-head">
+          <h2>15) ACP (Agent Communication Protocol)</h2>
+          <p class="hint">Agent-to-agent interoperability across systems.</p>
+        </div>
+        <pre><code class="language-malda">var acp = new ACPClient("https://acp.example.com", "api-key");
+var agents = acp.discoverAgents();
+var reply = acp.sendMessage("translation-agent", "Translate hello to Spanish", 5000);
+io.print(reply);
+
+var llm = new OpenRouterClient();
+var localAgent = new Agent("Helper", "assistant", "Be concise", llm);
+
+var server = new ACPServer(8080);
+server.registerAgent("helper-1", localAgent, {
+  "name": "Helper",
+  "version": "1.0.0"
+});
+server.start();</code></pre>
+      </section>
+
+      <section id="graph">
+        <div class="section-head">
+          <h2>16) Graphs</h2>
+          <p class="hint">First-class <code>graph directed</code> / <code>graph undirected</code> literals — not a JSON object.</p>
+        </div>
+        <pre><code class="language-malda">var g = graph directed {
+  nodes: ["A", "B", "C"],
+  edges: [
+    { from: "A", to: "B", weight: 3 },
+    { from: "B", to: "C", weight: 2 }
+  ]
+};
+
+io.print(g.nodeCount());
+io.print(g.getNeighbors("A"));
+io.print(g.getWeight("A", "B"));
+g.addNode("D");
+g.addEdge("C", "D", 1);</code></pre>
+      </section>
+
+      <section id="graphmemory">
+        <div class="section-head">
+          <h2>16b) GraphMemory</h2>
+          <p class="hint">Semantic memory for agents. Call <code>initialize()</code> before remember/query. Opt-in citations: <code>memory.ask</code> or <code>query(..., { grounded: true })</code>.</p>
+        </div>
+        <pre><code class="language-malda">var memory = new GraphMemory();
+memory.initialize();
+
+memory.remember("MALDA uses actors for concurrency");
+memory.remember("VectorDB stores embeddings");
+
+var hits = memory.query("How does concurrency work?", 3);
+io.print(hits[0]);</code></pre>
+      </section>
+
+      <section id="vectordb">
+        <div class="section-head">
+          <h2>17) VectorDB + Semantic Search</h2>
+          <p class="hint">Constructor needs dimension + precision. <code>init(fn)</code> then <code>add(data)</code> / <code>searchSimilar(data, topN)</code>. Hits expose <code>.data</code> and <code>.similarity</code>.</p>
+        </div>
+        <pre><code class="language-malda">function embed(text) {
+  return [1.0, 0.0, 0.0];
+}
+
+var db = new VectorDB(3, "double");
+db.init(embed);
+db.add("MALDA is an AI-first language");
+db.add("Actors handle concurrency");
+
+var hits = db.searchSimilar("How do actors work?", 3);
+foreach (var hit in hits) {
+  io.print(string(hit.data) + " sim=" + string(hit.similarity));
+}</code></pre>
+      </section>
+
+      <section id="interop">
+        <div class="section-head">
+          <h2>18) .NET Interop</h2>
+          <p class="hint">Load assemblies, instantiate types, call methods/properties.</p>
+        </div>
+        <pre><code class="language-malda">var asm = loadAssembly("C:\\MyLibs\\MathUtils.dll");
+var calcType = getDotNetType(asm, "MathUtils.Calculator");
+var calc = dotnetNew(calcType);
+
+var result = calc.Add(10, 20);
+io.print("Result: " + string(result));
+
+calc.Precision = 5;
+io.print("Precision: " + string(calc.Precision));
+
+var sb = dotnetNew("System.Text.StringBuilder");
+sb.Append("item1");</code></pre>
+      </section>
+
+      <section id="cli">
+        <div class="section-head">
+          <h2>19) CLI Workflow</h2>
+          <p class="hint">Default <code>compile</code> is interpreter-packaged (expected). <code>--mode transpile</code> is typed C# publish. Debug adapter is not <code>malda-lsp</code>.</p>
+        </div>
+        <pre><code class="language-shell">malda program.malda
+
+malda compile program.malda -o app.exe
+malda compile program.malda -o app.exe --mode transpile
+malda compile program.malda --mode js -o app.js
+
+malda test
+malda test ./tests --filter auth --format human
+malda test ./tests --iterations 100 --seed 1337 --write-regression
+
+malda new webapi my-api
+malda new fullstack my-app
+malda new game my-game
+malda new agent my-agent
+
+malda debug-adapter</code></pre>
+      </section>
+    </div>
+
+    <hr class="page-break">
+
+    <section id="ui-framework-page" class="page-hero">
+      <h2 class="page-title">MALDA UI Framework Cheat Sheet</h2>
+      <p class="page-subtitle">
+        Focused reference for server-side UI composition in MALDA using <code>ui.*</code>,
+        runtime lifecycle APIs, event pipeline, forms, routing/session helpers, and schema-driven CRUD helpers.
+      </p>
+      <nav class="mini-toc">
+        <a href="#ui-components">Components</a>
+        <a href="#ui-runtime">Runtime + Lifecycle</a>
+        <a href="#ui-events">Events + Forms</a>
+        <a href="#ui-routing">Routing + Session</a>
+        <a href="#ui-templates">Templates + CRUD</a>
+        <a href="#ui-datacontrols">Data Controls</a>
+      </nav>
+    </section>
+
+    <div class="ui-grid">
+      <section id="ui-components">
+        <div class="section-head">
+          <h2>UI 1) Component Composition</h2>
+          <p class="hint">Build a tree with layout/display/input controls using <code>ui.control(props, children?, key?)</code>.</p>
+        </div>
+        <pre><code class="language-malda">function itemActions() {
+  return ui.row({"gap": 8}, [
+    ui.button({"label": "Assign", "variant": "primary", "onClick": "assignItem"}),
+    ui.button({"label": "Close", "variant": "danger", "onClick": "closeItem"})
+  ]);
+}
+
+var itemCard = ui.panel({"componentId": "ItemCard", "className": "card"}, [
+  ui.heading({"level": 2, "value": "Item #123"}),
+  ui.text({"value": "Login issue reported by user"}),
+  itemActions()
+]);
+
+var root = ui.column({"gap": 12}, [
+  ui.heading({"level": 1, "value": "Items Dashboard"}),
+  itemCard
+]);</code></pre>
+      </section>
+
+      <section id="ui-runtime">
+        <div class="section-head">
+          <h2>UI 2) Runtime + Lifecycle</h2>
+          <p class="hint">Mount/render, snapshot/resync, state helpers, and lifecycle event hooks.</p>
+        </div>
+        <pre><code class="language-malda">var sessionId = "app-ui";
+
+ui.configure("maxPayloadBytes", 250000, sessionId);
+ui.configure("sessionTtlMs", 1800000, sessionId);
+
+var envelope = ui.mountEnvelope(root, sessionId, {"includeSnapshot": true});
+
+var wasOpen = ui.state("ItemPanel", "open", false, "session");
+ui.setState("ItemPanel", "open", !wasOpen, "session");
+
+ui.onInit("ItemPanel", sessionId);
+ui.onPreRender("ItemPanel", sessionId);
+ui.onUpdate("ItemPanel", sessionId);
+ui.onError("ItemPanel", sessionId);
+
+ui.invalidate("items", {"reason": "server-update"});
+var ev = ui.pullEvent(sessionId);</code></pre>
+      </section>
+
+      <section id="ui-events">
+        <div class="section-head">
+          <h2>UI 3) Events + Form Patterns</h2>
+          <p class="hint">Drain with <code>ui.pullEvent</code> before rebuilding. Second arg of <code>dispatchEvent</code> is sessionId (string), not a sequence number.</p>
+        </div>
+        <pre><code class="language-malda">var form = ui.form({"componentId": "CreateItemForm", "onSubmit": "submitItem"}, [
+  ui.field({}, [
+    ui.text({"value": "Title"}),
+    ui.textField({"name": "title", "required": true, "onChange": "validateTitle"})
+  ]),
+  ui.field({}, [
+    ui.text({"value": "Priority"}),
+    ui.select({"name": "priority", "options": [
+      {"label": "Low", "value": "low"},
+      {"label": "High", "value": "high"}
+    ]})
+  ]),
+  ui.button({"label": "Create", "variant": "primary", "onClick": "submit"})
+]);
+
+function validateTitle(event) {
+  if (event.value == null || str.length(event.value) &lt; 3) {
+    ui.setState("CreateItemForm", "titleError", "Title must be at least 3 chars", "session");
+  } else {
+    ui.setState("CreateItemForm", "titleError", "", "session");
+  }
+}
+
+function submitItem(event) {
+  ui.setState("CreateItemForm", "saved", true, "session");
+}
+
+ui.dispatchEvent({"type": "submit", "componentId": "CreateItemForm", "values": {"title": "VPN issue"}}, "app-ui");
+var pending = ui.pullEvent("app-ui");</code></pre>
+      </section>
+
+      <section id="ui-routing">
+        <div class="section-head">
+          <h2>UI 4) Routing + Session Helpers</h2>
+          <p class="hint">Preserve user UI session across server routes and redirects.</p>
+        </div>
+        <pre><code class="language-malda">@GET("/web/items")
+function itemsPage(req) {
+  var sessionId = ui.sessionId(req, "items-ui");
+  var app = ui.column({}, [
+    ui.heading({"level": 1, "value": "Items"}),
+    ui.text({"value": "Filter and manage items"})
+  ]);
+  return ui.mountEnvelope(app, sessionId, {"includeSnapshot": true});
+}
+
+@POST("/web/items/create")
+function createItem(body) {
+  return ui.redirectWithSession("/web/items", body, "items-ui");
+}</code></pre>
+      </section>
+
+      <section id="ui-templates">
+        <div class="section-head">
+          <h2>UI 5) Templates + CRUD Helpers</h2>
+          <p class="hint">Compose templates and generate schema-driven CRUD controls quickly.</p>
+        </div>
+        <pre><code class="language-malda">var base = "templates/";
+
+var sidebar = ui.template(base + "sidebar.html", {"active": "items"}, {"cache": false});
+var body = ui.partial(base + "items_body.html", {"rowsHtml": rowsHtml});
+var page = ui.layout(base + "layout.html", {"sidebar": sidebar, "body": body}, {"title": "App"});
+
+var schema = ui.crudSchema({
+  "entityName": "Item",
+  "entitySingularLower": "item",
+  "columns": ["id", "title", "priority"],
+  "filterDefs": [{"name": "priority", "type": "select"}]
+});
+
+var controlsHtml = ui.crudControls(
+  schema,
+  "app-session",
+  {"page": "1"},
+  {"owners": []},
+  {"cache": false}
+);</code></pre>
+      </section>
+
+      <section id="ui-datacontrols">
+        <div class="section-head">
+          <h2>UI 6) Advanced Data Controls</h2>
+          <p class="hint">Large datasets and hierarchy UIs with <code>ui.dataGrid</code> and <code>ui.treeView</code>.</p>
+        </div>
+        <pre><code class="language-malda">var grid = ui.dataGrid({
+  "componentId": "ItemsGrid",
+  "rows": items,
+  "columns": [
+    {"field": "id", "title": "ID"},
+    {"field": "title", "title": "Title"},
+    {"field": "status", "title": "Status"}
+  ],
+  "sortable": true,
+  "filterable": true,
+  "pagination": true,
+  "onRowClick": "openItem"
+});
+
+var tree = ui.treeView({
+  "componentId": "KnowledgeTree",
+  "nodes": kbNodes,
+  "onSelect": "selectNode",
+  "onExpand": "loadNodeChildren"
+});
+
+function openItem(event) {
+  ui.setState("ItemPanel", "selectedItemId", event.row.id, "session");
+}
+
+function selectNode(event) {
+  ui.setState("KnowledgeTree", "activeNodeId", event.node.id, "session");
+}</code></pre>
+      </section>
+    </div>
+
+    <footer>
+      MALDA 1.0.0 cheat sheet. Agents should prefer <code>docs/llm/</code>.
+      Keep this file at the project root.
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      function escapeHtml(s) {
+        return s
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;");
+      }
+
+      const KEYWORDS = [
+        "actor", "on", "spawn", "send", "self",
+        "class", "extends", "new", "this", "super",
+        "function", "return", "var", "const", "if", "else", "for", "foreach", "while",
+        "match", "case", "default", "break", "continue",
+        "try", "catch", "finally", "throw",
+        "include", "using", "import", "export",
+        "true", "false", "null",
+        "and", "or", "not", "in",
+        "prompt", "type", "schema", "api",
+        "await", "async",
+        "graph", "directed", "undirected", "dict",
+        "component", "workflow", "step"
+      ];
+
+      const TYPES = [
+        "HttpServer", "RestServer", "RestClient",
+        "LLMClient", "OpenRouterClient", "LlamaCppClient",
+        "Agent", "CodingAgent", "MALDACodingAgent", "Conversation",
+        "SqlServerClient", "PostgresClient", "SqliteClient",
+        "MCPServer", "MCPClient", "ACPClient", "ACPServer",
+        "VectorDB", "GraphMemory"
+      ];
+
+      const keywordRegex = new RegExp("\\b(" + KEYWORDS.join("|") + ")\\b", "g");
+      const typeRegex = new RegExp("\\b(" + TYPES.join("|") + ")\\b", "g");
+      const fnRegex = /\b([a-zA-Z_][a-zA-Z0-9_]*)\s*(?=\()/g;
+      const numRegex = /\b(\d+(\.\d+)?)\b/g;
+      const decRegex = /@\b([A-Z_][A-Z0-9_]*)\b/g;
+
+      document.querySelectorAll("code.language-malda").forEach(function (el) {
+        let src = el.textContent || "";
+        src = escapeHtml(src);
+
+        const tokens = [];
+        function put(html) {
+          const key = "%%TOK" + tokens.length + "%%";
+          tokens.push(html);
+          return key;
+        }
+
+        function stash(pattern, cssClass, groupIndex) {
+          src = src.replace(pattern, function () {
+            const args = Array.prototype.slice.call(arguments);
+            const full = args[0];
+            const content = (groupIndex == null) ? full : args[groupIndex];
+            return put('<span class="' + cssClass + '">' + content + "</span>");
+          });
+        }
+
+        stash(/"""[\s\S]*?"""/g, "str");
+        stash(/"(?:\\.|[^"\\])*"/g, "str");
+        stash(/\/\/[^\n]*/g, "com");
+
+        stash(decRegex, "dec");
+        stash(keywordRegex, "k");
+        stash(typeRegex, "type");
+        stash(fnRegex, "fn");
+        stash(numRegex, "num");
+
+        let prev;
+        do {
+          prev = src;
+          src = src.replace(/%%TOK(\d+)%%/g, function (_, n) {
+            return tokens[Number(n)];
+          });
+        } while (src !== prev && /%%TOK\d+%%/.test(src));
+
+        el.innerHTML = src;
+      });
+
+      document.querySelectorAll("pre").forEach(function (pre) {
+        var wrap = document.createElement("div");
+        wrap.className = "code-wrap";
+        pre.parentNode.insertBefore(wrap, pre);
+        wrap.appendChild(pre);
+
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "copy-btn";
+        btn.textContent = "Copy";
+        btn.addEventListener("click", function () {
+          var text = pre.textContent || "";
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(function () {
+              btn.textContent = "Copied";
+              setTimeout(function () { btn.textContent = "Copy"; }, 1200);
+            });
+          }
+        });
+        wrap.appendChild(btn);
+      });
+    })();
+  </script>
+</body>
+</html>

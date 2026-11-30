@@ -1,0 +1,64 @@
+// RAG Pipeline — composePipe / parallelRun over |> primitives
+// Runs without a live LLM (structure demo)
+
+schema Answer {
+    text: string;
+    sources: string[];
+}
+
+prompt answerPrompt(question, context) -> Answer {
+    system: "Answer using only the provided context.",
+    user: "Context:\n{context}\n\nQuestion: {question}"
+}
+
+function embedText(text) {
+    return embedBagOfWords(text, 16);
+}
+
+var vdb = new VectorDB(16, "single");
+vdb.init(embedText);
+
+var docs = [
+    { content: "GraphMemory stores facts in a graph with semantic retrieval.", metadata: { source: "memory.md" } },
+    { content: "VectorDB provides cosine similarity search over embeddings.", metadata: { source: "vectordb.md" } }
+];
+
+indexInto(vdb, docs);
+var retriever = vdb.asRetriever({ topK: 2 });
+
+// --- parallelRun: same query, multiple retrieval branches ---
+function buildContext(question) {
+    var parallel = parallelRun(question, {
+        primary: (q) => q |> retriever.get,
+        secondary: (q) => q |> retriever.get
+    });
+    var merged = mergeRetrievedDocs(parallel.primary, parallel.secondary);
+    var text = formatRetrievedDocs(merged);
+    return text;
+}
+
+var question = "How does GraphMemory work?";
+var context = buildContext(question);
+
+// composePipe builds a reusable sequence. Ending on a PromptInstance would
+// auto-run the LLM via composePipe coercion — keep the demo offline:
+var summarize = composePipe(
+    buildContext,
+    (ctx) => "chars=" + string(str.length(ctx))
+);
+
+var p = answerPrompt(question, context);
+
+io.print("=== parallelRun + mergeRetrievedDocs ===");
+io.print(context);
+io.print("");
+io.print("=== composePipe ===");
+io.print(summarize(question));
+io.print("");
+io.print("=== prompt template ===");
+io.print(p.user);
+
+io.print("");
+io.print("End-to-end with LLM (set OPENROUTER_API_KEY):");
+io.print("  var pipeline = composePipe(buildContext, (ctx) => answerPrompt(q, ctx), runPrompt(client), parseJson(\"Answer\"));");
+io.print("  var result = await pipeline(question);");

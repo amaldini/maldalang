@@ -1,0 +1,34 @@
+// Prompt with return type — without await this builds a PromptInstance only.
+// `-> Plan` is the built-in plan shape (steps[{ id, description, dependsOn? }]).
+// `-> Review` binds the schema below. For await + response_format + validated
+// JSON, see schema_prompt_structured.malda (no tools).
+
+schema Review {
+    summary: string;
+    issues: string[];
+}
+
+prompt planTask(task, docs) -> Plan {
+    system: "You are a project planner.",
+    user: """
+    Task: {task}
+    
+    Documentation:
+    {docs}
+    
+    Create a detailed implementation plan.
+    """
+}
+
+prompt codeReview(code) -> Review {
+    system: "You are a code reviewer.",
+    user: "Review this code:\n\n{code}"
+}
+
+var plan = planTask("Add logging", "See docs/logging.md");
+var review = codeReview("function test() { return 42; }");
+
+io.print("Plan prompt:");
+io.print(plan.user);
+io.print("\nReview prompt:");
+io.print(review.user);

@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Backend UI JavaScript nel browser MALDA - MALDA ospitato nel browser e compilato in JavaScript">
+    <title>28. Backend UI JavaScript nel browser - Manuale di riferimento MALDA</title>
+    <link rel="stylesheet" href="../styles.css">
+    <link rel="stylesheet" href="../syntax.css">
+    <link rel="stylesheet" href="../print.css" media="print">
+</head>
+<body>
+    <header>
+        <h1>Manuale di riferimento MALDA&trade;</h1>
+        <p>Il linguaggio di programmazione AI-First - Versione 1.0.51</p>
+    </header>
+    <nav></nav>
+    <main>
+        <div class="breadcrumbs"><a href="index.html">Indice</a> <span>/</span> <span>28. Backend UI JavaScript nel browser</span></div>
+        <h1>28. Backend UI JavaScript nel browser</h1>
+        <p>MALDA supporta anche un modello UI ospitato nel browser in cui il sorgente MALDA viene transpile in JavaScript e gira con il runtime JS di MALDA. È distinto dai flussi server-side <code>@PAGE</code>, <code>@AIPAGE</code> e dai componenti server.</p>
+        <div class="info-box">
+            <strong>Parti da qui:</strong> Leggi <a href="25-web-ui-hub.html">25. Panoramica Web UI</a> per confrontare i modelli UI. Questo capitolo copre l'esecuzione MALDA lato browser, gli helper DOM, il template mode e l'API canvas/game. Per la UI renderizzata sul server, vedi <a href="26-web-ui.html">Componenti server Web UI</a> o <a href="27-http-server-html-ui.html">HttpServer e generazione UI HTML</a>.
+        </div>
+        <div class="info-box" id="first-read">
+            <strong>Stop alla prima lettura.</strong> Il target è JavaScript nel browser, non l'harness degli snippet dell'interprete. Anteprima con <code>malda play</code>. File più piccolo: <code>Examples/Web/js/hello_dom.malda</code>. Parti da <a href="25-web-ui-hub.html">25. Panoramica Web UI</a>. Corso: <a href="learn.html#after-core">Imparare MALDA — Dopo il percorso core</a>.
+        </div>
+        <div class="info-box">
+            <strong>Giochi nel browser:</strong> solo JS. Anteprima con <code>malda play app.malda</code> (vedi <a href="02-tools.html#cli-index">2.0</a>). Il canvas è <a href="#game-canvas">28.9</a>, 3D e <code>@shader()</code> sono <a href="#three-scene-api">28.10</a>. Catalogo: <a href="35-examples.html#game">35.3</a>. Showcase giocabile: <a href="39-appendix-gpu-billiards.html">39</a> (solo schermo). Cartella: <code>Examples/Games/</code>.
+        </div>
+
+        <h2 id="chapter-map">28.1 Mappa del capitolo</h2>
+        <ul>
+            <li><strong>Giochi (superficie JS di prima classe)</strong> — <a href="#game-canvas">28.9</a> <code>game.*</code> · <a href="#three-scene-api">28.10</a> <code>three.*</code> · <a href="#shader-kernels">28.10.1</a> <code>@shader()</code></li>
+            <li><strong>28.2</strong> Cosa offre il backend JavaScript</li>
+            <li><strong>28.3</strong> Comandi di compile e modalità di output (<a href="#es-modules">28.3.1</a> moduli ES, <a href="#production-builds">28.3.2</a> <code>--minify</code> e dimensioni)</li>
+            <li><strong>28.4</strong> Ordine obbligatorio di caricamento degli script</li>
+            <li><strong>28.5</strong> Helper DOM in API mode</li>
+            <li><strong>28.6</strong> Sum type e pattern matching in JS mode</li>
+            <li><strong>28.7</strong> Actor in JS mode</li>
+            <li><strong>28.8</strong> Sintassi del template mode</li>
+            <li><strong><a href="#js-interop">28.11</a></strong> Interop JavaScript: <code>import js</code> per pacchetti npm, moduli locali, WASM e globali</li>
+            <li><strong>28.12</strong> Errori comuni e indicazioni pratiche</li>
+        </ul>
+
+        <h2>28.2 Cosa offre questa modalità</h2>
+        <ul>
+            <li><strong>API mode</strong> (<code>.malda</code>): scrivi MALDA che manipola il DOM con gli helper <code>dom.*</code>.</li>
+            <li><strong>Template mode</strong> (<code>.malda.html</code>): scrivi template HTML-first con blocchi MALDA inline.</li>
+            <li><strong>Copertura del linguaggio</strong>: il backend JavaScript supporta i sum type e il pattern matching <code>match</code> completo.</li>
+            <li><strong>Libreria standard</strong>: ogni built-in puro <code>math.*</code> / <code>str.*</code> e gli helper di collezioni, JSON, codifica e conversione (<code>sort</code>, <code>reverse</code>, <code>toCsv</code>, <code>toJSON</code> / <code>parseJSON</code>, <code>urlEncode</code>, <code>str.sha256</code>, <code>toIntOr</code>, <code>formatNumber</code>, <code>assert</code>, …) girano con la semantica dell'interprete. Gli helper che richiedono una libreria host o si bloccano sui task (<code>markdownToHtml</code>, <code>hashPassword</code>, <code>createJwt</code>, <code>race</code> / <code>firstOk</code> / <code>stream</code>, <code>AnsiConsole.*</code>) falliscono in compilazione con <code>JS0014</code>. Le differenze rimaste (un solo tipo numerico, matematica trascendente, sequenze casuali, dialetto delle regex, cultura) sono elencate nella <a href="../../docs/spec/backend-capability-matrix.md">matrice delle capacità dei backend</a>.</li>
+            <li><strong>Supporto actor (locali)</strong>: JS mode supporta actor locali con semantica di mailbox compatibile con il comportamento actor MALDA.</li>
+            <li><strong>Supporto scene 3D</strong>: JavaScript mode include un wrapper curato <code>three.*</code> per scene 3D ospitate nel browser, più kernel <code>@shader()</code> compilati in GLSL (vedi <a href="#three-scene-api">28.10</a>).</li>
+            <li><strong>Aspettativa di runtime</strong>: gli script generati richiedono <code>malda-js-runtime.js</code> prima che l'output MALDA venga eseguito.</li>
+            <li><strong>UI lato client</strong>: i programmi <code>ui.*</code> girano nella pagina senza host (modalità locale, <a href="26-web-ui.html#local-mode">26.8</a>); il compilatore scrive <code>malda-ui-client.js</code> accanto all'output e lo carica prima del runtime.</li>
+            <li><strong>Debug nell'IDE Desktop</strong>: F5 su programmi <code>dom.*</code> / <code>game.*</code> / <code>three.*</code> transpila in JavaScript, apre Web Preview e mappa i breakpoint dell'editor tramite source map. I file full-stack (<code>@client()</code> più <code>@server()</code> o una route) eseguono il debug dell'interprete host e di Web Preview insieme (vedi <a href="02-tools.html#javascript-desktop-debug">2.6.6</a>).</li>
+        </ul>
+        <h3>28.2.1 Decoratori target nell'output JS</h3>
+        <p>Quando compili verso JavaScript, i decoratori target servono a tenere le preoccupazioni browser e server in un unico file sorgente:</p>
+        <ul>
+            <li>Le dichiarazioni <code>@client()</code> e <code>@javascript()</code> sono incluse nell'output JavaScript.</li>
+            <li>Le dichiarazioni <code>@server()</code> e <code>@csharp()</code> sono escluse dall'output JavaScript.</li>
+            <li>Le dichiarazioni <code>@shared()</code> sono incluse sia nell'output C# sia in quello JavaScript.</li>
+        </ul>
+        <p>I decoratori di route restano orientati al server. Una dichiarazione come <code>@GET(...)</code> è trattata come codice server e non viene emessa nell'output JavaScript.</p>
+
+        <h2>28.3 Comandi di compile</h2>
+        <pre><code># API mode (.malda source)
+malda compile Examples/Web/js/hello_dom.malda --mode js -o Examples/Web/js/hello_dom.js
+
+# Alias form (equivalent)
+malda compile Examples/Web/js/counter.malda --target js -o Examples/Web/js/counter.js
+
+# PWA output directory
+malda compile Examples/Web/js/hello_dom.malda --target pwa -o dist/hello-dom
+
+# Template mode (.malda.html source)
+malda compile Examples/Web/js/hello_template.malda.html --mode js -o Examples/Web/js/hello_template.generated.js</code></pre>
+        <p><code>--target js</code> è un alias di <code>--mode js</code>. <code>--target pwa</code> è un alias di <code>--mode pwa</code> e produce una directory che contiene l'app shell, il runtime e il JavaScript transpile.</p>
+        <p>Il <code>malda-js-runtime.js</code> scritto accanto all'output tiene le parti <code>game.*</code>, <code>three.*</code> e <code>glsl</code> (<a href="#shader-host-calls">kernel chiamati dall'host</a>) solo quando il programma le usa, così un programma che non le usa distribuisce un runtime grande circa la metà. I programmi compilati nella stessa cartella condividono il file, che tiene ogni parte usata da almeno uno di loro; la prima riga le elenca (<code>// malda-js-runtime areas: game</code>). Una chiamata a una parte tolta si ferma con <code>malda-js-runtime.js was written without the 'game' area</code>.</p>
+        <p>Il ciclo interno per i giochi canvas è <code>malda play</code>. Compila <code>--mode js</code>, scrive una pagina host e serve un URL locale così non devi scrivere HTML. Le modifiche al sorgente, all'<code>index.html</code> gemello e ad <code>assets/</code> ricompilano e ricaricano il browser (<code>--no-watch</code> serve solo la prima compile). Il packaging per itch.io resta <code>--mode pwa</code>.</p>
+        <pre><code>malda new game my-game
+cd my-game
+malda play app.malda</code></pre>
+        <p>Canvas più API punteggi è <code>malda new game --fullstack</code>. Emette <code>@client()</code> / <code>@GET</code> / <code>@POST</code> e <code>schema Score</code> in un solo file. Compila con <code>--mode fullstack</code>; <code>malda play</code> rifiuta quelle sorgenti.</p>
+        <pre><code>malda new game my-scores --fullstack
+cd my-scores
+malda compile app.malda --mode fullstack -o dist</code></pre>
+
+        <h3 id="es-modules">28.3.1 Moduli ES (<code>--mode esm</code>)</h3>
+        <p><code>--mode esm</code> (alias <code>--target esm</code>) scrive un modulo ES, <code>.mjs</code> per default, accanto a <code>malda-js-runtime.js</code> e a un <code>index.html</code> che lo importa. Usalo per chiamare MALDA da JavaScript, o per dividere un'app in più moduli MALDA.</p>
+        <pre><code>malda compile geometry.malda --mode esm -o web/geometry.mjs   # writes geometry.mjs + malda-js-runtime.js
+malda compile scene.malda --mode esm -o web/scene.mjs         # same folder: one runtime for both</code></pre>
+        <ul>
+            <li><strong>Export.</strong> Il modulo esporta funzioni, classi e variabili marcate <code>export</code> e i costruttori dei tipi esportati, la stessa regola di un <code>import</code> MALDA. Un file senza nessun <code>export</code> esporta ogni funzione, classe, actor, variabile e costruttore di variante del livello principale. Le dichiarazioni incorporate dai file <code>.malda</code> che importa non vengono riesportate.</li>
+            <li><strong>Il codice di primo livello gira all'import.</strong> Le istruzioni del programma girano quando il modulo viene valutato (<code>await main()</code> in fondo al modulo), quindi chi importa vede le variabili esportate con i loro valori. Un errore fa fallire l'import.</li>
+            <li><strong>Chiamare MALDA da JavaScript.</strong> Le funzioni esportate ricevono e restituiscono normali valori JavaScript. Una funzione che usa <code>await</code> restituisce una Promise.</li>
+            <li><strong>Un solo runtime.</strong> Ogni modulo importa <code>./malda-js-runtime.js</code>; i moduli compilati nella stessa cartella condividono una sola istanza del runtime. <code>import js</code> funziona allo stesso modo in un modulo.</li>
+            <li>L'output di default di <code>--mode js</code> non cambia: uno script classico che registra <code>MaldaApp</code> e gira quando la pagina host chiama <code>MaldaApp.main()</code>.</li>
+        </ul>
+        <pre><code>// geometry.malda
+export var UNIT = 10;
+export function area(w, h) {
+    return w * h * UNIT;
+}
+function helper() {          // not exported
+    return 1;
+}</code></pre>
+        <pre><code>import { area, UNIT } from "./web/geometry.mjs";
+console.log(area(2, 3), UNIT);   // 60 10</code></pre>
+
+        <h3 id="production-builds">28.3.2 Build di produzione (<code>--minify</code>) e dimensioni</h3>
+        <p>Ogni build <code>js</code>, <code>esm</code> e <code>pwa</code> stampa la dimensione del programma, del runtime (con le aree che ha tenuto) e del client UI, grezza e gzip. <code>--minify</code> li minifica con esbuild quando lo trova (<code>MALDA_ESBUILD</code>, poi un <code>node_modules/.bin</code> sopra la cartella di lavoro o di output, poi il <code>PATH</code>); la source map del programma viene concatenata, quindi DevTools e la Desktop IDE puntano ancora alle righe <code>.malda</code>. Senza esbuild, <code>--minify</code> toglie commenti e indentazione dai file del runtime e lascia il programma com'è, e il report lo dice.</p>
+        <pre><code>malda compile app.malda --mode js --minify -o dist/app.js
+# JavaScript size (minified with esbuild):
+#   app.js                  5.8 KB  (gzip 2.3 KB)
+#   malda-js-runtime.js   158.5 KB  (gzip 46.4 KB)  areas: ui
+#   malda-ui-client.js     59.6 KB  (gzip 19.0 KB)
+#   total                 224.0 KB  (gzip 67.7 KB)</code></pre>
+        <p>Un test di guardia tiene sotto una dimensione fissa il runtime scritto accanto a un programma senza aree opzionali (<code>Compiler.CoreRuntimeBudgetCharacters</code>); il nuovo codice di runtime che serve solo ad alcuni programmi va in un'area.</p>
+
+        <h2>28.4 Ordine obbligatorio di caricamento degli script</h2>
+        <p>La pagina host deve includere un contenitore come <code>#app</code>, poi caricare gli script in quest'ordine. Stesso file: <code>Examples/Web/js/host.html</code>.</p>
+        <ol>
+            <li>Qualsiasi dipendenza browser richiesta per il namespace scelto, per esempio <code>three.js</code> per <code>three.*</code></li>
+            <li><code>malda-js-runtime.js</code></li>
+            <li>Lo script MALDA compilato</li>
+            <li>La chiamata di bootstrap, come <code>MaldaApp.main()</code></li>
+        </ol>
+        <pre><code>&lt;!DOCTYPE html&gt;
+&lt;html lang="en"&gt;
+&lt;head&gt;
+  &lt;meta charset="UTF-8"&gt;
+  &lt;title&gt;MALDA JS host&lt;/title&gt;
+&lt;/head&gt;
+&lt;body&gt;
+  &lt;div id="app"&gt;&lt;/div&gt;
+  &lt;script src="../wwwroot/malda-js-runtime.js"&gt;&lt;/script&gt;
+  &lt;script src="./counter.js"&gt;&lt;/script&gt;
+  &lt;script&gt;
+    if (window.MaldaApp &amp;&amp; typeof window.MaldaApp.main === "function") {
+      window.MaldaApp.main();
+    }
+  &lt;/script&gt;
+&lt;/body&gt;
+&lt;/html&gt;</code></pre>
+        <p><code>println</code> è un helper di console del backend JavaScript. L'interprete non ha <code>println</code> (usa <code>io.print</code> / <code>print</code> — vedi <a href="12-input-output.html">12. Input/Output</a>).</p>
+
+        <h2>28.5 Helper DOM in API mode</h2>
+        <p>Il runtime JavaScript espone helper browser sotto <code>dom</code> per la manipolazione diretta del DOM. Stesso programma: <code>Examples/Web/js/counter.malda</code> (compila con il comando in 28.3, poi apri la pagina host di 28.4).</p>
+        <ul>
+            <li><code>dom.query(selector, root?)</code></li>
+            <li><code>dom.create(tagName)</code></li>
+            <li><code>dom.append(parent, child)</code></li>
+            <li><code>dom.clear(target)</code></li>
+            <li><code>dom.setText(target, text)</code></li>
+            <li><code>dom.html(target, markup)</code></li>
+            <li><code>dom.on(target, eventName, handler, options?)</code></li>
+            <li><code>dom.off(target, eventName, handler, options?)</code>, <code>dom.queryAll(selector, root?)</code>, <code>dom.remove(target)</code></li>
+            <li><code>dom.attr(target, name, value?)</code> (legge, imposta, o rimuove con <code>null</code>), <code>dom.addClass</code> / <code>dom.removeClass(target, ...names)</code>, <code>dom.toggleClass(target, name, force?)</code>, <code>dom.hasClass(target, name)</code></li>
+            <li><code>dom.style(target, name, value?)</code> (valore calcolato, o imposta una proprietà) e <code>dom.style(target, { name: value })</code>; funzionano anche le proprietà personalizzate (<code>--accent</code>)</li>
+            <li><code>dom.focus</code> / <code>dom.blur(target)</code>, <code>dom.rect(target)</code> (<code>x</code>, <code>y</code>, <code>width</code>, <code>height</code>, …)</li>
+            <li>Puntatore e tastiera: <code>dom.capturePointer</code> / <code>dom.releasePointer(target, pointerId)</code>, <code>dom.keyCombo(event)</code> (<code>"Ctrl+Shift+K"</code>); gli eventi di <code>dom.on</code> portano <code>clientX</code>, <code>deltaY</code>, <code>ctrlKey</code> … come valori JavaScript</li>
+            <li><code>dom.onResize(target, handler)</code> chiama <code>handler({ width, height })</code> a ogni cambio di dimensione e restituisce una funzione che lo ferma</li>
+            <li>Drag and drop: <code>dom.dragData(event, value?)</code> imposta il testo trascinato in <code>dragstart</code> e lo legge in <code>drop</code>; i file rilasciati passano da <code>io.onFileDrop</code></li>
+            <li>Appunti: <code>dom.copyText(text)</code> e <code>dom.readText()</code>; il compilatore li attende, e il browser li consente solo dopo un'azione dell'utente</li>
+        </ul>
+        <pre><code>var panel = dom.query("#panel");
+dom.addClass(panel, "busy");
+dom.style(panel, { "width": "320px", "--accent": "#60a5fa" });
+dom.attr(panel, "aria-busy", "true");
+var stop = dom.onResize(panel, function (size) { println(size["width"]); });
+dom.on(panel, "pointerdown", function (e) { dom.capturePointer(panel, e.pointerId); });
+dom.on(panel, "keydown", function (e) {
+    if (dom.keyCombo(e) == "Ctrl+C") {
+        dom.copyText("copied");
+    }
+});</code></pre>
+
+        <pre><code>var root = dom.query("#app");
+
+if (root == null) {
+    println("No #app container found.");
+} else {
+    dom.clear(root);
+
+    var count = 0;
+
+    var title = dom.create("h1");
+    dom.setText(title, "Counter example");
+    dom.append(root, title);
+
+    var valueLabel = dom.create("p");
+    dom.append(root, valueLabel);
+
+    function renderCount() {
+        dom.setText(valueLabel, "Count: " + string(count));
+    }
+
+    var button = dom.create("button");
+    dom.setText(button, "Increment");
+    dom.append(root, button);
+
+    function onIncrementClick() {
+        count = count + 1;
+        renderCount();
+    }
+
+    dom.on(button, "click", onIncrementClick);
+    renderCount();
+}</code></pre>
+
+        <h2>28.6 Sum type e pattern matching in JS mode</h2>
+        <p>Puoi usare lo stesso modello di sum type e pattern matching in JavaScript backend mode come in modalità interpretata.</p>
+        <pre><code>type Result = Ok(value) | Err(message);
+
+function divide(a, b) {
+    if (b == 0) return Err("divide by zero");
+    return Ok(a / b);
+}
+
+var outcome = divide(10, 2);
+var text = match outcome {
+    case Ok(v): "ok: " + v;
+    case Err(msg): "error: " + msg;
+};
+println(text);</code></pre>
+        <p>Tutte le famiglie di pattern sono supportate in JS mode: letterali, identificatori, wildcard, payload delle variant, pattern di array con <code>...rest</code> e pattern di oggetto nidificati.</p>
+
+        <h2>28.7 Actor in JS mode</h2>
+        <p>Il backend JavaScript include il supporto al runtime actor locale tramite <code>mlRuntime.actors</code>. Offre concorrenza actor lato browser o Node-local con semantica di mailbox allineata al comportamento actor MALDA.</p>
+        <ul>
+            <li>Funzionalità supportate: <code>actor</code>, <code>spawn</code>, <code>send</code> in stile call, send con callback e timeout, <code>reply()</code>, <code>receive()</code>, <code>self</code> e routing di stop.</li>
+            <li>Il processing FIFO della mailbox per actor è preservato.</li>
+            <li><code>send target.stop();</code> passa dal comportamento di stop consapevole degli actor.</li>
+        </ul>
+        <p><strong>Confine:</strong> è solo supporto al runtime actor locale. La comunicazione trasparente diretta tra actor JS nel browser e actor lato server non è abilitata di default.</p>
+        <p><strong>Archivio e file:</strong> <code>io.store*</code> conserva valori in IndexedDB tra i ricaricamenti, e <code>io.openFile</code> / <code>io.saveFile</code> / <code>io.downloadFile</code> / <code>io.onFileDrop</code> leggono e scrivono i file dell'utente. Vedi <a href="12-input-output.html#store-and-files">12.11</a>.</p>
+        <p><strong>Fuori dal thread principale:</strong> un actor marcato <code>@worker()</code> gira in un Web Worker che il runtime avvia dal proprio sorgente (nessun file in più; una pagina aperta da <code>file://</code> funziona), con i messaggi copiati via structured clone e <code>buf.transfer</code> per spostare i buffer. Vedi <a href="18-actors.html#worker-actors">18.13 Actor worker</a>.</p>
+
+        <h2>28.8 Sintassi del template mode</h2>
+        <p>Il template mode usa file <code>.malda.html</code>. Usa <code>{{ ... }}</code> per l'interpolazione e <code>{% ... %}</code> per le istruzioni.</p>
+        <pre><code>&lt;div class="hello-template"&gt;
+  &lt;h1&gt;Hello from template mode&lt;/h1&gt;
+  &lt;p&gt;User: {{ "Andrea" }}&lt;/p&gt;
+  {% var count = 2; %}
+  &lt;p&gt;Count value: {{ count }}&lt;/p&gt;
+&lt;/div&gt;</code></pre>
+        <p>Vedi <code>Examples/Web/js/host.html</code> per una pagina statica minima che mostra il caricamento del runtime e il bootstrap dello script compilato.</p>
+
+        <h2 id="game-canvas">28.9 API Game Canvas</h2>
+        <p>Il backend JavaScript include un'API canvas/game nel browser sotto <code>game.*</code> per loop interattivi 2D semplici.</p>
+        <ul>
+            <li><strong>Canvas e ciclo di vita:</strong> <code>game.createCanvas</code>, <code>game.setBackground</code>, <code>game.start(updateFn, renderFn?)</code>, <code>game.startFixed(updateFn, renderFn?, tickMs?)</code>, <code>game.stop()</code>, <code>game.save(key, value)</code>, <code>game.load(key)</code>, <code>game.removeSave(key)</code></li>
+            <li><strong>Disegno:</strong> <code>game.clear()</code>, <code>game.fillRect(...)</code>, <code>game.fillCircle(...)</code>, <code>game.strokeCircle(...)</code>, <code>game.drawText(...)</code>, <code>game.measureText(text, font?)</code>, <code>game.drawLine(...)</code>, <code>game.strokeRect(...)</code>, <code>game.setAlpha(a)</code>, <code>game.setBlend(mode)</code>, <code>game.getBlend()</code>, <code>game.setPixelated(enabled)</code>, <code>game.getCanvasWidth()</code>, <code>game.getCanvasHeight()</code></li>
+            <li><strong>Immagini e camera:</strong> <code>game.loadImage(url)</code>, <code>game.imageIsReady(handle)</code>, <code>game.imageWidth(handle)</code>, <code>game.imageHeight(handle)</code>, <code>game.drawImage(...)</code>, <code>game.drawImageRect(...)</code>, <code>game.drawImageEx(handle, x, y, options?)</code>, <code>game.drawTiles(handle, cells, tileW, tileH, options?)</code>, <code>game.setCamera(x, y)</code>, <code>game.followCamera(targetX, targetY, viewW, viewH, worldW, worldH, options?)</code>, <code>game.getCameraX()</code>, <code>game.getCameraY()</code>, <code>game.setCameraZoom(z)</code>, <code>game.getCameraZoom()</code>, <code>game.pushCamera()</code>, <code>game.popCamera()</code>, <code>game.screenToWorld(x, y)</code>, <code>game.worldToScreen(x, y)</code></li>
+            <li><strong>Buffer pixel / blit:</strong> <code>game.createPixelBuffer(width?, height?)</code>, <code>game.setPixel(x, y, r, g, b, a?)</code>, <code>game.blitPixels(pixels?, destX?, destY?)</code></li>
+            <li><strong>Collisione:</strong> <code>game.overlapRect(x1, y1, w1, h1, x2, y2, w2, h2)</code>, <code>game.overlapCircle(x1, y1, r1, x2, y2, r2)</code>, <code>game.pointInRect(px, py, x, y, w, h)</code>, <code>game.pointInCircle(px, py, x, y, r)</code>, <code>game.sweepRect(x, y, w, h, dx, dy, ox, oy, ow, oh)</code>, <code>game.sweepRects(x, y, w, h, dx, dy, obstacles)</code>, <code>game.tileAt(cells, col, row, options?)</code>, <code>game.sweepTiles(x, y, w, h, dx, dy, cells, tileW, tileH, options?)</code></li>
+            <li><strong>Input:</strong> <code>game.isKeyDown(key)</code>, <code>game.wasKeyPressed(key)</code>, <code>game.wasKeyReleased(key)</code>, <code>game.getMouseX()</code>, <code>game.getMouseY()</code>, <code>game.getMouseWorldX()</code>, <code>game.getMouseWorldY()</code>, <code>game.isMouseDown(button?)</code>, <code>game.wasMousePressed(button?)</code>, <code>game.wasMouseReleased(button?)</code>, <code>game.getTouches()</code>, <code>game.isGamepadConnected(index?)</code>, <code>game.getGamepadAxis(index, axis, deadzone?)</code>, <code>game.isGamepadButtonDown(index, button)</code>, <code>game.wasGamepadButtonPressed(index, button)</code>, <code>game.wasGamepadButtonReleased(index, button)</code></li>
+            <li><strong>Audio:</strong> <code>game.audioInit()</code>, <code>game.audioIsReady()</code>, <code>game.audioSetMasterVolume(v)</code>, <code>game.audioPlayTone(...)</code>, <code>game.audioPlayNoise(...)</code>, <code>game.audioPlayPattern(pattern)</code>, <code>game.audioStopPattern()</code>, <code>game.audioPlaySample(url, volume?, options?)</code>, <code>game.audioStopSample(url?)</code>, <code>game.audioLoadTrack(...)</code>, <code>game.audioPlayTrack()</code>, <code>game.audioStopTrack()</code>, <code>game.audioSetTrackOptions(options)</code>, <code>game.audioTrackIsReady()</code>, <code>game.audioGetTrackInfo()</code>, <code>game.audioCreateVoice(options?)</code>, <code>game.audioSetVoice(voice, options)</code>, <code>game.audioStopVoice(voice)</code>, <code>game.audioSetListener(position, forward?, up?)</code>, <code>game.audioStopAll()</code></li>
+        </ul>
+        <p><strong>Indicazioni su immagini e camera:</strong> <code>game.loadImage</code> restituisce subito un handle; la decode è asincrona. I draw sono no-op finché <code>game.imageIsReady</code> è true (i file mancanti restano unready, senza throw). <code>game.imageWidth</code> / <code>game.imageHeight</code> restituiscono la dimensione del bitmap, o <code>0</code> finché non è ready. <code>game.drawImageEx(handle, x, y, options?)</code> aggiunge source atlas, dimensione dest, origine, rotazione, flip e tint: <code>{ sx?, sy?, sw?, sh?, w?, h?, ox?, oy?, angle?, flipX?, flipY?, tint?, tintFill? }</code>. <code>x</code>/<code>y</code> sono l'origine (default: angolo in alto a sinistra del dest). <code>angle</code> è in radianti; nel canvas Y+ va in basso quindi positivo è orario. <code>flipX</code> con <code>ox = 0</code> disegna a sinistra di <code>x</code> — imposta <code>ox</code> a <code>w / 2</code> per il facing in-place. <code>tint</code> è un colore CSS su una copia offscreen (omesso / vuoto → nessun tint). Il tint di default è multiply (il bianco è identità). <code>tintFill: true</code> sostituisce l'RGB e tiene l'alpha — il fill bianco è un hit-flash. <code>game.setBlend(mode)</code> / <code>game.getBlend()</code> impostano il composite del canvas per i draw successivi nel mondo: <code>"alpha"</code> (default), <code>"add"</code>, <code>"multiply"</code>, <code>"screen"</code> (sconosciuto → <code>"alpha"</code>). Il blend resta finché non lo cambi, come <code>setAlpha</code>; <code>clear()</code> composita sempre in alpha e non resetta la modalità; <code>createCanvas</code> torna a <code>"alpha"</code>. Il blend non tocca <code>setPixel</code> / <code>blitPixels</code>. <code>game.setCamera</code> sottrae i draw successivi nel mondo (<code>fillRect</code>, <code>drawImage</code>, <code>drawImageEx</code>, linee, testo, <code>strokeCircle</code>). <code>game.followCamera(targetX, targetY, viewW, viewH, worldW, worldH, options?)</code> imposta il pan così il target sta in <code>(screenX, screenY)</code> e poi clamp della vista dentro <code>(0, 0)–(worldW, worldH)</code> (opzioni <code>{ screenX?, screenY?, snap? }</code>; default: centro vista; <code>snap: true</code> fa floor del pan; non cambia lo zoom). <code>game.setCameraZoom(z)</code> poi scala quelle dimensioni mondo (default <code>1</code>; clamp <code>[0.05, 100]</code>; non positivo → <code>1</code>). La camera non sposta <code>setPixel</code> / <code>blitPixels</code>. <code>game.measureText(text, font?)</code> restituisce <code>{ width, height }</code> in pixel del font non scalati (ignora pan/zoom — usalo per l'HUD dopo zoom 1). <code>game.setPixelated(true)</code> disattiva lo smoothing e imposta CSS <code>image-rendering: pixelated</code>; <code>createCanvas</code> lo resetta. <code>getMouseX</code> / <code>getTouches</code> restano in pixel del canvas; <code>getMouseWorldX</code> / <code>getMouseWorldY</code> / <code>screenToWorld</code> onorano pan e zoom. HUD: <code>pushCamera</code>, <code>setCamera(0, 0)</code>, <code>setCameraZoom(1)</code>, draw, <code>popCamera</code> (pop vuoto è no-op; lo stack memorizza pan e zoom). Vedi <code>Examples/Games/game_sprite_smoke.malda</code>.</p>
+        <p><strong>Indicazioni sull'input:</strong> I fronti di tasti, mouse e gamepad sono snapshot all'inizio di <code>update</code> e sono false in <code>render</code>. Leggi <code>wasKeyPressed</code> / <code>wasKeyReleased</code> / <code>wasGamepadButtonPressed</code> / <code>wasGamepadButtonReleased</code> / <code>wasMousePressed</code> / <code>wasMouseReleased</code> solo in <code>update</code> (stessi nomi di <code>isKeyDown</code>; pulsante mouse di default <code>0</code>). <code>getTouches()</code> restituisce <code>{ id, x, y }</code> in pixel del canvas (vuoto se nessuno). Il primo tocco attivo continua ad aliasare il pulsante mouse 0, quindi un nuovo tocco fa anche da fronte di <code>wasMousePressed(0)</code>. API Gamepad assente o pad scollegati: disconnected / asse <code>0</code>. <code>game.getGamepadAxis(index, axis, deadzone?)</code> lascia la forma a due argomenti raw; <code>deadzone</code> opzionale (clamp <code>[0, 1]</code>) restituisce <code>0</code> se <code>|v| ≤ deadzone</code>, senza riscalatura radiale. <code>game.stop()</code> azzera tasti, fronti del mouse e fronti dei pulsanti. Vedi <code>Examples/Games/game_input_smoke.malda</code>.</p>
+        <p><strong>Indicazioni sulla collisione:</strong> Gli helper di overlap sono inclusivi (i bordi che si toccano contano) e restituiscono false se larghezza, altezza o raggio sono ≤ 0. Sono funzioni pure: niente canvas, e non sottraggono <code>setCamera</code>. Non fermano un oggetto che a fine tick è già oltre un muro sottile. <code>game.sweepRect(x, y, w, h, dx, dy, ox, oy, ow, oh)</code> restituisce <code>{ hit, t, nx, ny, x, y }</code> al primo contatto lungo il delta (miss: <code>t</code> 1 e la posa finale). <code>game.sweepRects(x, y, w, h, dx, dy, obstacles)</code> è lo stesso su un array di <code>{ x, y, w, h }</code> (<code>t</code> più piccolo; in parità resta il primo; vuoto/non-array è miss). <code>game.tileAt(cells, col, row, options?)</code> restituisce l'id alle coordinate cella (righe nested o array piatto più <code>columns</code>; fuori range è <code>out</code>, default <code>0</code>). <code>game.drawTiles(handle, cells, tileW, tileH, options?)</code> fa blit degli id non vuoti da un atlas (id <code>0</code> salta; indice atlas <code>id - firstId</code>, default 1; unready è no-op; la camera vale). <code>game.sweepTiles(...)</code> è <code>sweepRect</code> contro le celle solide (default: ogni id diverso da <code>empty</code>; <code>solids</code> opzionale). Nel canvas Y+ va in basso, quindi la normale del pavimento è <code>ny = -1</code>. Se si è già in penetrazione (overlap ad area positiva) <code>t</code> è 0 e la normale è la traslazione minima. Camminare su un pavimento in contatto mentre si fa sweep su X non è un hit. Non è un motore di fisica né Tiled/LDtk. Vedi <code>Examples/Games/game_collision_smoke.malda</code> e <code>Examples/Games/game_tiles_smoke.malda</code>.</p>
+        <p><strong>Indicazioni sul loop:</strong> <code>updateFn</code> riceve <code>dtMs</code>. Scala il movimento per <code>dtMs</code> così l'animazione resta indipendente dal frame-rate. <code>game.startFixed(updateFn, renderFn?, tickMs?)</code> usa di default <code>tickMs</code> = <code>1000 / 60</code>, accumula il tempo wall e chiama <code>update(tickMs)</code> zero o più volte per frame (max 5), poi <code>render</code> una volta. Non può girare insieme a <code>game.start</code>. Vedi <code>Examples/Games/game_fixed_save_smoke.malda</code>.</p>
+        <p><strong>Indicazioni sul save:</strong> <code>game.save</code> / <code>game.load</code> / <code>game.removeSave</code> salvano JSON in <code>localStorage</code> scoped all'origine sotto il prefisso <code>malda.game.</code> (non file). Storage assente, quota o JSON corrotto: load restituisce <code>null</code> e save è no-op (senza throw).</p>
+        <p><strong>Indicazioni sull'audio:</strong> chiama <code>game.audioInit()</code> dopo un gesto dell'utente per soddisfare le policy di autoplay del browser. <code>game.audioPlaySample(url, volume?, options?)</code> decodifica un WAV/OGG una volta per URL e lo mette in cache (<code>volume</code> default <code>1</code>, clamp <code>[0, 1]</code>; opzioni <code>{ loop?: bool, pan?: number, playbackRate?: number }</code>; <code>pan</code> clamp <code>[-1, 1]</code>, default <code>0</code>; <code>playbackRate</code> default <code>1</code>, clamp <code>[0.25, 4]</code>). I one-shot possono sovrapporsi. <code>game.audioStopSample(url?)</code> ferma solo i sample — non ferma la track v1, il pattern o i toni. <code>game.stop()</code> non ferma implicitamente l'audio. I sample condividono il cap di 32 nodi con i toni. Vedi <code>Examples/Games/game_audio_sample_smoke.malda</code>.</p>
+        <p><strong>Voci e suono 3D.</strong> Una voce è un suono che continua finché non lo fermi, come un motore, il vento o un ronzio. <code>game.audioCreateVoice({ "wave": "sawtooth", "freq": 80, "cutoff": 900, "volume": 0.2 })</code> restituisce un handle. <code>"wave"</code> è <code>sine</code>, <code>square</code>, <code>triangle</code>, <code>sawtooth</code> (default) o <code>noise</code>. <code>"cutoff"</code> è un filtro passa-basso in Hz (default 20000, cioè nessun filtro), e <code>"glide"</code> è quanti secondi impiega un cambio ad assestarsi (default 0.03). <code>game.audioSetVoice(voice, { "freq": 140, "volume": 0.3 })</code> scivola verso i nuovi valori, quindi puoi chiamarla a ogni update senza click. <code>game.audioStopVoice(voice)</code> sfuma la voce. Le voci non contano nel limite di 32 suoni brevi, e <code>game.audioStopAll()</code> ferma anche loro. Dai a una voce <code>"position": [x, y, z]</code> quando la crei, e suonerà attraverso un panner 3D invece del <code>pan</code> stereo. È a volume pieno entro <code>"refDistance"</code> (default 5), poi più bassa con la distanza, più in fretta quanto più alto è <code>"rolloff"</code> (default 1). Spostala con <code>audioSetVoice(voice, { "position": [...] })</code>. <code>game.audioPlaySample</code> accetta le stesse opzioni <code>position</code> / <code>refDistance</code> / <code>rolloff</code> per un suono breve posizionato. <code>game.audioSetListener(position, forward?, up?)</code> posiziona le orecchie, di solito sulla telecamera (default rivolte verso −Z con +Y in alto). Queste chiamate funzionano anche da un gioco <code>three.*</code>; <code>Examples/Games/three_shader_race_car_neural.malda</code> dà a ogni auto la sua voce-motore e mette l'ascoltatore sulla telecamera.</p>
+        <p>Per un avvio rapido completo e le best practice, vedi <code>docs/javascript-backend.md</code>. Per un sample completo, vedi <code>Examples/Games/game_bounce.malda</code>. Per blit di un atlas PNG, una camera che scorre, <code>setCameraZoom</code>, <code>drawImageEx</code> flip/rotate/tint/<code>tintFill</code>, <code>setBlend</code> add/multiply, HUD con <code>pushCamera</code>, <code>measureText</code> / <code>imageWidth</code> / <code>setPixelated</code> / <code>strokeCircle</code> e un marker al click in world space, vedi <code>Examples/Games/game_sprite_smoke.malda</code>. Per fronti di tasti, <code>wasMousePressed</code>, tocchi e gamepad (incluso <code>wasGamepadButtonReleased</code> e deadzone analogica), vedi <code>Examples/Games/game_input_smoke.malda</code>. Per overlap AABB e AABB swept (<code>sweepRects</code>), vedi <code>Examples/Games/game_collision_smoke.malda</code>. Per una griglia 2D di id (<code>drawTiles</code> / <code>tileAt</code> / <code>sweepTiles</code>), vedi <code>Examples/Games/game_tiles_smoke.malda</code>. Per one-shot WAV sovrapposti con pan / <code>playbackRate</code> accanto a un pattern in loop, vedi <code>Examples/Games/game_audio_sample_smoke.malda</code>. Per un timestep fisso e un high score che sopravvive al reload, vedi <code>Examples/Games/game_fixed_save_smoke.malda</code>. Per un side-scroller breve che usa il kit insieme (tile da atlas, <code>followCamera</code>, <code>sweepRects</code>, fronti di tasti, sample SFX, <code>startFixed</code>) e monete che ruotano, un player che si volta con <code>drawImageEx</code>, flash <code>tintFill</code> al coin e uno spark additivo, vedi <code>Examples/Games/malda_platform.malda</code>. Per un client canvas più <code>schema</code> / <code>validate</code> sui punteggi, usa <code>malda new game --fullstack</code>. Per una cave in stile Boulder Dash che usa il kit insieme (<code>drawTiles</code> / <code>tileAt</code> / <code>sweepTiles</code>, <code>followCamera</code>, <code>drawImageEx</code> flip/tint, <code>setBlend</code> add/multiply, tasti/gamepad/tocco, sample SFX, <code>startFixed</code>, high score salvato), vedi <code>Examples/Games/maldadash.malda</code>. Per una scacchiera a turni (mosse click/tocco, pezzi che scorrono con un salto del cavallo, case legali evidenziate, arrocco / en passant / promozione a donna, scacco matto, CPU 1–3 ply opzionale, <code>game.save</code>), vedi <code>Examples/Games/chess.malda</code>. Per un ray tracer CPU che scrive i pixel in un buffer <code>ImageData</code> e fa blit una volta per frame, vedi <code>Examples/Games/ray_tracer.malda</code>.</p>
+
+        <h2 id="three-scene-api">28.10 API scene three.js</h2>
+        <p>Il backend JavaScript include un'API scene 3D curata sotto <code>three.*</code>. Usala quando vuoi una scena nel browser in MALDA senza scrivere chiamate <code>THREE.*</code> grezze. Il namespace è solo JavaScript mode; l'interprete e il transpile C# non eseguono questi helper. Le chiamate mappano su <code>mlRuntime.three.*</code> nello script generato.</p>
+        <p>Costruisci una scena in questo ordine: renderer, scene, camera, poi mesh e luci, poi <code>three.start</code>. <code>three.createRenderer(width, height, mountSelector?)</code> crea il canvas WebGL e lo appende all'elemento host (default <code>"#app"</code>). Chiamalo una volta, prima di <code>three.render</code> o <code>three.start</code>. Se ti serve una nuova dimensione o un secondo canvas, chiama prima <code>three.stop()</code> — non creare un altro renderer mentre il loop è in esecuzione.</p>
+        <ul>
+            <li><strong>Renderer e ciclo di vita:</strong> <code>three.createRenderer</code>, <code>three.setClearColor</code>, <code>three.setRendererSize</code>, <code>three.setRenderScale(renderer, scale)</code>, <code>three.setAutoRenderScale(renderer, targetFps?, minScale?, maxScale?)</code>, <code>three.getRenderScale()</code>, <code>three.getStats()</code>, <code>three.showStats(visible?)</code>, <code>three.start(updateFn, renderFn?)</code>, <code>three.startFixed(updateFn, renderFn?, tickMs?)</code>, <code>three.getFixedAlpha()</code>, <code>three.stop()</code></li>
+            <li><strong>Scene graph:</strong> <code>three.createScene()</code>, <code>three.createPerspectiveCamera(fovDeg, aspect, near, far)</code>, <code>three.createOrthographicCamera(left, right, top, bottom, near, far)</code>, <code>three.setCameraAspect(camera, aspect)</code>, <code>three.createGroup()</code>, <code>three.createMesh(geometry, material)</code>, <code>three.createInstancedMesh(geometry, material, count)</code>, <code>three.setInstance(mesh, index, x, y, z, options?)</code>, <code>three.setInstanceCount(mesh, count)</code>, <code>three.add(parent, child)</code>, <code>three.loadGLTF(url)</code>, <code>three.modelIsReady(handle)</code></li>
+            <li><strong>Primitive e lighting:</strong> <code>three.createBoxGeometry(width, height, depth)</code>, <code>three.createPlaneGeometry(width, height)</code>, <code>three.createSphereGeometry(radius, widthSegments?, heightSegments?)</code>, <code>three.createCylinderGeometry(radiusTop, radiusBottom?, height, radialSegments?)</code>, <code>three.createTexture(url)</code>, <code>three.createDataTexture(width, height, pixels, options?)</code>, <code>three.updateDataTexture(handle, pixels)</code>, <code>three.mandelbrotOrbit(real, imag, maxIter)</code>, <code>three.createStandardMaterial(options)</code>, <code>three.createShaderMaterial(options)</code>, <code>three.setUniform(material, name, value)</code>, <code>three.createDirectionalLight(color, intensity)</code>, <code>three.createAmbientLight(color?, intensity?)</code>, <code>three.setShadows(renderer, enabled)</code>, <code>three.setShadow(object, cast, receive?)</code>, <code>three.setLightShadow(light, options?)</code>, <code>three.setFog(scene, color, near, far)</code>, <code>three.setFogExp(scene, color, density)</code></li>
+            <li><strong>Transform e input:</strong> <code>three.setPosition(object, x, y, z)</code>, <code>three.setRotation(object, x, y, z)</code>, <code>three.setScale(object, x, y, z)</code>, <code>three.lookAt(object, x, y, z, up?)</code>, <code>three.render(renderer, scene, camera, options?)</code>, <code>three.isKeyDown(key)</code>, <code>three.wasKeyPressed(key)</code>, <code>three.wasKeyReleased(key)</code>, <code>three.getMouseX()</code>, <code>three.getMouseY()</code>, <code>three.isMouseDown(button?)</code>, <code>three.wasMousePressed(button?)</code>, <code>three.wasMouseReleased(button?)</code>, <code>three.isGamepadConnected(index?)</code>, <code>three.getGamepadAxis(index, axis, deadzone?)</code>, <code>three.isGamepadButtonDown(index, button)</code>, <code>three.wasGamepadButtonPressed(index, button)</code>, <code>three.wasGamepadButtonReleased(index, button)</code></li>
+        </ul>
+        <p><strong>Passo fisso e fronti di input.</strong> <code>three.startFixed(update, render?, tickMs?)</code> è lo stesso loop di <code>game.startFixed</code>: <code>update(dtMs)</code> gira a un tick fisso (default 60 Hz, limitato a 1–1000 ms, al massimo 5 tick di recupero per frame), e <code>render()</code> gira una volta per animation frame. Così fisica e addestramento non dipendono dalla frequenza del display. In <code>render</code>, <code>three.getFixedAlpha()</code> restituisce quanto il frame si trova tra l'ultimo tick e il prossimo (da 0 a 1), utile per interpolare le posizioni. Le chiamate per pressioni, rilasci e gamepad hanno gli stessi nomi e le stesse regole delle gemelle <code>game.*</code>. Una pressione o un rilascio è visibile in esattamente un <code>update</code>, sia con <code>three.start</code> sia con <code>three.startFixed</code>, e le letture in <code>render</code> restituiscono <code>false</code>. Le letture del gamepad fuori da un loop interrogano direttamente il pad e non vedono fronti. <code>three.stop()</code> azzera tutto l'input.</p>
+        <p><strong>Instancing, ombre e nebbia.</strong> <code>three.createInstancedMesh(geometry, material, count)</code> disegna fino a <code>count</code> copie di una mesh in una sola draw call. Ogni copia parte dall'origine. <code>three.setInstance(mesh, index, x, y, z, options?)</code> posiziona la copia <code>index</code>. Le opzioni sono <code>"rotation"</code> (un angolo su Y, oppure <code>[rx, ry, rz]</code>), <code>"scale"</code> (un numero oppure <code>[sx, sy, sz]</code>) e <code>"color"</code> (<code>#rrggbb</code> oppure <code>[r, g, b]</code> da 0 a 1, moltiplicato per il colore del materiale). Le copie che non ricevono mai un colore mantengono il colore del materiale. <code>three.setInstanceCount(mesh, n)</code> disegna solo le prime <code>n</code> copie. Le ombre richiedono tre interruttori. <code>three.setShadows(renderer, true)</code> accende la shadow map. <code>three.setLightShadow(sun, { "extent": 20 })</code> fa proiettare ombre a una luce direzionale su un quadrato che arriva a <code>extent</code> unità mondo dal suo target, con <code>near</code>, <code>far</code>, <code>mapSize</code> (da 256 a 4096, default 1024), <code>bias</code> e <code>normalBias</code> opzionali. <code>three.setShadow(object, cast, receive?)</code> marca una mesh, un group o un modello glTF con tutti i figli; <code>receive</code> vale come <code>cast</code> se omesso. <code>three.lookAt(light, x, y, z)</code> orienta una luce direzionale o spot spostandone il target. Sposta la luce e il suo target insieme al giocatore per tenere un quadrato d'ombra piccolo e nitido attorno all'azione. <code>three.setFog(scene, color, near, far)</code> sfuma verso <code>color</code> tra due distanze, <code>three.setFogExp(scene, color, density)</code> sfuma in modo esponenziale, e un colore <code>null</code> toglie la nebbia. Usa il clear color come colore della nebbia, così l'orizzonte si fonde con il cielo. Accendere o spegnere ombre o nebbia ricostruisce i materiali della scena al <code>three.render</code> successivo. Gli shader material ignorano nebbia e ombre. Vedi <code>Examples/Games/three_forest.malda</code>.</p>
+        <p><strong>Due passate: shader più mesh.</strong> Uno shader a schermo intero può disegnare la scena principale mentre mesh normali aggiungono il resto sopra. Fai scrivere al fragment shader <code>gl_FragDepth</code> per il primo impatto, con la proiezione di una camera prospettica con gli stessi <code>near</code> / <code>far</code>: <code>(far + near) / (far - near) - 2 * far * near / ((far - near) * d)</code>, portato da −1..1 a 0..1, dove <code>d</code> è la distanza lungo la direzione di vista (scrivi 1.0 per il cielo). Poi chiama <code>three.render(renderer, meshScene, perspectiveCamera, { "clear": false })</code>: senza la cancellazione, le mesh mantengono colori e profondità dello shader e fanno il depth test contro di essi, così oggetti dello shader e mesh si coprono a vicenda correttamente. Orienta quella camera con <code>three.lookAt(camera, x, y, z, [upX, upY, upZ])</code>, usando il vettore up della camera dello shader, che funziona anche quando la camera guarda dritto in basso. <code>three.createCylinderGeometry(radiusTop, radiusBottom, height, segments?)</code> è un cilindro verticale centrato sull'origine (<code>radiusTop</code> 0 dà un cono). <code>Examples/Games/three_shader_race_car_neural.malda</code> fa il ray tracing di pista e auto, poi disegna così alberi, edifici e cartelli come mesh istanziate.</p>
+        <p><strong>Scala di rendering e statistiche.</strong> Il buffer di disegno è la dimensione del renderer per <code>devicePixelRatio</code> (limitato a 2) per la scala di rendering. Il canvas mantiene la sua dimensione sulla pagina e il browser stira l'immagine. <code>three.setRenderScale(renderer, 0.5)</code> disegna un quarto dei pixel, il che conta soprattutto per gli shader per-pixel come un ray tracer. L'intervallo è da 0.25 a 2. <code>three.setAutoRenderScale(renderer, 60, 0.5, 1)</code> regola la scala da solo. Scende del 15% quando i frame al secondo restano sotto il 90% dell'obiettivo, e sale di 0.05 dopo 3 secondi all'obiettivo. Dopo una discesa la scala resta ferma per 4 secondi, e il primo secondo dopo l'avvio del loop o il ritorno della scheda viene ignorato. Tieni <code>targetFps</code> uguale o sotto la frequenza del display, altrimenti la scala può solo scendere. <code>three.setRenderScale</code> disattiva la modalità automatica. <code>three.getStats()</code> restituisce <code>fps</code>, <code>frameMs</code>, <code>renderScale</code>, <code>autoScale</code>, <code>width</code> / <code>height</code> del buffer di disegno, <code>drawCalls</code> e <code>triangles</code>, misurati su finestre di mezzo secondo. <code>three.showStats(true)</code> mostra gli stessi numeri nell'angolo del canvas. Aprire la pagina con <code>#malda-stats</code> nell'URL fa lo stesso senza codice. <code>three.getMouseX()</code> / <code>getMouseY()</code> sono in unità del renderer (la dimensione passata a <code>createRenderer</code> o <code>setRendererSize</code>), quindi né la scala di rendering né uno schermo HiDPI le cambiano.</p>
+        <p>Posizioni, scale e <code>near</code>/<code>far</code> della camera sono in unità mondo. Le rotazioni sono in radianti (un pavimento sul piano XZ è circa <code>-1.5708</code> su X). Le opzioni di standard-material che il wrapper capisce includono <code>"color"</code> (<code>#rrggbb</code>), <code>"roughness"</code>, <code>"metalness"</code> e <code>"map"</code> (un handle di <code>three.createTexture</code>). <code>createTexture</code> restituisce subito; la decode è asincrona e i file mancanti restano unready (senza throw). Il materiale lascia <code>map</code> unset finché l'handle è ready. <code>three.createDataTexture(width, height, pixels, options?)</code> è ready subito (RGBA; default float32, oppure <code>"type": "byte"</code>; nearest, senza mipmap). <code>three.updateDataTexture(handle, pixels)</code> riscrive quel buffer. <code>three.mandelbrotOrbit(real, imag, maxIter)</code> è BigInt solo JavaScript: passa <strong>stringhe decimali</strong> per C (i numeri MALDA sono IEEE double), cammina <code>Z<sub>n+1</sub> = Z<sub>n</sub>² + C</code> a 256 bit frazionari e impacca <code>(re, im, alive, 1)</code> in una texture float a 1 riga. Le uniform dello shader-material unwrapano quegli handle per <code>sampler2D</code>. <code>three.loadGLTF(url)</code> restituisce un group che puoi <code>add</code> subito; i children compaiono quando <code>three.modelIsReady(handle)</code> è true (JSON <code>.gltf</code> o <code>.glb</code>; i fallimenti restano unready). Il runtime possiede il loader — le pagine host non aggiungono un quarto <code>&lt;script&gt;</code>. <code>three.lookAt(object, x, y, z)</code> richiede <code>lookAt</code> sull'oggetto three.js. I group parentano le mesh così puoi muovere un insieme con un solo <code>setPosition</code> / <code>setRotation</code>. I tasti di input usano gli stessi nomi dell'API canvas (<code>"arrowleft"</code>, <code>"arrowright"</code>, …).</p>
+        <p>Una prima scena con un cubo che gira, una key light e un loop su <code>dtMs</code>:</p>
+        <pre><code>var width = 800;
+var height = 500;
+var aspect = width / height;
+
+var renderer = three.createRenderer(width, height, "#app");
+three.setClearColor(renderer, "#101722");
+three.setRendererSize(renderer, width, height);
+
+var scene = three.createScene();
+var camera = three.createPerspectiveCamera(70, aspect, 0.1, 100.0);
+three.setCameraAspect(camera, aspect);
+three.setPosition(camera, 0, 0, 5);
+
+var geometry = three.createBoxGeometry(1, 1, 1);
+var material = three.createStandardMaterial({ "color": "#44aaff" });
+var cube = three.createMesh(geometry, material);
+three.add(scene, cube);
+
+var light = three.createDirectionalLight("#ffffff", 1.1);
+three.setPosition(light, 2, 3, 4);
+three.add(scene, light);
+
+var angle = 0.0;
+
+function update(dtMs) {
+    angle = angle + ((dtMs * 1.2) / 1000);
+    three.setRotation(cube, angle, angle * 0.8, 0.0);
+}
+
+function render() {
+    three.render(renderer, scene, camera);
+}
+
+three.start(update, render);</code></pre>
+        <p><strong>Indicazioni sul loop:</strong> <code>updateFn</code> riceve <code>dtMs</code>, come <code>game.start</code>. Scala rotazione e movimento per <code>dtMs / 1000</code> così l'animazione resta indipendente dal frame-rate. Limita i valori enormi di <code>dtMs</code> dopo che un tab è stato in background se un singolo step saltrebbe troppo. Metti il disegno in <code>renderFn</code> (oppure omettilo e fai render alla fine di <code>update</code>).</p>
+        <p><strong>Ordine di caricamento:</strong> la pagina host deve caricare un bundle browser compatibile che definisce <code>globalThis.THREE</code> prima di <code>malda-js-runtime.js</code> e prima dello script MALDA compilato, poi chiamare <code>MaldaApp.main()</code>. Il repository include <code>Examples/Web/wwwroot/vendor/three.min.js</code> a questo scopo. <code>malda compile --mode js</code> (e <code>malda play</code>, <code>--mode esm</code>, <code>--mode pwa</code>) copia quel bundle accanto alla pagina e inserisce il tag script quando il programma chiama <code>three.*</code>. Una pagina host scritta a mano lo carica comunque per primo.</p>
+        <ol>
+            <li><code>Examples/Web/wwwroot/vendor/three.min.js</code></li>
+            <li><code>malda-js-runtime.js</code></li>
+            <li>compiled MALDA script</li>
+            <li><code>MaldaApp.main()</code></li>
+        </ol>
+        <p><strong>Indicazioni sul resize:</strong> se la pagina host cambia il viewport di render dopo il setup, aggiorna sia il renderer sia la camera: <code>three.setRendererSize(renderer, width, height)</code> e <code>three.setCameraAspect(camera, width / height)</code>.</p>
+        <p><strong>Scope:</strong> geometria da buffer, picking, orbit control e render target sono in <a href="#three-graphics">28.10.2</a>; il WebGL grezzo e le altre classi di three.js passano da <a href="#js-interop"><code>import js</code></a>. Texture e caricamento glTF ci sono: vedi <code>Examples/Games/three_textured.malda</code>. Le mesh illuminate usano <code>three.createStandardMaterial</code>. Il GLSL custom usa <code>three.createShaderMaterial</code> e <code>three.setUniform</code> — vedi <a href="#shader-kernels">28.10.1</a>.</p>
+        <p>Compila il demo del cubo con:</p>
+        <pre><code>malda compile Examples/Games/three_cube.malda --mode js -o Examples/Games/three_cube.js</code></pre>
+        <p>Vedi <code>Examples/Games/three_cube.malda</code> e <code>Examples/Games/three_runtime_smoke_test.html</code> per la pagina host end-to-end. Per una <code>map</code> PNG, un cubo glTF e <code>lookAt</code>, vedi <code>Examples/Games/three_textured.malda</code>. Indice cartella: <a href="35-examples.html#game">35.3 Game</a>. Note operative: <code>docs/javascript-backend.md</code>.</p>
+
+        <h3 id="shader-kernels">28.10.1 Kernel shader (MALDA verso GLSL)</h3>
+        <p>Quando <code>game.setPixel</code> sulla CPU è troppo lento, sposta il lavoro per-pixel sulla GPU. Questo è un <strong>sottoinsieme a compile-time JavaScript</strong>, non un quarto backend di esecuzione. Il MALDA host continua a possedere il loop <code>three.*</code> e gli aggiornamenti delle uniform. Il kernel possiede i raggi.</p>
+        <p>Marca le funzioni GPU con <code>@shader()</code> e raccoglile in una stringa GLSL con <code>glsl.compile({ ... })</code>. Quelle funzioni <strong>non</strong> vengono emesse come C#, e come JavaScript solo quando il codice host le chiama (vedi <a href="#shader-host-calls">Chiamare un kernel dall'host</a>). L'interprete e il transpile C# le saltano.</p>
+        <pre><code>@shader()
+function vertexMain() {
+    vUv = uv;
+    gl_Position = vec4(position.xy, 0.0, 1.0);
+}
+
+var vert = glsl.compile({
+    varyings: ["vec2 vUv"],
+    functions: ["vertexMain"],
+    main: "vertexMain"
+});
+
+var material = three.createShaderMaterial({
+    "vertexShader": vert,
+    "fragmentShader": frag,
+    "uniforms": { "uTime": 0 }
+});
+three.setUniform(material, "uTime", t);</code></pre>
+        <p><code>glsl.compile</code> accetta un solo object literal. Chiavi:</p>
+        <ul>
+            <li><code>varyings</code> / <code>uniforms</code> / <code>consts</code> — array di stringhe di dichiarazione GLSL, per esempio <code>"vec3 uCamPos"</code> o <code>"float EPSILON = 0.0015"</code>. Una <code>const</code> MALDA di primo livello con valore letterale non richiede una stringa: vedi <a href="#shader-host-calls">Chiamare un kernel dall'host</a></li>
+            <li><code>functions</code> — nomi delle funzioni <code>@shader()</code> in questo file da emettere, in ordine</li>
+            <li><code>main</code> — quale di quelle funzioni diventa il <code>void main()</code> GLSL (usalo quando il nome MALDA è <code>vertexMain</code> / <code>fragmentMain</code>, perché un file non può dichiarare due funzioni MALDA chiamate <code>main</code>)</li>
+            <li><code>header</code> — prefisso GLSL grezzo opzionale</li>
+        </ul>
+        <p>Passa le stringhe risultanti a <code>three.createShaderMaterial</code> come <code>"vertexShader"</code> / <code>"fragmentShader"</code>. I valori uniform dal MALDA host sono wrappati come <code>{ value }</code>. Gli array di lunghezza 2/3/4 diventano <code>Vector2</code> / <code>Vector3</code> / <code>Vector4</code>. Le stringhe <code>#rrggbb</code> diventano <code>Color</code>. Gli handle texture da <code>createTexture</code> / <code>createDataTexture</code> / <code>mandelbrotOrbit</code> si unwrapano a <code>THREE.Texture</code> per <code>sampler2D</code>. Flag opzionali: <code>"depthWrite": false</code>, <code>"depthTest": false</code>, <code>"transparent": true</code>.</p>
+        <p>Per un pass a schermo intero usa <code>three.createOrthographicCamera(-1, 1, 1, -1, 0, 1)</code> e <code>three.createPlaneGeometry(2, 2)</code>.</p>
+        <p><strong>Array di uniform.</strong> Dichiarane uno con una dimensione, per esempio <code>"vec3 uCars[CAR_COUNT]"</code> insieme a <code>consts: ["int CAR_COUNT = 8"]</code>, e indicizzalo nel kernel: <code>return uCars[index];</code>. <code>glsl.compile</code> scrive le const prima delle uniform, così una const può dare la dimensione a un array. <code>createShaderMaterial</code> legge le dichiarazioni <code>uniform T nome[N]</code> dalle stringhe shader, quindi <code>three.setUniform(material, "uAngles", carH)</code> riempie un <code>float[8]</code> invece di trasformare la lista in un <code>Vector4</code>. I tipi di elemento supportati sono <code>float</code>, <code>int</code>, <code>bool</code>, <code>vec2</code>/<code>vec3</code>/<code>vec4</code> e <code>ivec2</code>/<code>ivec3</code>/<code>ivec4</code>. Gli array di vettori accettano una lista annidata (<code>[[x, y, z], ...]</code>) o piatta (<code>[x, y, z, x, y, z, ...]</code>). Le voci mancanti diventano zero, quelle in più vengono ignorate, e un array mai impostato parte da zero. Gli aggiornamenti scrivono nei valori esistenti, quindi chiamarlo a ogni frame non alloca nuovi vettori.</p>
+<pre><code>var frag = glsl.compile({
+    uniforms: ["vec3 uCars[CAR_COUNT]", "float uAngles[CAR_COUNT]"],
+    consts: ["int CAR_COUNT = 8"],
+    functions: ["carPosition", "fragmentMain"],
+    main: "fragmentMain"
+});
+three.setUniform(material, "uCars", [[0, 0, -5], [-3, 0, -8]]);
+three.setUniform(material, "uAngles", carH);</code></pre>
+
+        <h4>Tipi nei kernel</h4>
+        <p><code>vec2</code>, <code>vec3</code>, <code>vec4</code> e gli altri nomi vettore/matrice GLSL <strong>non sono tipi MALDA</strong>. Sono nomi GLSL memorizzati come type hint e copiati nello shader. Fuori da <code>@shader()</code>, <code>var p: vec3 = ...</code> è un Error di hint sconosciuto. I nomi che esistono già in entrambi i linguaggi — <code>float</code>, <code>int</code>, <code>bool</code>, <code>void</code> — restano hint MALDA ordinari.</p>
+        <p>Parametri e locali dello shader richiedono un type hint GLSL. I parametri che in GLSL si scriverebbero con <code>out</code> usano un hint di due parole: <code>tHit: out float</code>. Le uniform host restano array MALDA come <code>[camX, camY, camZ]</code>, non valori <code>vec3</code>.</p>
+        <p><strong>Array locali e cicli tipizzati.</strong> Un locale può essere un array di dimensione fissa: <code>var stack: float[8];</code> emette <code>float stack[8];</code>. La dimensione è un intero letterale o il nome di una const (<code>vec3[STACK]</code>), e l'inizializzatore è facoltativo. Anche la variabile di un <code>for</code> accetta un hint: <code>for (var i: int = 0; i &lt; 64; i++)</code> emette un <code>for</code> GLSL, così <code>continue</code> esegue comunque l'incremento. Gli hint di array sono una funzione GLSL: fuori da <code>@shader()</code>, <code>var s: float[8];</code> è un errore di parsing. Un array locale contiene dati di lavoro per pixel, per esempio l'elenco delle forme vicine a un raggio in <code>Examples/Games/three_sdf_interpreter.malda</code>, un raymarcher che esegue una scena salvata come bytecode in una data texture.</p>
+
+        <h4>Sottoinsieme del linguaggio</h4>
+        <p>Ammessi: <code>if</code> / <code>else</code>, <code>while</code>, <code>for</code>, <code>return</code>, aritmetica e confronti, <code>and</code> / <code>or</code> / <code>not</code> (emessi come <code>&amp;&amp;</code> / <code>||</code> / <code>!</code>), swizzle di membro come <code>position.xy</code>, costruttori e builtin GLSL (<code>vec3</code>, <code>dot</code>, <code>normalize</code>, <code>mix</code>, <code>clamp</code>, …), e <code>math.sqrt</code> → GLSL <code>sqrt</code> (stesso per gli altri nomi <code>math.*</code> mappati).</p>
+        <p>Non ammessi nei kernel: actor, prompt, <code>match</code>, stringhe, <code>foreach</code>, <code>await</code>, classi e I/O MALDA. Un costrutto che l'emettitore GLSL non conosce fa fallire il compile JS con un errore <code>GLSL transpile</code> alla riga MALDA.</p>
+
+        <h4 id="shader-host-calls">Chiamare un kernel dall'host</h4>
+        <p>Il MALDA host può chiamare una funzione <code>@shader()</code> per nome. Il compilatore allora emette quella funzione, e i kernel che chiama, anche come JavaScript, così una sola sorgente serve la GPU e l'host: un gioco in raymarching può verificare un colpo o trovare la superficie sotto il mouse con la stessa funzione di distanza che il fragment shader percorre. Un kernel che il codice host non chiama mai resta solo GLSL, e un programma senza queste chiamate compila nello stesso JavaScript di prima.</p>
+        <pre><code>@shader()
+function sdBox(q: vec3, s: float) -&gt; float {
+    var d: vec3 = abs(q) - vec3(s, s, s);
+    return length(max(d, vec3(0.0, 0.0, 0.0))) + min(max(d.x, max(d.y, d.z)), 0.0);
+}
+
+var frag = glsl.compile({ functions: ["sdBox", "fragmentMain"], main: "fragmentMain" });
+
+// The same function on the host: a vec3 is a list of three numbers.
+var distance = sdBox([shotX - boxX, shotY - boxY, shotZ - boxZ], 0.5);
+if (distance &lt; 0.05) {
+    io.print("hit");
+}</code></pre>
+        <ul>
+            <li><strong>Valori.</strong> Un <code>vec2</code> / <code>vec3</code> / <code>vec4</code> / <code>ivec*</code> è una lista MALDA di 2 / 3 / 4 numeri, la forma che accetta <code>three.setUniform</code>. <code>float</code> e <code>int</code> sono numeri, <code>bool</code> è un booleano. Un vettore restituito è una lista nuova, e la funzione non scrive mai in una lista che le passi.</li>
+            <li><strong>I tipi sono controllati.</strong> Un kernel chiamato dall'host è tipizzato dai suoi hint con le regole di GLSL ES: <code>float</code> e <code>int</code> non si mescolano senza <code>float(i)</code> o <code>int(x)</code>, un locale float vuole <code>1.0</code> e non <code>1</code>, e <code>int / int</code> tronca. Un'incoerenza è un errore di compilazione (<code>GLSL type pass</code>) alla riga MALDA. Il driver della GPU rifiuterebbe lo stesso codice.</li>
+            <li><strong>Cosa può usare un kernel chiamato per nome.</strong> I suoi parametri, i suoi locali e le const MALDA di primo livello. Le uniform e <code>texelFetch()</code> richiedono <code>glsl.host</code> (sotto). Ciò che esiste solo sulla GPU non è mai disponibile: varying, <code>gl_FragCoord</code> / <code>gl_Position</code>, <code>discard</code>, <code>dFdx</code> / <code>dFdy</code> / <code>fwidth</code>, <code>texture()</code> filtrata e tipi <code>mat*</code>. Ognuno è un errore di compilazione che nomina la funzione e il costrutto, e il kernel che la raggiunge quando l'host la chiama attraverso un altro. La stessa funzione resta valida quando la usa solo uno shader.</li>
+            <li><strong>Stessa formula, non gli stessi bit.</strong> L'host calcola in float64, la GPU in float32. Confronta con un margine; non verificare l'uguaglianza con un valore riletto dalla GPU.</li>
+            <li><strong>Costo.</strong> I valori vettoriali sono liste, quindi ogni operazione vettoriale alloca. Serve per decine o migliaia di chiamate per frame (una marcia di picking, i test dei colpi in volo), non per il lavoro per-pixel, e non è un fallback su CPU dello shader.</li>
+            <li><strong>Backend.</strong> Solo JavaScript. L'interprete e il transpile C# continuano a non eseguire i kernel. Gli helper sono la parte <code>glsl</code> di <code>malda-js-runtime.js</code>, tenuta solo quando un programma chiama un kernel dall'host.</li>
+        </ul>
+        <p><strong>Const.</strong> Un kernel può nominare una <code>const</code> MALDA di primo livello il cui valore è un letterale <code>int</code>, <code>float</code> o <code>bool</code> (è ammesso un <code>-</code> iniziale). <code>glsl.compile</code> e <code>glsl.source</code> scrivono <code>const int OP_UNION = 1;</code> nel GLSL per ogni const di questo tipo usata dalle loro funzioni, prima delle uniform, con il tipo del letterale: <code>0</code> è un <code>int</code>, <code>2.2</code> un <code>float</code>, e <code>const HALF: float = 2;</code> un <code>float</code>. Il gemello host usa lo stesso valore, quindi una sola dichiarazione serve entrambi i lati. Una const calcolata (<code>const TWO_PI = math.pi * 2;</code>) non è visibile ai kernel. Un nome presente anche nelle stringhe <code>consts</code> di <code>glsl.compile</code> mantiene la stringa nel GLSL; un kernel chiamato dall'host che lo legge è un errore quando i due valori differiscono, e una const dichiarata solo come stringa non può essere letta da un kernel chiamato dall'host.</p>
+        <p><strong>Uniform e data texture: <code>glsl.host</code>.</strong> <code>glsl.host("name", material)</code> restituisce una funzione host per quel kernel, legata a un materiale creato con <code>three.createShaderMaterial</code>. Il kernel e i kernel che chiama possono allora leggere le uniform dichiarate nelle stringhe <code>uniforms</code> di <code>glsl.compile</code> nel file, e fare <code>texelFetch</code> su una uniform <code>sampler2D</code> che contiene una <code>three.createDataTexture</code>. I valori sono letti dal materiale a ogni chiamata, quindi <code>three.setUniform</code> e <code>three.updateDataTexture</code> si vedono senza legare di nuovo, e due materiali legati allo stesso kernel danno due funzioni indipendenti.</p>
+<pre><code>const OP_UNION = 1;                       // one declaration, host and shader
+
+@shader()
+function runProgram(p: vec3, color: out vec3) -&gt; float {
+    var acc: float = 100000.0;
+    for (var i: int = 0; i &lt; uCount; i++) {
+        var head: vec4 = texelFetch(uProgram, ivec2(i, 0), 0);
+        if (int(head.x + 0.5) == OP_UNION) {
+            acc = min(acc, length(p - head.yzw) - uSize);
+        }
+    }
+    color = vec3(1.0, 0.5, 0.25);
+    return acc;
+}
+
+// The host cannot receive `out`: it enters through a kernel that returns what it needs.
+@shader()
+function sceneDistance(p: vec3) -&gt; float {
+    var color: vec3 = vec3(0.0, 0.0, 0.0);
+    return runProgram(p, color);
+}
+
+var frag = glsl.compile({
+    uniforms: ["sampler2D uProgram", "int uCount", "float uSize"],
+    functions: ["runProgram", "sceneDistance", "fragmentMain"],
+    main: "fragmentMain"
+});
+var material = three.createShaderMaterial({
+    "vertexShader": vert,
+    "fragmentShader": frag,
+    "uniforms": { "uProgram": programTexture, "uCount": 2, "uSize": 0.5 }
+});
+
+var sceneAt = glsl.host("sceneDistance", material);
+var d = sceneAt([x, y, z]);               // reads the material's uniforms and data texture now</code></pre>
+        <ul>
+            <li><code>texelFetch</code> sull'host legge solo data texture, a lod 0, come RGBA. Un texel fuori dalla texture è un errore che ne nomina la dimensione. Le texture immagine restano sulla GPU.</li>
+            <li>Il materiale deve avere un valore per ogni uniform letta dal kernel; una mancante è un errore alla chiamata. Una uniform dichiarata con due tipi diversi nel file è un errore di compilazione.</li>
+            <li>Chiamare per nome un kernel che legge una uniform è un errore di compilazione che indica <code>glsl.host</code>.</li>
+            <li><strong><code>out</code> tra kernel.</strong> Un kernel può chiamare un kernel con parametri <code>out</code>. L'argomento deve essere una variabile (per un vettore va bene anche un elemento di array), non uno swizzle o un'espressione. La funzione chiamata dall'host non può averne: entra attraverso un kernel che restituisce il valore, come fa <code>sceneDistance</code> qui sopra.</li>
+        </ul>
+        <p>Due esempi mostrano entrambe le strade. <code>Examples/Games/three_sdf_interpreter.malda</code> lega il suo kernel <code>sceneDistance</code> con <code>glsl.host</code> e fa marciare il raggio del mouse sull'host attraverso la stessa texture di bytecode letta dai pixel, per trovare la superficie sotto il puntatore; chiama anche <code>shapeRadius</code> per nome quando ordina le forme in gruppi. <code>Examples/Games/three_sdf_invaders.malda</code> chiama kernel puri per nome: un colpo è verificato contro uno scudo con <code>sdShield</code> dello shader, e ogni cratere è scavato con <code>cutDistance</code>, il kernel che il fragment shader usa per lo stesso taglio. <code>Examples/Games/three_sdf_pacman.malda</code> è lo stesso interprete su un labirinto e chiama <code>shapeRadius</code> per nome quando raggruppa muri, pallini e attori. Tutti e tre dichiarano gli opcode e i tipi di forma una volta sola, come const MALDA.</p>
+
+        <h4>IDE</h4>
+        <p>Poiché i kernel sono dichiarazioni <code>function</code> MALDA ordinarie, nel Desktop IDE e nell'LSP rename, trova riferimenti, highlight e outline si applicano agli <strong>identificatori</strong> nel kernel — a differenza del GLSL grezzo in una stringa <code>"""</code>, che è un solo token. Rename continua a matchare il lessema in tutto il file (come nel resto di MALDA). <strong>Non</strong> riscrive le stringhe in <code>glsl.compile</code> (<code>functions: ["hitSphere"]</code>, <code>uniforms: ["vec3 uCamPos"]</code>, <code>main: "fragmentMain"</code>). Dopo aver rinominato un identificatore di kernel o di uniform, aggiorna quelle stringhe. I builtin GLSL (<code>dot</code>, <code>gl_FragColor</code>, nome di tipo <code>vec3</code>) non hanno una dichiarazione MALDA, quindi vai alla definizione non ha dove andare.</p>
+
+        <h4>GLSL grezzo</h4>
+        <p>Le stringhe GLSL tra triple quotes restano valide quando ti serve sintassi che il sottoinsieme non emette. Usa <code>"""</code>, non <code>$"""</code>, così le graffe restano letterali. Preferisci <code>@shader()</code> quando il kernel sta nel sottoinsieme, così rename e outline possono vederlo.</p>
+        <h4>Shader composti a runtime</h4>
+        <p><code>glsl.compile</code> richiede opzioni letterali. Per costruire uno shader mentre il programma gira, prendi il GLSL delle funzioni <code>@shader()</code> come stringhe e uniscile a codice generato: <code>glsl.source("a", "b", ...)</code> è il GLSL di quelle funzioni in quell'ordine (prima le funzioni chiamate), e <code>glsl.functions()</code> è un dict dal nome di ogni funzione <code>@shader()</code> del file al suo GLSL. Entrambi si risolvono in compilazione; il risultato è una stringa normale per <code>three.createShaderMaterial</code>.</p>
+        <pre><code>@shader()
+function ripple(uv: vec2, time: float) -&gt; float {
+    return 0.5 + 0.25 * (sin(uv.x * 40.0 + time) + sin(uv.y * 31.0 - time));
+}
+
+var tint = "vec3(0.15, 0.35, 0.65)";         // chosen at runtime
+var fragment = "varying vec2 vUv;\nuniform float uTime;\n" + glsl.source("ripple")
+    + "void main() { gl_FragColor = vec4(" + tint + " * ripple(vUv, uTime), 0.7); }";
+
+var library = glsl.functions();              // { "ripple": "float ripple(...) { ... }" }</code></pre>
+        <p>Compila il tracer GPU in tempo reale con:</p>
+        <pre><code>malda compile Examples/Games/three_shader_raytracer.malda --mode js -o Examples/Games/three_shader_raytracer.js
+malda compile Examples/Games/three_shader_billiards.malda --mode js -o Examples/Games/three_shader_billiards.js
+malda compile Examples/Games/three_shader_path_tunnel.malda --mode js -o Examples/Games/three_shader_path_tunnel.js
+malda compile Examples/Games/three_shader_mandelbrot.malda --mode js -o Examples/Games/three_shader_mandelbrot.js</code></pre>
+        <p>Carica <code>three.min.js</code> per primo, come negli altri demo <code>three.*</code>. I sample stanno in <code>Examples/Games/</code> — vedi <a href="35-examples.html#game">35.3</a>. Note operative: <code>docs/javascript-backend.md</code>. Il sample biliardo è giocabile: il MALDA host fa la fisica 2D (zoom, stop orbita e slider di restituzione sponde/palle e attrito feltro) e il kernel traccia le uniform di palle e stecca. Il tavolo compilato è in appendice: <a href="39-appendix-gpu-billiards.html">39. Appendice: biliardo GPU</a>. Il sample path-tunnel è CC-BY-NC-SA-4.0 (Frostbyte). Il sample Mandelbrot è uno zoom infinito nella Seahorse Valley: l'host costruisce un'orbita di riferimento BigInt (<code>three.mandelbrotOrbit</code>) e il kernel applica perturbazione scalata così l'immersione resta nitida oltre l'ulp float33. Slider in pagina impostano il budget di iterate e le decadi di wrap.</p>
+
+        <h3 id="three-graphics">28.10.2 Geometria da buffer, picking, controlli e render target</h3>
+        <p>Queste chiamate coprono ciò che serve a strumenti di modellazione, CAD e dati sopra lo scene graph. Il WebGL2 grezzo resta a <a href="#js-interop"><code>import js</code></a>.</p>
+        <pre><code>var positions = buf.float32(vertexCount * 3);   // computed by the program
+var colors = buf.float32(vertexCount * 3);
+var ground = three.createBufferGeometry({ "position": positions, "color": colors, "index": indices });
+var terrain = three.createMesh(ground, three.createStandardMaterial({ "vertexColors": true }));
+
+var controls = three.createOrbitControls(camera, { "target": [0, 0, 0], "maxPolarAngle": 1.5 });
+three.fitToBounds(controls, terrain);
+
+// in update(): a click that did not drag the view picks a face and paints it in place
+if (three.wasMouseReleased(0) &amp;&amp; !three.controlsMoved(controls)) {
+    var hit = three.pick(camera, terrain, three.getMouseX(), three.getMouseY());
+    if (hit != null) {
+        for (var v in hit["vertices"]) {
+            colors[v * 3] = 0.85;
+            colors[v * 3 + 1] = 0.2;
+            colors[v * 3 + 2] = 0.15;
+        }
+        three.updateGeometry(ground, "color");
+    }
+}
+
+var minimap = three.createRenderTarget(256, 256);
+three.renderToTarget(renderer, minimap, scene, topCamera);
+var panel = three.createStandardMaterial({ "map": three.getTargetTexture(minimap) });
+var pixel = three.readPixels(renderer, minimap, 128, 128, 1, 1);   // buf.bytes: r, g, b, a</code></pre>
+        <p><strong>Geometria da buffer.</strong> <code>three.createBufferGeometry(attributes, options?)</code> costruisce una geometria da buffer <a href="06-arrays.html#buffers"><code>buf.*</code></a> o array: <code>"position"</code> (obbligatorio), <code>"normal"</code> e <code>"color"</code> hanno 3 numeri per vertice, <code>"uv"</code> 2, ogni altro nome 1 salvo <code>"itemSizes": { "name": n }</code>, e <code>"index"</code> elenca tre numeri di vertice per triangolo. Un buffer <code>buf.float32</code> diventa la memoria dell'attributo: scrivilo, poi chiama <code>three.updateGeometry(geometry, name)</code> e la mesh cambia sul posto. Gli altri buffer e gli array vengono copiati; <code>three.updateGeometry(geometry, name, values)</code> copia dentro valori nuovi (una lunghezza diversa sostituisce l'attributo, <code>"index"</code> prende un indice nuovo) e <code>three.getAttribute(geometry, name)</code> restituisce la memoria da scrivere. Le normali vengono calcolate quando non sono date (<code>"computeNormals": false</code> le salta) e ricalcolate dopo un aggiornamento delle posizioni; <code>"dynamic": true</code> marca i buffer per aggiornamenti frequenti. <code>three.setDrawRange(geometry, start, count)</code> ne disegna una parte. La stessa geometria si disegna come mesh (<code>createMesh</code>, con <code>"vertexColors": true</code> sul materiale per usare i colori), come linee con <code>three.createLines(geometry, options?)</code> (coppie di vertici, o una spezzata con <code>"strip": true</code>) o come punti con <code>three.createPoints(geometry, options?)</code> (<code>"size"</code>, <code>"sizeAttenuation"</code>). Entrambe accettano <code>"color"</code>, <code>"vertexColors"</code> (attivo di default quando c'è un buffer di colori) e <code>"opacity"</code>.</p>
+        <p><strong>Picking.</strong> <code>three.pick(camera, target, x, y, options?)</code> lancia un raggio dal pixel <code>(x, y)</code> del renderer, le coordinate che danno <code>getMouseX</code> / <code>getMouseY</code>, contro una scena, un oggetto o un array di oggetti (figli inclusi, oggetti nascosti esclusi). Restituisce il colpo più vicino come dict, oppure <code>null</code>: <code>"object"</code>, <code>"distance"</code>, <code>"point"</code> e <code>"normal"</code> (<code>[x, y, z]</code> nel mondo), <code>"faceIndex"</code> e <code>"vertices"</code> (i tre numeri di vertice della faccia) per le mesh, <code>"index"</code> per linee e punti, <code>"instanceId"</code> per le mesh instanziate, e <code>"uv"</code>. Opzioni: <code>"all": true</code> (tutti i colpi, dal più vicino), <code>"lineThreshold"</code> / <code>"pointThreshold"</code> (quanto vicino deve passare il raggio, in unità mondo, default 0.1), <code>"far"</code>, e <code>"width"</code> / <code>"height"</code> quando <code>x</code> e <code>y</code> non sono pixel del renderer. <code>three.raycast(target, origin, direction, options?)</code> fa lo stesso per un raggio nello spazio mondo. Per una scena grande, <code>three.pickId(renderer, camera, scene, x, y)</code> disegna la scena una volta in un target 1×1 con ogni mesh, linea e nuvola di punti (e ogni istanza di una mesh instanziata) in un proprio colore piatto e rilegge il pixel: il costo non cresce con il numero di oggetti, e restituisce <code>{ "object", "instanceId" }</code> senza punto.</p>
+        <p><strong>Controlli della camera.</strong> <code>three.createOrbitControls(camera, options?)</code> fa ruotare la camera attorno a un target: il trascinamento sinistro orbita, il destro, il centrale o shift + trascinamento spostano, la rotella e il pinch a due dita zoomano. Opzioni: <code>"target"</code>, <code>"minDistance"</code> / <code>"maxDistance"</code>, <code>"minPolarAngle"</code> / <code>"maxPolarAngle"</code> (radianti dalla verticale), <code>"rotateSpeed"</code>, <code>"panSpeed"</code>, <code>"zoomSpeed"</code>, <code>"enabled"</code>. Il programma può fare le stesse mosse: <code>three.orbitControls(controls, azimuth, polar)</code> in radianti, <code>three.panControls(controls, dx, dy)</code> in unità mondo, <code>three.zoomControls(controls, factor)</code> (2 dimezza la distanza), <code>three.setControlsTarget(controls, x, y, z)</code>, e <code>three.setControlsEnabled(controls, false)</code> mentre un altro strumento usa il puntatore. <code>three.controlsMoved(controls)</code> è vero quando l'ultima pressione ha trascinato la vista, così un clic che chiude un trascinamento non viene preso per un pick. <code>three.fitToBounds(controls or camera, object, margin?)</code> inquadra un oggetto (margin 1.2 lascia il 20%). <code>three.setProjection(controls, "orthographic" or "perspective")</code> cambia camera tenendo della stessa dimensione ciò che sta al target, e restituisce la camera con cui disegnare (<code>three.getControlsCamera(controls)</code> la dà anche dopo). <code>three.disposeControls(controls)</code> toglie i listener.</p>
+        <p><strong>Render target e lettura dei pixel.</strong> <code>three.createRenderTarget(width, height, options?)</code> crea un'immagine fuori schermo (<code>"samples"</code> per l'antialiasing, <code>"depth": false</code>, <code>"linear": true</code> per tenere i colori lineari invece dello sRGB dello schermo). <code>three.renderToTarget(renderer, target, scene, camera)</code> ci disegna dentro; <code>three.getTargetTexture(target)</code> fa da mappa a un materiale (<code>"map"</code>) o alimenta una uniform <code>sampler2D</code>. <code>three.readPixels(renderer, target, x?, y?, width?, height?)</code> restituisce i byte RGBA come buffer <code>buf.bytes</code>, righe dall'alto come un'immagine; <code>three.setTargetSize</code> ridimensiona. <code>three.screenshot(renderer, scene, camera, type?)</code> disegna un frame e restituisce il canvas come data URL (<code>"image/png"</code> di default). Vedi <code>Examples/Games/three_terrain.malda</code>.</p>
+
+        <h2 id="js-interop">28.11 Interop JavaScript (<code>import js</code>)</h2>
+        <p><code>import js</code> lega moduli e globali JavaScript, così un programma MALDA può chiamare qualsiasi libreria: un pacchetto npm, un file locale <code>.js</code> / <code>.mjs</code> / <code>.cjs</code>, un modulo WASM tramite il suo glue JavaScript, o un'API del browser. Funziona solo in JavaScript: l'interprete e il transpile C# si fermano con un errore che rimanda a <code>--mode js</code>. In un sorgente full-stack appartiene alla metà client.</p>
+        <pre><code>import js THREE = "three";                       // the module namespace
+import js { Vector3, Mesh } from "three";       // named exports
+import js geom = "./geom.wasm.js";             // a local module (here a WASM wrapper)
+import js global document, window;             // properties of globalThis
+
+var v = new THREE.Vector3(1, 2, 3);              // new accepts a dotted path
+v.normalize();
+var lib = await geom.init();                     // await a JavaScript Promise
+var button = document.createElement("button");
+button.addEventListener("click", function (e) { io.print(e.clientX); });
+document.body.append(button);</code></pre>
+        <h3>28.11.1 Cosa lega ciascuna forma</h3>
+        <ul>
+            <li><code>import js NOME = "modulo";</code> lega il namespace del modulo. Il <code>module.exports</code> di un modulo CommonJS è <code>NOME.default</code>.</li>
+            <li><code>import js { a, b } from "modulo";</code> lega export con nome. Un nome che il modulo non esporta ferma il programma con <code>import js "modulo" has no export 'a'.</code> Gli export CommonJS che Node non riesce a elencare staticamente vengono letti da <code>module.exports</code>.</li>
+            <li><code>import js global a, b;</code> legge <code>globalThis.a</code>, <code>globalThis.b</code> al caricamento del programma. Un globale mancante vale <code>null</code>.</li>
+            <li><code>js</code> e <code>global</code> sono parole contestuali, non riservate: <code>import js;</code> resta l'import di un pacchetto, e una variabile può chiamarsi <code>js</code>. Gli import stanno solo al livello principale, come ogni <code>import</code>.</li>
+        </ul>
+        <h3>28.11.2 Caricamento e specificatori di modulo</h3>
+        <ul>
+            <li>I moduli si caricano con <code>import()</code> JavaScript scritto nel file generato, quindi uno specificatore relativo (<code>"./geom.mjs"</code>) si risolve rispetto al file <code>.js</code> compilato, in Node e nel browser. Tieni il modulo accanto all'output, o compila accanto al modulo.</li>
+            <li>Il caricamento parte quando lo script viene caricato; <code>main()</code> attende tutti i moduli prima della prima istruzione. Un programma con moduli ha sempre un <code>main()</code> <code>async</code>. Un modulo che non si carica ferma <code>main()</code> con <code>import js "modulo" failed: …</code>.</li>
+            <li>Gli specificatori senza percorso (<code>"three"</code>) si risolvono da <code>node_modules</code> in Node. Nel browser servono una <a href="https://developer.mozilla.org/docs/Web/HTML/Element/script/type/importmap">import map</a> o un URL completo (<code>"https://…/three.module.js"</code>).</li>
+            <li>Il WASM si carica tramite il modulo JavaScript generato dalla sua toolchain (Emscripten, wasm-bindgen): importa quel modulo e chiama la sua funzione di init.</li>
+            <li>Lo stesso modulo importato da più file <code>.malda</code> si carica una volta sola. Un nome legato a due moduli o export diversi è un errore di compilazione.</li>
+        </ul>
+        <h3>28.11.3 Valori attraverso il confine</h3>
+        <ul>
+            <li>Array e dizionari MALDA sono array e oggetti JavaScript, quindi passano a JavaScript e tornano senza cambiare. <code>null</code> e <code>undefined</code> valgono entrambi <code>null</code>.</li>
+            <li>Una funzione o una lambda MALDA passata a JavaScript è una normale funzione JavaScript. Una funzione che usa <code>await</code> restituisce una Promise a chi la chiama da JavaScript.</li>
+            <li><code>await</code> funziona su qualsiasi Promise JavaScript. Una Promise rifiutata, o un errore lanciato da JavaScript, è un errore MALDA: <code>catch (e)</code> ne riceve il messaggio.</li>
+            <li>Le chiamate su una catena che parte da un nome importato (<code>document.body.append(x)</code>) vengono emesse come JavaScript puro. Su qualsiasi altro valore, un metodo definito dall'oggetto JavaScript vince sul metodo MALDA omonimo: <code>vec.set(1, 2)</code> o <code>list.append(x)</code> su un oggetto JavaScript chiamano il metodo dell'oggetto.</li>
+            <li><code>==</code> fra due oggetti JavaScript è l'identità. La verità resta quella di MALDA: <code>0</code> e <code>""</code> restituiti da JavaScript sono veri; confronta in modo esplicito.</li>
+            <li>Nomi che un binding non può avere: le parole riservate di JavaScript (<code>default</code>, <code>new</code>, …) e i nomi propri del codice generato (<code>mlRuntime</code>, <code>main</code>, <code>MaldaApp</code>, <code>__malda…</code>). Importa il modulo come namespace e leggi il membro.</li>
+        </ul>
+        <h3>28.11.4 Test su JavaScript</h3>
+        <p><code>malda test --target js</code> compila ogni file di test in JavaScript e lo esegue in Node (imposta <code>MALDA_NODE_PATH</code> se <code>node</code> non è nel <code>PATH</code>). Durante l'esecuzione il programma compilato viene scritto accanto al file di test, così gli specificatori relativi di <code>import js</code> e <code>node_modules</code> si risolvono come per il programma compilato. Un <code>assert</code> o un <code>throw</code> che fallisce riporta il messaggio e la riga <code>.malda</code> tramite la source map. I test <code>property</code> girano solo sull'interprete.</p>
+        <pre><code>malda test tests/ --target js</code></pre>
+
+        <h2>28.12 Errori comuni e indicazioni</h2>
+        <ul>
+            <li>Non modificare direttamente il JavaScript generato quando esiste un sorgente <code>.malda</code> corrispondente. Cambia il file MALDA e ricompila.</li>
+            <li>Carica <code>malda-js-runtime.js</code> prima dello script compilato, altrimenti l'app generata fallisce a runtime.</li>
+            <li>Un programma che usa <code>ui.*</code> richiede anche <code>malda-ui-client.js</code>, caricato prima del runtime con <code>data-ui-mode="local"</code> (lo fa l'<code>index.html</code> generato). Copia l'intera cartella di output, non solo il <code>.js</code>.</li>
+            <li>Carica <code>Examples/Web/wwwroot/vendor/three.min.js</code> prima di <code>malda-js-runtime.js</code> quando usi il namespace <code>three.*</code>.</li>
+            <li><code>three.*</code> è JavaScript mode con un host browser. Chiama <code>three.createRenderer</code> prima di <code>three.start</code> o <code>three.render</code>. Non creare un secondo renderer mentre il loop è in esecuzione; prima <code>three.stop()</code>.</li>
+            <li>Le rotazioni sono in radianti. Dopo un cambio di viewport, chiama sia <code>three.setRendererSize</code> sia <code>three.setCameraAspect</code>.</li>
+            <li>Tieni le preoccupazioni solo-browser in JS mode e quelle solo-server in <code>@PAGE</code>/<code>@AIPAGE</code> o nei componenti server.</li>
+            <li>Non combinare <code>@client()</code> con decoratori di route come <code>@GET</code> o <code>@PAGE</code>; è una combinazione di target non valida.</li>
+            <li>Usa <code>@shared()</code> solo per logica sicura in entrambi i runtime; tieni filesystem/database/API server e API solo-browser fuori dalle dichiarazioni shared.</li>
+            <li>Crea il canvas prima di disegnare o di avviare un game loop.</li>
+            <li>Usa <code>malda new game</code> e <code>malda play app.malda</code> invece di scrivere un file HTML host. <code>malda play</code> serve <code>.malda-play/</code>, non l'albero sorgente. Il packaging resta <code>--mode pwa</code>. Canvas più punteggi è <code>malda new game --fullstack</code> poi <code>malda compile --mode fullstack</code>; <code>malda play</code> rifiuta quelle sorgenti.</li>
+            <li>F5 dell'interprete non può fare debug di programmi <code>dom.*</code> / <code>game.*</code> / <code>three.*</code>. Usa F5 dell'IDE Desktop (Web Preview) oppure i DevTools del browser sul <code>.js</code> + <code>.map</code> compilato.</li>
+            <li>Usa API mode quando vuoi il controllo DOM completo e template mode quando la pagina è soprattutto HTML con poca logica MALDA.</li>
+            <li>Le funzioni <code>@shader()</code> sono kernel GLSL, non chiamabili dall'host. Compilale con <code>glsl.compile</code> e passa la stringa a <code>three.createShaderMaterial</code>.</li>
+            <li>Rename Symbol aggiorna gli identificatori MALDA, non i nomi stringa dentro <code>glsl.compile({ ... })</code>. Tieni quelle liste allineate.</li>
+            <li>Non usare <code>vec3</code> / <code>vec2</code> come tipi MALDA fuori da <code>@shader()</code>. Le uniform host sono array come <code>[x, y, z]</code>.</li>
+            <li><code>three.mandelbrotOrbit</code> è BigInt JavaScript, non l'interprete. Passa stringhe decimali per il centro; i numeri MALDA sono IEEE double e arrotondano un C profondo.</li>
+            <li>I numeri seguono JavaScript in due casi in cui interprete e transpile C# concordano tra loro: <code>1 == 1.0</code> è <code>true</code> in JS e <code>false</code> altrove (un intero non è mai uguale a un float); <code>NaN == NaN</code> è <code>false</code> in JS e <code>true</code> altrove. Per codice portabile confronta i float con una tolleranza o converti entrambi i lati. Divisione per zero, letture di array fuori range e scritture oltre la fine di un array si comportano come sull'interprete (un errore, un errore, riempimento con <code>null</code>). Uguale su tutti i backend: <code>0</code>, <code>""</code> e <code>[]</code> sono veri, e il terzo argomento di <code>str.substring(s, inizio, lunghezza)</code> è un conteggio, non un indice di fine, e <code>math.round</code> usa l'arrotondamento bancario (half to even, <code>math.round(2.5)</code> vale <code>2</code>).</li>
+        </ul>
+
+        <div class="see-also">
+            <h3>Vedi anche</h3>
+            <ul>
+                <li><a href="02-tools.html#cli-index">2.0 Indice dei comandi CLI</a> — <code>malda new</code> / <code>malda play</code></li>
+                <li><a href="25-web-ui-hub.html#browser-games">25.5 Giochi nel browser</a> — card del chooser</li>
+                <li><a href="25-web-ui-hub.html">25. Panoramica Web UI</a> - Quale modello UI scegliere</li>
+                <li><a href="26-web-ui.html">26. Componenti server Web UI</a> - UI renderizzata sul server con fragment, aggiornamenti live e <code>ui.*</code></li>
+                <li><a href="27-http-server-html-ui.html">HttpServer e generazione UI HTML</a> - Hosting delle route e generazione HTML AI</li>
+                <li><a href="35-examples.html#game">35.3 Game</a> — catalogo <code>Examples/Games/</code></li>
+                <li><a href="31-full-stack-development.html">Sviluppo full-stack con MALDA</a> - Scegliere tra UI renderizzata sul server, API-first e UI ospitata nel browser</li>
+            </ul>
+        </div>
+
+        <div class="nav-footer">
+            <a href="27-http-server-html-ui.html">← Precedente: 27. HttpServer e generazione UI HTML</a>
+            <a href="29-rest-api.html">Successivo: 29. Server REST API→</a>
+        </div>
+
+        <footer>
+            <p>Copyright (c) 2026 Andrea Maldini. Licensed under the <a href="https://opensource.org/license/mit">MIT License</a> or the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>, a tua scelta.</p>
+        </footer>
+    </main>
+    <script src="../malda-highlight.js"></script>
+    <script src="../navigation.js"></script>
+</body>
+</html>

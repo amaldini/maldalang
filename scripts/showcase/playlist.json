@@ -1,0 +1,219 @@
+{
+  "width": 1600,
+  "height": 900,
+  "left": 0,
+  "top": 0,
+  "splitBeatMs": 800,
+  "readyTimeoutMs": 90000,
+  "endMs": 138000,
+  "closingMs": 5100,
+  "browse": [
+    {
+      "file": "Examples/Basics/hello_world.malda",
+      "caption": "Hello",
+      "startMs": 17900
+    },
+    {
+      "file": "Examples/Basics/first_look.malda",
+      "caption": "Schemas",
+      "startMs": 19200,
+      "focusLine": 13
+    },
+    {
+      "file": "Examples/OOP/classes_objects.malda",
+      "caption": "Objects",
+      "startMs": 20800,
+      "focusLine": 12
+    },
+    {
+      "file": "Examples/Algorithms/towers_of_hanoi.malda",
+      "caption": "Hanoi",
+      "startMs": 22200,
+      "focusLine": 22
+    },
+    {
+      "file": "Examples/AI_Theory/xor_neural_net.malda",
+      "caption": "XOR net",
+      "startMs": 24600,
+      "focusLine": 20
+    },
+    {
+      "file": "Examples/Web/ui_controls_showcase_minimal.malda",
+      "caption": "UI controls",
+      "startMs": 25800,
+      "focusLine": 16
+    },
+    {
+      "file": "Examples/Games/three_shader_mandelbrot.malda",
+      "caption": "Mandelbrot",
+      "startMs": 27900,
+      "focusLine": 10
+    },
+    {
+      "file": "Examples/Games/three_shader_raytracer.malda",
+      "caption": "Raytracer",
+      "startMs": 30400,
+      "focusLine": 8
+    },
+    {
+      "file": "Examples/Games/malda_platform.malda",
+      "caption": "Platform",
+      "startMs": 31300,
+      "focusLine": 88
+    },
+    {
+      "file": "Examples/Games/maldanoid.malda",
+      "caption": "Maldanoid",
+      "startMs": 32500,
+      "focusLine": 147
+    },
+    {
+      "file": "Examples/Games/cartpole_neural.malda",
+      "caption": "CartPole",
+      "startMs": 34800,
+      "focusLine": 4
+    },
+    {
+      "file": "Examples/Games/three_shader_race_car_neural.malda",
+      "caption": "3D Grand Prix",
+      "startMs": 36900,
+      "focusLine": 10
+    },
+    {
+      "file": "Examples/Games/chess.malda",
+      "caption": "Chess",
+      "startMs": 39900,
+      "focusLine": 27
+    }
+  ],
+  "manual": [
+    {
+      "file": "index.html",
+      "caption": "Manual",
+      "startMs": 44000
+    },
+    {
+      "file": "04-data-types.html",
+      "caption": "Data types",
+      "startMs": 47100
+    },
+    {
+      "file": "09-functions.html",
+      "caption": "Functions",
+      "startMs": 50400
+    },
+    {
+      "file": "14-neural-nets.html",
+      "caption": "Neural nets",
+      "startMs": 53800
+    },
+    {
+      "file": "19-agent-orchestration.html",
+      "anchor": "declarative-agent-teams",
+      "caption": "Multi-agent",
+      "startMs": 56400
+    },
+    {
+      "file": "28-browser-javascript-backend.html",
+      "caption": "Browser games",
+      "startMs": 62400
+    }
+  ],
+  "scenes": [
+    {
+      "file": "Examples/Basics/hello_world.malda",
+      "caption": "Hello",
+      "panel": "output",
+      "maximize": false,
+      "startMs": 68300
+    },
+    {
+      "file": "Examples/Basics/first_look.malda",
+      "caption": "Schemas",
+      "panel": "output",
+      "maximize": false,
+      "startMs": 71600,
+      "focusLine": 13
+    },
+    {
+      "file": "Examples/Games/towers_of_hanoi.malda",
+      "caption": "Towers of Hanoi",
+      "panel": "preview",
+      "maximize": false,
+      "startMs": 74700,
+      "focusLine": 215
+    },
+    {
+      "file": "Examples/Web/ui_controls_showcase_minimal.malda",
+      "caption": "UI controls",
+      "panel": "server",
+      "maximize": false,
+      "startMs": 79300,
+      "focusLine": 16
+    },
+    {
+      "file": "Examples/Games/three_shader_mandelbrot.malda",
+      "caption": "Mandelbrot",
+      "panel": "preview",
+      "maximize": false,
+      "startMs": 82100,
+      "focusLine": 10
+    },
+    {
+      "file": "Examples/Games/three_shader_raytracer.malda",
+      "caption": "GPU raytracer",
+      "panel": "preview",
+      "maximize": false,
+      "startMs": 85700,
+      "focusLine": 570
+    },
+    {
+      "file": "Examples/Games/three_shader_billiards.malda",
+      "caption": "GPU billiards",
+      "panel": "preview",
+      "maximize": false,
+      "startMs": 91800,
+      "focusLine": 29
+    },
+    {
+      "file": "Examples/Games/malda_platform.malda",
+      "caption": "Platform",
+      "panel": "preview",
+      "maximize": false,
+      "startMs": 95200,
+      "focusLine": 111
+    },
+    {
+      "file": "Examples/Games/maldanoid.malda",
+      "caption": "Maldanoid",
+      "panel": "preview",
+      "maximize": false,
+      "startMs": 97700,
+      "focusLine": 147
+    },
+    {
+      "file": "Examples/Games/cartpole_neural.malda",
+      "caption": "CartPole",
+      "panel": "preview",
+      "maximize": false,
+      "startMs": 102000,
+      "focusLine": 4
+    },
+    {
+      "file": "Examples/Games/three_shader_race_car_neural.malda",
+      "caption": "3D Grand Prix",
+      "panel": "preview",
+      "maximize": false,
+      "startMs": 105000,
+      "focusLine": 10
+    },
+    {
+      "file": "Examples/Games/chess.malda",
+      "caption": "Chess",
+      "panel": "preview",
+      "maximize": false,
+      "startMs": 110500,
+      "focusLine": 27
+    }
+  ]
+}

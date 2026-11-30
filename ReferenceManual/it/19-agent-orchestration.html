@@ -1,0 +1,1462 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Manuale di riferimento MALDA - Orchestrazione di agenti: client LLM, agenti, tool e sistemi multi-agente">
+    <title>19. Orchestrazione di agenti - Manuale di riferimento MALDA</title>
+    <link rel="stylesheet" href="../styles.css">
+    <link rel="stylesheet" href="../syntax.css">
+    <link rel="stylesheet" href="../print.css" media="print">
+</head>
+<body>
+    <header>
+        <h1>Manuale di riferimento MALDA&trade;</h1>
+        <p>Il linguaggio di programmazione AI-First - Versione 1.0.51</p>
+    </header>
+    <nav></nav>
+    <main>
+        <div class="breadcrumbs"><a href="index.html">Indice</a> <span>/</span> <span>19. Orchestrazione di agenti</span></div>
+        <h1>19. Orchestrazione di agenti</h1>
+        <p>Questo capitolo è il <strong>runtime degli agenti</strong>: client LLM, conversazioni, tool, <code>Agent</code>, <code>@Tool</code>, dashboard e team. I kind specializzati sono <a href="#agent-kits">kit di agenti</a> — bundle di tool sopra quel runtime, non un secondo linguaggio. I prompt e gli schema sono in <a href="10-prompts.html">10. Prompt</a>; cassette e <code>malda eval</code> sono in <a href="24-agentic-runs.html">24. Esecuzioni agentiche</a>.</p>
+        <p>Agenti, client LLM e tool calling girano sull'interprete e sul transpile C#. Non sono disponibili sul backend JavaScript — tieni gli agenti sull'host e chiamali via HTTP dal codice nel browser. Vedi la <a href="../../docs/spec/backend-capability-matrix.md">matrice delle capacità dei backend</a>.</p>
+        <h2 id="first-read">19.0 Prima lettura</h2>
+        <p>Un <code>Agent</code> è un oggetto runtime con nome: istruzioni, un client LLM e tool opzionali. Gli agenti sono solo host. Un <code>agent.think</code> live richiede un client o una API key. Parti da <code>Examples/Prompts/prompt_with_agent.malda</code> o <code>malda new agent</code>. Salta <a href="#disclaimer">19.1</a> in questo passaggio — è l'elenco dei rischi di produzione, non la prima lezione.</p>
+        <div class="info-box">
+            <strong>Stop alla prima lettura.</strong> <code>agents.define</code> costruisce un kit senza chiamare un modello. Il resto del capitolo è il catalogo del runtime.
+        </div>
+        <pre><code data-run="true" data-expect="CodingAgent">var coder = agents.define({
+    name: "Coder",
+    kind: "CodingAgent",
+    role: "programmer",
+    instructions: "Write small diffs.",
+    workingDirectory: "."
+});
+io.print(coder.kind);</code></pre>
+        <h2 id="chapter-map">Mappa del capitolo</h2>
+        <ul>
+            <li><strong>Runtime</strong> — <a href="#disclaimer">19.1</a> rischi · <a href="#llm-client">19.2</a>–<a href="#conversation">19.5</a> client · <a href="#tool-system">19.6</a> tool · <a href="#agent-class">19.7</a> <code>Agent</code> · <a href="#custom-tools">19.8</a> <code>@Tool</code> · <a href="#agent-dashboard">19.15</a> dashboard · <a href="#multi-agent-orchestration">19.16</a>–<a href="#using-agents-with-actors">19.18</a> team e actor</li>
+            <li><strong>Kit di agenti</strong> — <a href="#agent-kits">19.9–19.14</a> <code>CodingAgent</code> / <code>GitAgent</code> / <code>HumanAgent</code> / <code>DevAgent</code> / <code>MALDACodingAgent</code>. Esempi: <code>Examples/Agents/</code></li>
+        </ul>
+        
+        <div class="warning-box">
+            <h2 id="disclaimer">19.1 ⚠️ Avvertenza critica su sicurezza e rischi</h2>
+            <p><strong>I sistemi di agenti autonomi con accesso ai tool comportano rischi significativi di sicurezza, safety e operatività.</strong> Prima di mettere in produzione agenti con tool, devi comprendere e mitigare questi rischi.</p>
+            
+            <h3>Rischi fondamentali</h3>
+            <ul>
+                <li><strong>Azioni non intenzionali:</strong> Gli agenti possono eseguire i tool in modi che non avevi previsto, causando perdita di dati, corruzione del sistema o violazioni di sicurezza.</li>
+                <li><strong>Uso improprio dei tool:</strong> Gli agenti possono combinare i tool in modi inattesi, aggirando potenzialmente le protezioni o le restrizioni previste.</li>
+                <li><strong>Allucinazione dell'LLM:</strong> I modelli linguistici possono interpretare male le istruzioni, generare parametri di tool errati o prendere decisioni basate su un ragionamento fallace.</li>
+                <li><strong>Esecuzione autonoma:</strong> Una volta avviati, gli agenti possono compiere molte azioni senza supervisione umana, amplificando l'impatto di un singolo errore.</li>
+                <li><strong>Limitazioni di contesto:</strong> Gli agenti operano con un contesto limitato e possono non cogliere le implicazioni complete delle loro azioni.</li>
+                <li><strong>Prompt injection:</strong> Input malevoli o malformati possono far comportare gli agenti in modi non previsti, fino a eseguire operazioni pericolose.</li>
+            </ul>
+            
+            <h3>Scenari di rischio reali</h3>
+            
+            <h4>1. Perdita di dati e danni al file system</h4>
+            <ul>
+                <li><strong>Scenario:</strong> Un agente incaricato di «pulire i file vecchi» interpreta male l'ambito e cancella file di sistema critici, file di configurazione o intere directory di progetto.</li>
+                <li><strong>Esempio:</strong> L'agente riceve l'istruzione di «rimuovere i file temporanei» ma cancella <code>node_modules</code>, <code>.git</code> o i file del codice sorgente, causando una perdita di dati irreversibile.</li>
+                <li><strong>Impatto:</strong> Corruzione del progetto, perdita del lavoro, instabilità del sistema, impossibilità di recuperare senza backup.</li>
+            </ul>
+            
+            <h4>2. Esecuzione di codice non autorizzata</h4>
+            <ul>
+                <li><strong>Scenario:</strong> Un agente con accesso al tool <code>run_command</code> esegue comandi shell malevoli o distruttivi.</li>
+                <li><strong>Esempio:</strong> L'agente interpreta una richiesta dell'utente di «ottimizzare il sistema» ed esegue <code>rm -rf /</code> (o equivalente), <code>format C:</code> o altri comandi distruttivi.</li>
+                <li><strong>Impatto:</strong> Distruzione completa del sistema, perdita di dati, compromissione della sicurezza, accesso non autorizzato ad altri sistemi.</li>
+            </ul>
+            
+            <h4>3. Corruzione del repository Git</h4>
+            <ul>
+                <li><strong>Scenario:</strong> Un GitAgent con permessi di push fa accidentalmente un force-push su main/master, sovrascrivendo il codice di produzione o cancellando i branch.</li>
+                <li><strong>Esempio:</strong> L'agente tenta di «risolvere i conflitti di merge» con un force-push, distruggendo la cronologia dei commit e causando un'interruzione per tutto il team.</li>
+                <li><strong>Impatto:</strong> Perdita della cronologia delle versioni, deployment interrotti, calo di produttività del team, possibile perdita di dati se i backup non bastano.</li>
+            </ul>
+            
+            <h4>4. Accesso non autorizzato e divulgazione di informazioni</h4>
+            <ul>
+                <li><strong>Scenario:</strong> Un agente con accesso in lettura ai file legge file sensibili (API key, password, dati personali) e li include nelle risposte o nei log.</li>
+                <li><strong>Esempio:</strong> L'agente legge file <code>.env</code>, file di configurazione che contengono secret o dati privati degli utenti e li espone nella cronologia della conversazione o nei messaggi di errore.</li>
+                <li><strong>Impatto:</strong> Violazione di sicurezza, violazioni della privacy, problemi di conformità normativa, responsabilità finanziaria.</li>
+            </ul>
+            
+            <h4>5. Loop infiniti ed esaurimento delle risorse</h4>
+            <ul>
+                <li><strong>Scenario:</strong> Un agente entra in un loop infinito di tool call, consumando risorse di sistema a tempo indeterminato.</li>
+                <li><strong>Esempio:</strong> L'agente legge e scrive ripetutamente lo stesso file, crea strutture di directory ricorsive o effettua chiamate API senza fine, esaurendo CPU, memoria o quote API.</li>
+                <li><strong>Impatto:</strong> Crash del sistema, indisponibilità del servizio, costi imprevisti (uso delle API), denial of service.</li>
+            </ul>
+            
+            <h4>6. Fallimenti a cascata nei sistemi multi-agente</h4>
+            <ul>
+                <li><strong>Scenario:</strong> L'errore di un agente innesca una reazione a catena di fallimenti tra più agenti in un sistema gerarchico.</li>
+                <li><strong>Esempio:</strong> Un agente orchestratore delega un task che porta un subagente a corrompere dei file, e questo fa fallire altri agenti, con danni estesi al sistema.</li>
+                <li><strong>Impatto:</strong> Danno amplificato, cause radice difficili da tracciare, scenari di recovery complessi.</li>
+            </ul>
+            
+            <h4>7. Modifica di sistemi di produzione</h4>
+            <ul>
+                <li><strong>Scenario:</strong> Un agente pensato per ambienti di sviluppo viene eseguito per errore contro sistemi di produzione.</li>
+                <li><strong>Esempio:</strong> L'agente modifica configurazioni del database di produzione, cambia endpoint API live o aggiorna codice di infrastruttura critica senza test adeguati.</li>
+                <li><strong>Impatto:</strong> Interruzioni di servizio, corruzione dei dati, impatto sui clienti, perdite finanziarie, danno reputazionale.</li>
+            </ul>
+            
+            <h4>8. Iniezione di codice malevolo</h4>
+            <ul>
+                <li><strong>Scenario:</strong> Un agente scrive codice che include payload malevoli, backdoor o vulnerabilità di sicurezza.</li>
+                <li><strong>Esempio:</strong> L'agente genera codice con credenziali hardcoded, esegue comandi arbitrari dall'input utente o introduce vulnerabilità di SQL injection.</li>
+                <li><strong>Impatto:</strong> Vulnerabilità di sicurezza, accesso non autorizzato, data breach, violazioni di conformità.</li>
+            </ul>
+            
+            <h3>Strategie di mitigazione</h3>
+            <ul>
+                <li><strong>Sandboxing:</strong> Esegui sempre gli agenti in ambienti isolati, con accesso al file system e permessi di rete ristretti.</li>
+                <li><strong>Restrizioni sulla directory di lavoro:</strong> Passa <code>workingDirectory</code> così i tool sui file del bundle restano sotto una cartella. Quel controllo è un prefisso stringa, non un <a href="12-input-output.html#capability-tokens">token di capability</a>.</li>
+                <li><strong>Human-in-the-loop:</strong> Richiedi un'approvazione esplicita per le operazioni distruttive (delete, git push, esecuzione di comandi).</li>
+                <li><strong>Filtro dei tool:</strong> Fornisci agli agenti solo il set minimo di tool necessario per il task specifico.</li>
+                <li><strong>Validazione dell'input:</strong> Valida e sanitizza tutti gli input utente prima di passarli agli agenti.</li>
+                <li><strong>Rate limiting:</strong> Imposta limiti sulla frequenza delle tool call e sul numero totale di operazioni per sessione dell'agente.</li>
+                <li><strong>Monitoraggio e logging:</strong> Registra tutte le tool call e le decisioni dell'agente per audit trail e debugging.</li>
+                <li><strong>Backup e recovery:</strong> Mantieni backup regolari e testa le procedure di recovery prima di mettere in produzione gli agenti.</li>
+                <li><strong>Testing:</strong> Testa a fondo gli agenti in ambienti sicuri e isolati prima dell'uso in produzione.</li>
+                <li><strong>Principio del privilegio minimo:</strong> Concedi agli agenti solo i permessi minimi richiesti dai loro task.</li>
+                <li><strong>Timeout:</strong> Imposta tempi massimi di esecuzione per evitare loop infiniti ed esaurimento delle risorse.</li>
+                <li><strong>Code review:</strong> Revisiona tutto il codice generato dagli agenti prima del deployment, soprattutto per le operazioni sensibili dal punto di vista della sicurezza.</li>
+            </ul>
+            
+            <h3>Buone pratiche</h3>
+            <ul>
+                <li><strong>Parti in piccolo:</strong> Inizia con operazioni in sola lettura e aggiungi gradualmente le capacità di scrittura solo dopo test approfonditi.</li>
+                <li><strong>Privilegio minimo:</strong> I kind specializzati (<code>CodingAgent</code>, <code>GitAgent</code>, <code>DevAgent</code>, <code>MALDACodingAgent</code>) sono <strong>bundle di tool</strong>, non sandbox. Un <code>Agent</code> vuoto più i tool che aggiungi è più stretto. Per limiti unforgeable su path / host / argv, emetti <code>cap.*</code> sull'host — vedi <a href="#specialized-kinds-are-not-sandboxes">i kind specializzati non sono sandbox</a>.</li>
+                <li><strong>Istruzioni esplicite:</strong> Fornisci agli agenti istruzioni chiare e specifiche; evita direttive ambigue o troppo ampie.</li>
+                <li><strong>Controllo di versione:</strong> Usa sempre il controllo di versione e non consentire mai agli agenti di fare force-push o di modificare branch protetti senza approvazione esplicita.</li>
+                <li><strong>Separazione degli ambienti:</strong> Mantieni una separazione rigorosa tra ambienti di sviluppo, staging e produzione.</li>
+                <li><strong>Audit regolari:</strong> Revisiona periodicamente il comportamento degli agenti, i pattern di uso dei tool e le modifiche al sistema.</li>
+            </ul>
+            
+            <p><strong>Usando le funzionalità di orchestrazione di agenti di MALDA, riconosci di comprendere questi rischi e di essere l'unico responsabile delle azioni compiute dagli agenti che crei e metti in produzione.</strong> Gli sviluppatori di MALDA e di questo manuale di riferimento non forniscono alcuna garanzia sulla safety, sulla sicurezza o sull'affidabilità dei sistemi di agenti autonomi.</p>
+        </div>
+        
+        <h2 id="llm-client">19.2 LLM Client</h2>
+        <p>La classe <code>LLMClient</code> offre un'interfaccia verso API LLM compatibili con OpenAI (OpenAI, OpenRouter, LMStudio, OLLAMA, ecc.).</p>
+        <h3>Costruttore</h3>
+        <pre><code>var client = new LLMClient(apiUrl, apiKey, model);</code></pre>
+        <h3>Metodi</h3>
+        <ul>
+            <li><code>chat(messages, tools)</code> → <code>object</code>: Invia la conversazione all'LLM con definizioni di tool opzionali</li>
+            <li><code>complete(prompt)</code> → <code>string</code>: Invia un singolo prompt e ottiene il completion</li>
+            <li><code>setTemperature(temp)</code>: Imposta il parametro temperature (da 0.0 a 2.0)</li>
+            <li><code>setMaxTokens(tokens)</code>: Imposta il numero massimo di token nella risposta</li>
+        </ul>
+        <h3>Esempio</h3>
+        <pre><code>var apiKey = getEnv("OPENAI_API_KEY");
+var client = new LLMClient(
+    "https://api.openai.com/v1/chat/completions",
+    apiKey,
+    "gpt-3.5-turbo"
+);
+
+var response = client.complete("Explain quantum computing in one sentence.");
+print(response);</code></pre>
+        <h2>19.3 OpenRouterClient</h2>
+        <p>Per OpenRouter in particolare esiste una classe specializzata <code>OpenRouterClient</code> che semplifica la configurazione.</p>
+        <h3>Costruttore</h3>
+        <pre><code>// With default model (deepseek/deepseek-v4-flash)
+var client = new OpenRouterClient();
+
+// With custom model
+var client = new OpenRouterClient("openai/gpt-4");</code></pre>
+        <div class="info-box">
+            <strong>Configurazione automatica:</strong> OpenRouterClient legge automaticamente l'API key dalla variabile d'ambiente <code>OPENROUTER_API_KEY</code> e usa l'endpoint OpenRouter corretto.
+        </div>
+        <h3>Attribuzione dell'app (analytics OpenRouter)</h3>
+        <p>Imposta queste proprietà così OpenRouter può attribuire l'uso dei token a ciascuna delle tue app
+        (<a href="https://openrouter.ai/docs/app-attribution">App Attribution</a>). Usa un URL
+        <code>httpReferer</code> distinto per applicazione. Le analytics appaiono su
+        <code>https://openrouter.ai/apps?url=&lt;your-url&gt;</code>.</p>
+        <pre><code>var client = new OpenRouterClient();
+client.httpReferer = "https://example.com/secondbrain";  // HTTP-Referer (required for attribution)
+client.appTitle = "Second Brain ASK";                     // X-OpenRouter-Title
+client.appCategories = "cli-agent";                       // optional X-OpenRouter-Categories</code></pre>
+        <h3>19.3.1 LLM locale di default (quando non si passa un client)</h3>
+        <p>Quando crei un agente, un prompt o usi built-in come <code>decomposeTask</code> senza passare un client LLM, MALDA usa un <strong>LLM locale di default</strong>: Qwen/Qwen2.5-0.5B-Instruct, scaricato come build GGUF <code>qwen2.5-0.5b-instruct-q4_k_m.gguf</code> da Hugging Face al primo uso. Il modello viene messo in cache nel profilo utente (es. <code>%LOCALAPPDATA%\MaldaLang\Models\default</code> su Windows). Dopo il primo download non servono API key né rete. Per usare invece un modello remoto, passa esplicitamente un <code>OpenRouterClient</code>, un <code>LLMClient</code> o un <code>LlamaCppClient</code>.</p>
+        <p>Puoi sovrascrivere il modello di default con la variabile d'ambiente <code>MALDA_DEFAULT_LOCAL_MODEL</code>. Impostala a <code>modelId/fileName.gguf</code> (es. <code>org/repo/MyModel-Q4_K_M.gguf</code>) per usare un altro modello GGUF di Hugging Face; quel modello verrà scaricato e messo in cache in una sottocartella con il nome del model ID. Se non è impostata, si usa la build GGUF built-in di default Qwen/Qwen2.5-0.5B-Instruct.</p>
+        <h2>19.4 LlamaCppClient</h2>
+        <p>La classe <code>LlamaCppClient</code> abilita l'inferenza LLM locale usando LLAMA.cpp con modelli in formato GGUF. Non servono API key né connessione di rete. Se ometti <code>modelPath</code>, MALDA usa il modello GGUF locale di default Qwen/Qwen2.5-0.5B-Instruct e lo scarica automaticamente al primo uso.</p>
+        <h3>Costruttore</h3>
+        <pre><code>var client = new LlamaCppClient(modelPath);   // Custom GGUF file
+var client = new LlamaCppClient();            // Default auto-downloaded local model</code></pre>
+        <h3>Esempio</h3>
+        <pre><code>var client = new LlamaCppClient();
+client.setTemperature(0.7);
+client.setMaxTokens(2000);
+client.setGpuLayerCount(35);  // Offload layers to GPU (optional)
+
+var conversation = new Conversation(client, "You are a helpful assistant.");
+conversation.addUserMessage("Explain quantum computing.");
+var response = conversation.send();
+print(response.content);</code></pre>
+        <h2 id="conversation">19.5 Gestione delle conversazioni</h2>
+        <p>La classe <code>Conversation</code> gestisce conversazioni multi-turno con gli LLM, inclusa la gestione automatica delle tool call.</p>
+        <h3>Costruttore</h3>
+        <pre><code>var conversation = new Conversation(client, systemPrompt);</code></pre>
+        <h3>Metodi</h3>
+        <ul>
+            <li><code>addUserMessage(content)</code>: Aggiunge un messaggio utente</li>
+            <li><code>addAssistantMessage(content)</code>: Aggiunge un messaggio dell'assistente</li>
+            <li><code>addTool(tool)</code>: Aggiunge una definizione di tool per il function calling</li>
+            <li><code>send()</code> → <code>object</code>: Invia la conversazione e ottiene la risposta (gestisce automaticamente le tool call)</li>
+            <li><code>getMessages()</code> → <code>array</code>: Ottiene tutti i messaggi</li>
+            <li><code>clear()</code>: Svuota la cronologia della conversazione</li>
+        </ul>
+        <h3>Esempio</h3>
+        <pre><code>var conversation = new Conversation(client, "You are a helpful assistant.");
+conversation.addUserMessage("What is 2+2?");
+var response = conversation.send();
+print(response.content);</code></pre>
+        <p>Un <code>context Name { … }</code> dichiarato è un taccuino separato che passi tu a un prompt; <code>Conversation</code> non lo legge. Vedi <a href="24-agentic-runs.html#declared-context">24.5</a>.</p>
+        <h3>Tool call in sola lettura in parallelo</h3>
+        <p>Quando l'LLM restituisce più tool call in sola lettura in una singola risposta, <code>Conversation</code> le esegue <strong>in parallelo di default</strong>. Vale per tutti gli agenti (<code>Agent</code>, <code>DevAgent</code>, loop personalizzati, chat dell'IDE) perché condividono lo stesso runtime.</p>
+        <p><strong>Tool built-in sicuri in parallelo:</strong> <code>read_file</code>, <code>grep</code>, <code>list_directory</code>, <code>glob</code>, <code>get_symbols</code>, <code>get_parse_errors</code>, <code>check_malda</code>, <code>validate_json</code>, <code>web_search</code>, <code>web_fetch</code>, <code>recall_progress</code> e i tool git in sola lettura (<code>git_status</code>, <code>git_log</code>, <code>git_diff</code>, <code>git_branch</code>).</p>
+        <p><strong>Sempre sequenziali:</strong> scritture su file, mutazioni git, <code>run_command</code>, <code>test_malda</code>, <code>ask_user</code>, <code>remember_progress</code>, tool MCP, wrapper agente-come-tool e handler <code>@Tool</code> personalizzati. Un tool che muta in mezzo a un batch spezza l'esecuzione così l'ordine resta sicuro.</p>
+        <p>I messaggi di risultato dei tool vengono accodati nello stesso ordine dell'array originale <code>tool_calls</code> prima della richiesta LLM successiva.</p>
+        <p><strong>Configurazione:</strong> l'esecuzione in parallelo è attiva quando <code>MALDA_PARALLEL_TOOL_CALLS</code> non è impostata. Imposta <code>MALDA_PARALLEL_TOOL_CALLS=false</code> (oppure <code>0</code>, <code>off</code>) per disabilitarla. Con il logging verbose (<code>MALDA_AGENT_VERBOSE</code>), i batch paralleli vengono registrati esplicitamente.</p>
+        <h3>Logging verbose, feedback di thinking e streaming LLM</h3>
+        <p id="conversation-verbose-streaming">Durante <code>agent.think()</code> (e qualsiasi percorso di codice che usa <code>Conversation.send()</code>), il runtime può stampare i progressi in tempo reale sulla console:</p>
+        <ul>
+            <li><code>[llm] round N</code> — ogni round di richiesta/risposta LLM (riepilogo delle tool call o dimensione della risposta finale)</li>
+            <li><code>[think]</code> — testo di ragionamento o pianificazione nativo del modello prima delle tool call</li>
+            <li><code>[tool]</code> — esecuzioni dei tool (compatte di default)</li>
+        </ul>
+        <p>Con il logging verbose spento, un terminale interattivo tiene una sola riga di attività durante <code>send()</code>. La riga mostra <code>thinking… round N</code> mentre il modello lavora, poi il nome del tool e il bersaglio (per esempio <code>read_file src/App.malda</code>) mentre un tool è in esecuzione, poi un risultato breve come <code>· 120 lines</code> o <code>· ok</code>. La stessa riga viene riscritta sul posto, così l'uso dei tool non riempie lo schermo. Un tool fallito resta su una riga propria. La riga viene cancellata prima della risposta finale e prima di <code>ask_user</code>. Imposta <code>MALDA_AGENT_STATUS=off</code> per disattivarla. Pipe, cron e test che reindirizzano stdout restano silenziosi. I terminali Windows, macOS e Linux usano la stessa riscrittura con ritorno a capo.</p>
+        <p><strong>I client LLM HTTP</strong> (<code>LLMClient</code>, <code>OpenRouterClient</code>) usano lo streaming SSE in stile OpenAI (<code>stream: true</code>) di default. Quando logging verbose e output di thinking sono abilitati, il testo <code>[think]</code> viene scritto <strong>token per token</strong> man mano che arrivano i delta. Il JSON delle tool call viene accumulato in silenzio durante lo stream; i nomi dei tool vengono registrati a stream completato.</p>
+        <p><strong>Oggi non in streaming:</strong> <code>LlamaCppClient</code>, backend bridge e richieste con <code>response_format</code> strutturato (in quei casi si torna a una singola risposta bloccante).</p>
+        <table>
+            <thead><tr><th>Variabile</th><th>Predefinito</th><th>Scopo</th></tr></thead>
+            <tbody>
+                <tr><td><code>MALDA_AGENT_VERBOSE</code></td><td><code>false</code></td><td>Abilita il logging <code>[llm]</code> / <code>[tool]</code></td></tr>
+                <tr><td><code>MALDA_AGENT_STATUS</code></td><td>attivo su un terminale</td><td>Riscrive una sola riga di attività (<code>thinking… round N</code>, poi nome del tool e bersaglio). <code>off</code>, <code>0</code>, <code>false</code> o <code>no</code> la disattiva. Resta spenta se il logging verbose è attivo o se stdout è reindirizzato.</td></tr>
+                <tr><td><code>MALDA_AGENT_RICH</code></td><td><code>true</code></td><td>Output colorato Spectre.Console (si disattiva automaticamente se reindirizzato)</td></tr>
+                <tr><td><code>MALDA_AGENT_TOOL_DETAIL</code></td><td><code>compact</code></td><td>Log dei tool <code>compact</code> o <code>full</code></td></tr>
+                <tr><td><code>MALDA_AGENT_LLM_THINKING</code></td><td><code>compact</code></td><td>Output <code>[think]</code>: <code>off</code>, <code>compact</code> o <code>full</code></td></tr>
+                <tr><td><code>MALDA_AGENT_LLM_STREAM</code></td><td><code>true</code></td><td>Streaming SSE OpenAI per i client HTTP; <code>[think]</code> in tempo reale quando il thinking è abilitato</td></tr>
+                <tr><td><code>MALDA_AGENT_LLM_PREVIEW</code></td><td><code>compact</code></td><td>Anteprima della risposta finale quando streaming/thinking sono disattivati</td></tr>
+                <tr><td><code>MALDA_AGENT_STATUS_EVERY</code></td><td><code>4</code></td><td>Ripete il banner di stato ogni N round LLM</td></tr>
+            </tbody>
+        </table>
+        <p>Le stesse diagnostiche si possono attivare dal codice. Questi helper cambiano solo la presentazione e non modificano mai il risultato di un agente:</p>
+        <ul>
+            <li><code>enableAgentVerboseLogging(enabled?)</code> — attiva o disattiva il logging verbose della conversazione. Chiamato senza argomenti abilita il logging e restituisce <code>true</code>.</li>
+            <li><code>setAgentVerbosePhase(phase)</code> — etichetta la fase mostrata accanto all'output verbose, per esempio <code>"planning"</code> o <code>"review"</code>.</li>
+            <li><code>setAgentStatusBanner(banner)</code> — imposta il testo del banner visualizzato sopra l'output di progresso dell'agente.</li>
+        </ul>
+        <pre><code>enableAgentVerboseLogging();
+setAgentStatusBanner("Nightly refactor run");
+setAgentVerbosePhase("planning");</code></pre>
+        <h2 id="tool-system">19.6 Sistema di tool</h2>
+        <p>I tool consentono agli LLM di chiamare funzioni durante le conversazioni. Si definiscono con la classe <code>Tool</code> e seguono il formato di function calling di OpenAI.</p>
+        <h3>Funzioni di creazione dei tool built-in</h3>
+        <ul>
+            <li><code>createReadFileTool(workingDirectory?)</code> → <code>Tool</code></li>
+            <li><code>createWriteFileTool(workingDirectory?)</code> → <code>Tool</code></li>
+            <li><code>createReplaceInFileTool(workingDirectory?)</code> → <code>Tool</code> - Sostituzione singola</li>
+            <li><code>createEditFileTool(workingDirectory?)</code> → <code>Tool</code> - Sostituzioni multiple</li>
+            <li><code>createInsertAtLineTool(workingDirectory?)</code> → <code>Tool</code></li>
+            <li><code>createGrepTool(workingDirectory?)</code> → <code>Tool</code></li>
+            <li><code>createListDirectoryTool(workingDirectory?)</code> → <code>Tool</code></li>
+            <li><code>createDeleteFileTool(workingDirectory?)</code> → <code>Tool</code> - Elimina un file. Parametri: <code>filePath</code>. Restituisce <code>{ success, error? }</code>.</li>
+            <li><code>createCopyFileTool(workingDirectory?)</code> → <code>Tool</code> - Copia un file. Parametri: <code>srcPath</code>, <code>destPath</code>. Entrambi i percorsi devono restare nella working directory. Restituisce <code>{ success, error? }</code>.</li>
+            <li><code>createEnsureDirTool(workingDirectory?)</code> → <code>Tool</code> - Crea una directory e i genitori. Parametri: <code>dirPath</code>. Restituisce <code>{ success, path?, error? }</code>.</li>
+            <li><code>createAskUserTool()</code> → <code>Tool</code></li>
+            <li><code>createGitStatusTool(workingDirectory?)</code> → <code>Tool</code></li>
+            <li><code>createGitAddTool(workingDirectory?)</code> → <code>Tool</code></li>
+            <li><code>createGitCommitTool(workingDirectory?)</code> → <code>Tool</code></li>
+            <li><code>createGitLogTool(workingDirectory?)</code> → <code>Tool</code></li>
+            <li><code>createGitDiffTool(workingDirectory?)</code> → <code>Tool</code></li>
+            <li><code>createGitBranchTool(workingDirectory?)</code> → <code>Tool</code></li>
+            <li><code>createGitCheckoutTool(workingDirectory?)</code> → <code>Tool</code></li>
+            <li><code>createGitPushTool(workingDirectory?)</code> → <code>Tool</code></li>
+            <li><code>createGitPullTool(workingDirectory?)</code> → <code>Tool</code></li>
+            <li><code>createRunCommandTool(workingDirectory?, shellCap?)</code> → <code>Tool</code> - Esegue comandi shell (es. <code>dotnet</code>, <code>npm</code>, <code>python</code>) con controlli di safety. Passa un token <code>cap.shell</code> così il modello non può cambiare l'eseguibile. Parametri: <code>command</code> (string), <code>args</code> (array di string, opzionale), <code>workingDirectory</code> (opzionale), <code>timeoutMs</code> (opzionale). Restituisce un oggetto con <code>exitCode</code>, <code>stdout</code> e <code>stderr</code>.</li>
+            <li><code>createRunMALDATool(workingDirectory?)</code> → <code>Tool</code> - Esegue codice MALDA da un path di file o da una stringa sorgente. Parametri: <code>sourceOrFilePath</code> (string), <code>input</code> (string opzionale per stdin). Restituisce un oggetto con <code>success</code> (boolean), <code>output</code> (string), <code>error</code> (string per errori di parse) e, opzionale, <code>runtimeError</code> (string).</li>
+            <li><code>createCompileMALDATool(workingDirectory?)</code> → <code>Tool</code> - Compila il codice sorgente MALDA in un eseguibile. Parametri: <code>sourcePath</code> (string), <code>outputPath</code> (string opzionale), <code>mode</code> (opzionale: <code>"interpreter"</code> | <code>"transpile"</code>). Restituisce un oggetto con <code>success</code> (boolean), <code>outputPath</code> (string o null), <code>error</code> (string) e <code>errors</code> (array di oggetti errore).</li>
+            <li><code>createGetSymbolsTool(workingDirectory?)</code> → <code>Tool</code> - Estrae classi, funzioni, actor e prompt da un file</li>
+            <li><code>createGetParseErrorsTool(workingDirectory?)</code> → <code>Tool</code> - Controllo di parse solo sintattico (non esegue diagnostiche di tipo/schema). Preferisci <code>check_malda</code> per il loop di diagnosi.</li>
+            <li><code>createCheckMaldaTool(workingDirectory?)</code> → <code>Tool</code> - Diagnostica MALDA con le stesse diagnostiche LanguageService di <code>malda check --json</code> (parse, tipi, schema). Questo è il loop genera → diagnostica → patch — non <code>get_parse_errors</code> (solo sintassi) e non <code>run_command</code> + <code>malda check</code>. Parametri: <code>sourceOrFilePath</code> (path di file o sorgente inline), <code>typeMode?</code> (<code>default</code> | <code>strict</code> | <code>lenient</code>). Restituisce <code>{ ok, executed, file, errorCount, warningCount, infoCount, error?, diagnostics }</code>. Sicuro in parallelo; non esegue il programma.</li>
+            <li><code>createValidateJsonTool()</code> → <code>Tool</code> - Valida un valore rispetto a uno schema o sum-type registrato, oppure a uno schema in linea (come <code>validate(schema, value)</code>). Parametri: <code>schema</code> (stringa o oggetto), <code>value</code> (qualsiasi). Restituisce <code>{ ok, data }</code> oppure <code>{ ok: false, error }</code>. Nessuna directory di lavoro. Sicuro in parallelo.</li>
+            <li><code>createTestMaldaTool(workingDirectory?)</code> → <code>Tool</code> - Esegue i test MALDA tramite <code>TestCommandRunner</code> (stesso percorso host di <code>malda test --format ci</code>). Parametri: <code>path?</code> (file o directory, default <code>.</code> relativo alla working directory), <code>filter?</code>, <code>listOnly?</code>. Confinato alla working directory. Restituisce <code>{ success, exitCode, output, report? }</code>. Non sicuro in parallelo.</li>
+            <li><code>createWebSearchTool()</code> → <code>Tool</code> - Brave Search API (nessuna directory di lavoro)</li>
+            <li><code>createWebFetchTool(httpCap?)</code> → <code>Tool</code> - Recupera un URL <code>http://</code> o <code>https://</code> (stesso percorso host di <code>httpGet</code>; nessuna directory di lavoro). Passa un token <code>cap.httpGet</code> così il modello non può inventare un host. Parametri: <code>url</code>, <code>maxBytes?</code> (default 100000, limite 500000), <code>timeoutMs?</code> (default 15000, limite 60000). Restituisce <code>{ ok, status, url, content, truncated, error? }</code>. I body JSON oggetto/array vengono restituiti come stringa JSON. Sicuro in parallelo.</li>
+            <li><code>createGlobTool(workingDirectory?)</code> → <code>Tool</code> - Ricerca di path basata su pattern. Supportato dall'interprete e dal transpile C# (non dal backend JavaScript). Restituisce la stessa forma <code>{ items, count, truncated }</code> di <code>io.glob</code>.</li>
+            <li><code>createCreateMcpAgentScriptTool(workingDirectory?)</code> → <code>Tool</code> - Genera script di agenti MCP</li>
+            <li><code>createSubmitPlanTool()</code> → <code>Tool</code> - Invia un piano strutturato (step con <code>id</code>, <code>description</code>, <code>dependsOn</code> opzionale). Parametri: <code>plan</code> (oggetto con <code>steps</code>) oppure <code>steps</code> (array), <code>taskSummary</code> opzionale. Restituisce <code>{ accepted: true, planId, stepCount }</code> oppure <code>{ accepted: false, error }</code>. Memorizza il piano in memoria di processo con ogni step <code>pending</code>. Nessuna directory di lavoro.</li>
+            <li><code>createUpdatePlanTool()</code> → <code>Tool</code> - Aggiorna un piano memorizzato. Parametri: <code>planId</code> (obbligatorio), <code>steps</code> opzionale (rivalidati; gli id esistenti conservano lo stato; i nuovi id partono <code>pending</code>), <code>taskSummary</code> opzionale. Restituisce <code>{ accepted: true, planId, stepCount, steps }</code> oppure <code>{ accepted: false, error }</code>. Nessuna directory di lavoro. Non sicuro in parallelo.</li>
+            <li><code>createMarkStepTool()</code> → <code>Tool</code> - Imposta lo stato di uno step memorizzato (<code>pending</code> | <code>in_progress</code> | <code>done</code> | <code>blocked</code>). Parametri: <code>planId</code>, <code>id</code>, <code>status</code>, <code>note</code> opzionale. Restituisce <code>{ accepted: true, planId, id, status }</code> oppure <code>{ accepted: false, error }</code>. Nessuna directory di lavoro. Non sicuro in parallelo.</li>
+        </ul>
+        <p>Tutte queste factory accettano una <code>workingDirectory</code> opzionale, tranne <code>createSubmitPlanTool</code>, <code>createUpdatePlanTool</code>, <code>createMarkStepTool</code>, <code>createAskUserTool</code>, <code>createWebSearchTool</code>, <code>createWebFetchTool</code> e <code>createValidateJsonTool</code>. Quando una directory è impostata, le operazioni su file e path restano al suo interno e nelle sue sottodirectory. Quel controllo è un prefisso stringa sulla factory — non è un <a href="12-input-output.html#capability-tokens">token di capability</a> non contraffabile. Gli handler <code>@Tool</code> personalizzati sui file devono usare <code>cap.*</code> (vedi <a href="#capability-tokens-for-tools">19.8</a>).</p>
+        <p>Tutte le factory di questo elenco sono supportate dall'interprete e dal transpile C# (non dal backend JavaScript). <code>tool.execute(args)</code> esegue la stessa implementazione host di una chiamata <code>think()</code> dell'agente — inclusi <code>createGlobTool</code>, <code>createGrepTool</code>, <code>createReadFileTool</code> e le altre factory file / git / MALDA. Gli handler di <code>new Tool(...)</code> restano invariati.</p>
+        <pre><code>var globTool = createGlobTool(".");
+var found = globTool.execute({ "pattern": "**/*.malda", "dirPath": "." });
+print(found.count);
+
+var grepTool = createGrepTool(".");
+var hits = grepTool.execute({ "pattern": "function ", "filePath": "Examples" });</code></pre>
+        <h3>Esempio</h3>
+        <pre><code>var workingDir = ".";
+var readTool = createReadFileTool(workingDir);
+var writeTool = createWriteFileTool(workingDir);
+var globTool = createGlobTool(workingDir);
+
+conversation.addTool(readTool);
+conversation.addTool(writeTool);
+conversation.addTool(globTool);
+
+conversation.addUserMessage("Read example.txt and summarize it.");
+var response = conversation.send();  // LLM will call read_file tool automatically</code></pre>
+        <h2 id="agent-class">19.7 Classe Agent</h2>
+        <p>La classe <code>Agent</code> rappresenta un agente autonomo con un ruolo e delle istruzioni specifici.</p>
+        <h3>Costruttore</h3>
+        <pre><code>// With default local LLM (auto-download from Hugging Face)
+var agent = new Agent(name, role, instructions);
+
+// With a custom client
+var agent = new Agent(name, role, instructions, client);</code></pre>
+        <h3>Metodi</h3>
+        <ul>
+            <li><code>think(prompt)</code> → <code>object</code>: Elabora un prompt e restituisce la risposta (gestisce automaticamente le tool call)</li>
+            <li><code>addTool(tool)</code> oppure <code>addTool(toolName)</code>: Aggiunge un tool che l'agente può usare</li>
+            <li><code>addToolByName(toolName)</code>: Aggiunge un tool registrato per nome</li>
+            <li><code>addAllTools()</code>: Aggiunge all'agente tutti i tool registrati</li>
+            <li><code>addSubAgent(subAgent, toolDescription)</code>: Aggiunge un altro agente come tool, con una descrizione semplificata</li>
+            <li><code>getAvailableTools()</code> → <code>array</code>: Ottiene l'elenco dei nomi dei tool disponibili</li>
+            <li><code>getConversation()</code> → <code>Conversation</code>: Ottiene l'oggetto conversazione dell'agente</li>
+            <li><code>reset()</code>: Azzera la cronologia della conversazione dell'agente (i tool restano)</li>
+            <li><code>enableMemory()</code>, <code>enableMemory(path)</code>, <code>useMemory(memory)</code>, <code>saveMemory(path?)</code>, <code>remember(fact, context?)</code>, <code>getMemory()</code>: Integrazione GraphMemory (vedi <a href="20-graph-memory.html">20. GraphMemory</a>). <code>enableMemory(path)</code> condivide una sola istanza GraphMemory tra gli agenti che usano lo stesso path.</li>
+            <li><code>setMemoryScope(scope)</code>, <code>setMemoryScopeParent(parentScope)</code>, <code>setMemoryScopeHierarchy(scopes)</code>: Controllano la visibilità gerarchica della memoria durante <code>think()</code> (es. <code>chat:123</code> → <code>project:foo</code> → <code>org:acme</code> → <code>global</code>). Usa <code>setMemoryScopeHierarchy</code> per una configurazione a più livelli; altrimenti lo scope padre torna a <code>MALDA_MEMORY_SCOPE_PARENT</code>.</li>
+            <li><code>setMemoryRerank(enabled, mode?, modelPath?, topK?)</code>: Abilita il rerank di GraphMemory durante le query di memoria in <code>think()</code> (<code>rerankMode</code>: <code>llm</code>, <code>cross</code> o <code>onnx</code>). Fallback da env: <code>MALDA_MEMORY_RERANK</code>, <code>MALDA_MEMORY_RERANK_MODE</code>, <code>MALDA_MEMORY_RERANK_MODEL_PATH</code>.</li>
+            <li><code>setAutoRememberOnThink(enabled)</code>: Quando è <code>true</code>, ogni <code>think()</code> memorizza il prompt e la risposta completi (default <code>true</code>)</li>
+            <li><code>addMemoryProgressTools()</code>: Aggiunge i tool <code>remember_progress</code> e <code>recall_progress</code> per note esplicite controllate dall'LLM</li>
+        </ul>
+        <h3>Esempio</h3>
+        <pre><code>var client = new OpenRouterClient();
+var agent = new Agent(
+    "CodeMaster",
+    "senior software engineer",
+    "You write clean, efficient code. Always include comments and error handling.",
+    client
+);
+
+agent.addTool(createReadFileTool("."));
+agent.addTool(createWriteFileTool("."));
+
+var response = agent.think("Read example.txt and add a comment to the add function.");
+print(response.content);</code></pre>
+        <h2 id="custom-tools">19.8 Tool personalizzati con il decoratore @Tool</h2>
+        <div class="info-box">
+            <strong>Default di governance:</strong> Valida i payload dei tool / a forma di LLM con uno <code>schema</code> e <code>validate()</code> prima degli effetti collaterali. Marca gli helper di normalize/derive con <code>@pure()</code> e gli handler impuri con <code>@effects(...)</code>. Golden offline: <code>Examples/Agents/agent_governance_golden.malda</code> (vedi anche <a href="09-functions.html">9.7 Decoratori</a>).
+        </div>
+        <p>MALDA consente di definire tool personalizzati per gli LLM usando il decoratore <code>@Tool</code> sulle funzioni.</p>
+        <h3>Sintassi del decoratore</h3>
+        <pre><code>@Tool(name, description, schema?)</code></pre>
+        <h3>Esempio</h3>
+        <pre><code>@Tool("calculate_sum", "Adds two numbers together")
+function calculateSum(a, b) {
+    return int(a) + int(b);
+}
+
+var agent = new Agent("Assistant", "Helper", "You are helpful", client);
+agent.addTool("calculate_sum");
+
+var response = agent.think("What is 15 + 27?");
+print(response.content);</code></pre>
+        <h3>Costruire un tool con <code>new Tool</code></h3>
+        <p>Puoi anche costruire un'istanza <code>Tool</code> a runtime e passarle una funzione handler. Il pattern usuale è un singolo parametro <code>args</code> (l'oggetto argomenti dell'LLM). Chiama <code>tool.execute(args)</code> per invocare l'handler direttamente, oppure <code>agent.addTool(tool)</code> per i loop dell'agente.</p>
+        <pre><code>function echoHandler(args) {
+    return "got " + string(args.message);
+}
+
+var echoTool = new Tool(
+    "echo_message",
+    "Echoes a message back",
+    {
+        "type": "object",
+        "properties": {
+            "message": { "type": "string", "description": "Text to echo" }
+        },
+        "required": ["message"]
+    },
+    echoHandler
+);
+
+print(echoTool.execute({ "message": "hello" }));  // got hello
+agent.addTool(echoTool);</code></pre>
+        <p>Vedi <code>Examples/Agents/secondbrain_semantic.malda</code> (<code>find_related_notes</code>) per un esempio basato su GraphMemory usato in ASK quando i tool sono abilitati.</p>
+        <h3 id="capability-tokens-for-tools">Token di capability per i tool sui file</h3>
+        <p>Un tool file personalizzato che accetta <code>path: string</code> può comunque leggere <code>/etc/passwd</code>. <code>@effects("io")</code> nomina solo l'effetto. La correzione è un token non contraffabile: l'<strong>host</strong> emette la root del workspace, il <strong>modello</strong> passa un path relativo e <code>cap.confine</code> rifiuta <code>..</code> e i path assoluti.</p>
+        <p>Non mettere il token nello schema del tool. JSON non può fare il round-trip di un token — il modello invierebbe un dict e <code>cap.read</code> lancerebbe un'eccezione. Tieni il token root in memoria sull'host.</p>
+        <pre><code data-run="true" data-expect="welcome\ntrue">io.writeFile("_rm_cap_agent_note.txt", "welcome");
+var notesRoot = cap.fileRead(".");
+
+schema NoteArgs {
+    relativePath: string;
+}
+
+@effects("cap")
+function readNoteWith(rootCap, relativePath) {
+    var check = validate("NoteArgs", dict { "relativePath": relativePath });
+    if (!check.ok) {
+        return "invalid: " + check.error;
+    }
+    var child = cap.confine(rootCap, check.data.relativePath);
+    return cap.read(child);
+}
+
+io.print(str.trim(readNoteWith(notesRoot, "_rm_cap_agent_note.txt")));
+var escaped = false;
+try {
+    readNoteWith(notesRoot, "../secret.txt");
+} catch (e) {
+    escaped = true;
+}
+io.print(escaped);
+io.deleteFile("_rm_cap_agent_note.txt");</code></pre>
+        <p>Su un agente live, avvolgi l'helper con <code>@Tool("read_note", "…", "NoteArgs")</code> e chiama <code>agent.addTool("read_note")</code>. Il modello invia solo <code>relativePath</code>. Lo stesso pattern host-mint vale per HTTP, MCP e shell: <code>cap.httpGet</code> + <code>cap.fetch</code> / <code>createWebFetchTool(httpCap)</code>, <code>cap.mcpCall</code> + <code>cap.invoke</code> / <code>callTool(token)</code>, <code>cap.shell</code> + <code>cap.run</code> / <code>createRunCommandTool(dir, shellCap)</code>. Concetto, kind ed errori frequenti: <a href="12-input-output.html#capability-tokens">12.6</a>. Starter offline: <code>malda new agent</code>.</p>
+        <h3 id="specialized-kinds-are-not-sandboxes">I kind specializzati sono bundle di tool, non sandbox</h3>
+        <p>I costruttori in 19.9–19.14 registrano un elenco fisso di tool. Non accettano token <code>cap.*</code>. Non esiste <code>removeTool</code>. <code>workingDirectory</code> viene inoltrata alle factory dei tool sui file come prefisso stringa — lo stesso controllo di <code>createReadFileTool(dir)</code>, non un token non contraffabile. Una <code>policy { shell: deny }</code> a livello di file scatta sul <a href="24-agentic-runs.html#policy">consume del token</a>; non ferma il <code>run_command</code> di default di <code>CodingAgent</code>, che chiama <code>runCommand</code> con stringhe.</p>
+        <table>
+            <thead>
+                <tr><th>Costruzione</th><th>Cosa confina</th><th>Cosa non è</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><code>new CodingAgent(..., workDir)</code></td><td>I path dei tool sui file sotto <code>workDir</code> (prefisso stringa). <code>run_command</code> è creato <em>senza</em> <code>cap.shell</code>.</td><td>Un token di capability. <code>policy { }</code> non filtra questi tool a path stringa.</td></tr>
+                <tr><td><code>new GitAgent(..., workDir)</code></td><td>La cwd dei tool git sotto <code>workDir</code>.</td><td><code>cap.*</code></td></tr>
+                <tr><td><code>new DevAgent(..., workDir, …, readOnly: true)</code></td><td>Stesso prefisso; <code>readOnly</code> omette write / git / <code>run_command</code>.</td><td><code>cap.*</code>. <code>readOnly</code> esiste solo su <code>DevAgent</code>.</td></tr>
+                <tr><td><code>new MALDACodingAgent(..., workDir)</code></td><td>Stesso prefisso sui tool sui file più <code>run_malda</code> / <code>compile_malda</code>.</td><td><code>cap.*</code></td></tr>
+                <tr><td><code>new Agent</code> + <code>createRunCommandTool(dir, cap.shell(...))</code> / <code>createWebFetchTool(httpCap)</code> / <code>@Tool</code> + <code>cap.confine</code></td><td>Path, host o prefisso argv non contraffabile. La <code>policy</code> si applica al consume.</td><td>Un kind predefinito.</td></tr>
+            </tbody>
+        </table>
+        <p>Il privilegio minimo parte da <code>new Agent</code> e dai tool che aggiungi. Usa un kind specializzato quando vuoi quel bundle, non quando vuoi una sandbox. Pattern host-mint: <a href="#capability-tokens-for-tools">token di capability per i tool sui file</a> e <a href="12-input-output.html#capability-tokens">12.6</a>. Starter offline: <code>malda new agent</code>.</p>
+        <h2 id="agent-kits">Kit di agenti</h2>
+        <p>Le sezioni sotto sono <strong>bundle di tool</strong> specializzati, non sintassi extra del runtime. Stanno su <code>Agent</code> + tool (<a href="#tool-system">19.6</a>–<a href="#custom-tools">19.8</a>). Dashboard e team (<a href="#agent-dashboard">19.15</a>–<a href="#using-agents-with-actors">19.18</a>) tornano al runtime.</p>
+        <h2 id="coding-agent">19.9 CodingAgent</h2>
+        <p>La classe <code>CodingAgent</code> è un agente specializzato per i task di coding che include automaticamente tutti i tool di operazione sui file.</p>
+        <h3>Tool inclusi</h3>
+        <p>CodingAgent include automaticamente i seguenti tool di operazione sui file e il tool di esecuzione comandi:</p>
+        <ul>
+            <li><code>read_file</code> - Legge il contenuto dei file</li>
+            <li><code>write_file</code> - Scrive contenuto sui file</li>
+            <li><code>replace_in_file</code> - Sostituisce testo nei file (sostituzione singola)</li>
+            <li><code>edit_file</code> - Applica più modifiche a un file (sostituzioni multiple)</li>
+            <li><code>insert_at_line</code> - Inserisce contenuto a numeri di riga specifici</li>
+            <li><code>grep</code> - Cerca pattern nei file</li>
+            <li><code>list_directory</code> - Elenca il contenuto delle directory</li>
+            <li><code>run_command</code> - Esegue comandi shell (es. <code>dotnet</code>, <code>npm</code>, <code>python</code>) con controlli di safety per impedire comandi pericolosi</li>
+        </ul>
+        <h3>Costruttore</h3>
+        <pre><code>// Simplest form - uses default local LLM (auto-download from Hugging Face)
+var agent = new CodingAgent(name, role, instructions);
+
+// With custom working directory
+var agent = new CodingAgent(name, role, instructions, workingDirectory);
+
+// With custom client
+var agent = new CodingAgent(name, role, instructions, client);
+
+// With custom client and working directory
+var agent = new CodingAgent(name, role, instructions, client, workingDirectory);</code></pre>
+        <div class="warning-box">
+            <strong>Non è una sandbox.</strong> Questo costruttore non accetta <code>cap.*</code>. I tool del bundle usano il prefisso <code>workingDirectory</code> nella <a href="#specialized-kinds-are-not-sandboxes">tabella sopra</a>.
+        </div>
+        <h3>Esempio</h3>
+        <pre><code>var coderAgent = new CodingAgent(
+    "CodeMaster",
+    "senior software engineer",
+    "You write clean, efficient code."
+);
+
+// Agent already has all file tools - ready to use!
+var response = coderAgent.think("Read example.txt and add error handling.");
+print(response.content);</code></pre>
+        <h2>19.10 GitAgent</h2>
+        <p>La classe <code>GitAgent</code> è un agente specializzato per le operazioni git che include automaticamente tutti i tool git. <code>workingDirectory</code> è un prefisso stringa su quei tool, non un token di capability — <a href="#specialized-kinds-are-not-sandboxes">stessa tabella</a>.</p>
+        <h3>Tool inclusi</h3>
+        <p>GitAgent include automaticamente i seguenti tool di operazione git:</p>
+        <ul>
+            <li><code>git_status</code> - Controlla lo stato del repository</li>
+            <li><code>git_add</code> - Mette in stage i file</li>
+            <li><code>git_commit</code> - Crea i commit</li>
+            <li><code>git_log</code> - Visualizza la cronologia dei commit</li>
+            <li><code>git_diff</code> - Visualizza le modifiche</li>
+            <li><code>git_branch</code> - Gestisce i branch (solo elenco/creazione - la cancellazione è disabilitata per safety)</li>
+            <li><code>git_checkout</code> - Cambia branch</li>
+            <li><code>git_push</code> - Fa push sul remote</li>
+            <li><code>git_pull</code> - Fa pull dal remote</li>
+        </ul>
+        <h3>Costruttore</h3>
+        <pre><code>// Simplest form - uses default local LLM (auto-download from Hugging Face)
+var agent = new GitAgent(name, role, instructions);
+
+// With custom working directory
+var agent = new GitAgent(name, role, instructions, workingDirectory);
+
+// With custom client
+var agent = new GitAgent(name, role, instructions, client);
+
+// With custom client and working directory
+var agent = new GitAgent(name, role, instructions, client, workingDirectory);</code></pre>
+        <h3>Esempio</h3>
+        <pre><code>var gitAgent = new GitAgent(
+    "GitHelper",
+    "git assistant",
+    "You help manage git repositories."
+);
+
+// Agent already has all git tools - ready to use!
+var response = gitAgent.think("Check git status, stage all changes, and commit with message 'Update code'");
+print(response.content);</code></pre>
+        <h2>19.11 HumanAgent</h2>
+        <p>La classe <code>HumanAgent</code> è un agente specializzato per l'interazione umana che include automaticamente il tool <code>ask_user</code>. Così è semplice creare agenti che devono interagire con le persone per chiarimenti, conferme o informazioni aggiuntive.</p>
+        <h3>Tool inclusi</h3>
+        <p>HumanAgent include automaticamente il seguente tool di interazione con l'utente:</p>
+        <ul>
+            <li><code>ask_user</code> - Pone domande all'utente per chiarimenti, conferme o informazioni aggiuntive</li>
+        </ul>
+        <h3>Costruttore</h3>
+        <pre><code>// Simplest form - uses default local LLM (auto-download from Hugging Face)
+var agent = new HumanAgent(name, role, instructions);
+
+// With custom working directory
+var agent = new HumanAgent(name, role, instructions, workingDirectory);
+
+// With custom client
+var agent = new HumanAgent(name, role, instructions, client);
+
+// With custom client and working directory
+var agent = new HumanAgent(name, role, instructions, client, workingDirectory);</code></pre>
+        <h3>Esempio</h3>
+        <pre><code>// Simplest usage - HumanAgent uses default local LLM
+var humanAgent = new HumanAgent(
+    "Assistant",
+    "helpful assistant",
+    "You help users by asking clarifying questions when needed."
+);
+
+// Agent already has ask_user tool - ready to use!
+var response = humanAgent.think("Ask the user what their favorite programming language is, then provide a brief explanation of that language.");
+print(response.content);</code></pre>
+        <h3>Usare HumanAgent come subagente (pattern human-in-the-loop)</h3>
+        <p>Uno dei casi d'uso principali di <code>HumanAgent</code> è come <strong>subagente</strong> in workflow multi-agente complessi. Questo abilita i pattern <strong>human-in-the-loop</strong>, in cui gli agenti orchestratori possono delegare i task di interazione umana a un HumanAgent specializzato.</p>
+        <pre><code>var client = new OpenRouterClient();
+
+// Create a HumanAgent for user interaction
+var humanAgent = new HumanAgent(
+    "HumanInterface",
+    "user interaction specialist",
+    "You handle all interactions with human users. " +
+    "Ask clear, concise questions when clarification is needed. " +
+    "Request approval before making destructive changes.",
+    client
+);
+
+// Create an orchestrator that can delegate to specialists
+var orchestrator = new CodingAgent(
+    "Orchestrator",
+    "project coordinator",
+    "You coordinate code changes. " +
+    "When you need user approval or clarification, use the HumanInterface tool. " +
+    "Always ask for confirmation before deleting files or making breaking changes.",
+    client
+);
+
+// Add HumanAgent as a subagent
+orchestrator.addSubAgent(
+    humanAgent,
+    "Handles user interaction, clarification requests, and approval confirmations. " +
+    "Use this when you need to ask the user a question or get their approval."
+);
+
+// Now orchestrator can automatically request human input when needed
+var response = orchestrator.think(
+    "Refactor the codebase to use dependency injection. " +
+    "Ask the user which design pattern they prefer before proceeding."
+);</code></pre>
+        <p><strong>Vantaggi del pattern human-in-the-loop:</strong></p>
+        <ul>
+            <li><strong>Safety:</strong> Gli orchestratori possono chiedere approvazione prima delle operazioni distruttive</li>
+            <li><strong>Chiarimento:</strong> Gli agenti possono chiedere le informazioni mancanti invece di indovinare</li>
+            <li><strong>Flessibilità:</strong> I workflow complessi possono mettersi in pausa per una decisione umana</li>
+            <li><strong>Separazione delle responsabilità:</strong> La logica di interazione umana è isolata nel HumanAgent</li>
+            <li><strong>Riuso:</strong> Lo stesso HumanAgent può essere usato da più orchestratori</li>
+        </ul>
+        <h2>19.12 DevAgent</h2>
+        <p>La classe <code>DevAgent</code> è un agente specializzato per i workflow di sviluppo completi che include automaticamente tutti i tool di operazione sui file, i tool git, i tool di esecuzione comandi e, in opzione, i tool di analisi del codice. <code>readOnly: true</code> registra solo i tool di lettura (niente write, git o <code>run_command</code>). È un bundle più piccolo, non <code>cap.*</code> — <a href="#specialized-kinds-are-not-sandboxes">stessa tabella</a>.</p>
+        <h3>Tool inclusi</h3>
+        <p>DevAgent include automaticamente i seguenti tool:</p>
+        <ul>
+            <li><strong>Tool sui file:</strong> <code>read_file</code>, <code>write_file</code>, <code>replace_in_file</code>, <code>insert_at_line</code>, <code>edit_file</code>, <code>delete_file</code>, <code>copy_file</code>, <code>ensure_dir</code>, <code>grep</code>, <code>glob</code>, <code>list_directory</code></li>
+            <li><strong>Tool git:</strong> <code>git_status</code>, <code>git_add</code>, <code>git_commit</code>, <code>git_log</code>, <code>git_diff</code>, <code>git_branch</code>, <code>git_checkout</code>, <code>git_push</code>, <code>git_pull</code></li>
+            <li><strong>Tool di esecuzione:</strong> <code>run_command</code>, <code>test_malda</code></li>
+            <li><strong>Tool web:</strong> <code>web_search</code>, <code>web_fetch</code></li>
+            <li><strong>Tool di interazione:</strong> <code>ask_user</code></li>
+            <li><strong>Pianificazione strutturata dei task:</strong> <code>submit_plan</code>, <code>update_plan</code>, <code>mark_step</code> - Gli agenti possono inviare un piano (step con <code>id</code>, <code>description</code>, <code>dependsOn</code> opzionale), sostituire gli step e marcare lo stato (<code>pending</code> | <code>in_progress</code> | <code>done</code> | <code>blocked</code>).</li>
+            <li><strong>Diagnosi:</strong> <code>check_malda</code> e <code>validate_json</code> sono sempre registrati. Usa <code>check_malda</code> (stesso report di <code>malda check --json</code>) per il loop di diagnosi; <code>get_parse_errors</code> è solo sintassi.</li>
+            <li><strong>Analisi opzionale:</strong> <code>get_symbols</code> e <code>get_parse_errors</code> (quando <code>includeSymbols</code> è true)</li>
+        </ul>
+        <h3>Costruttore</h3>
+        <pre><code>// Simplest form - uses default local LLM (auto-download from Hugging Face)
+var agent = new DevAgent(name, role, instructions);
+
+// With custom working directory
+var agent = new DevAgent(name, role, instructions, workingDirectory);
+
+// With custom client
+var agent = new DevAgent(name, role, instructions, client);
+
+// With custom client and working directory
+var agent = new DevAgent(name, role, instructions, client, workingDirectory);
+
+// With includeSymbols enabled (for code analysis)
+var agent = new DevAgent(name, role, instructions, client, workingDirectory, true);</code></pre>
+        <h3>Esempio</h3>
+        <pre><code>// Simplest usage - DevAgent uses default local LLM
+var devAgent = new DevAgent(
+    "DevMaster",
+    "senior developer",
+    "You write, test, compile, and commit code."
+);
+
+// Agent already has all development tools - ready to use!
+// Can handle full workflow: edit, test, commit
+var response = devAgent.think("Read example.txt, add error handling, and commit the changes");
+print(response.content);</code></pre>
+        <h3>Esempio con analisi del codice</h3>
+        <pre><code>// DevAgent with getSymbols enabled for better code understanding
+var devAgent = new DevAgent(
+    "CodeAnalyzer",
+    "code refactoring expert",
+    "You analyze code structure and make targeted improvements.",
+    null,  // default client
+    ".",   // working directory
+    true   // includeSymbols - enables get_symbols tool
+);
+
+// Agent can now analyze code structure before making edits
+var response = devAgent.think("Analyze the codebase structure and refactor the main function");
+print(response.content);</code></pre>
+        <h3>Esempio con client personalizzato</h3>
+        <pre><code>var client = new OpenRouterClient("openai/gpt-4");
+
+var devAgent = new DevAgent(
+    "FullStackDev",
+    "full-stack developer",
+    "You develop complete features: code, test, compile, and commit.",
+    client,
+    "./project",
+    false  // includeSymbols
+);
+
+// Agent can handle complete development workflow
+var response = devAgent.think("Implement a new feature: add a user authentication system");
+print(response.content);</code></pre>
+        <h2 id="structured-task-planning">19.13 Pianificazione strutturata dei task</h2>
+        <p>MALDA consente di scomporre i task complessi in step ordinati e di eseguirli tramite un agente. Un <strong>piano</strong> è un oggetto <code>{ steps: [{ id, description, dependsOn?, out?, fixture? }, ...], planId?, taskSummary?, think? }</code>. Ogni step ha un <code>id</code> univoco (string), una <code>description</code> (string) e un <code>dependsOn</code> opzionale (array di id di step che devono completarsi prima). <code>out</code> opzionale è un nome di schema / sum type / <code>program(Api)</code>; <code>fixture</code> opzionale è JSON offline per quel contratto (vedi <a href="#team-execute-plan">§ 19.17.6</a>).</p>
+        <ul>
+            <li><strong>decomposeTask(instruction, client?, team?)</strong> – Usa un LLM per trasformare un'istruzione di alto livello in un piano. Il secondo argomento opzionale è un client LLM o un <code>AgentTeam</code>; se il client è omesso, si usa l'LLM locale di default (Qwen/Qwen2.5-0.5B-Instruct, scaricato automaticamente come build GGUF da Hugging Face). Con un team, ogni step deve impostare <code>role</code> sul nome di un membro. Restituisce un oggetto piano oppure <code>{ error }</code> in caso di fallimento.</li>
+            <li><strong>executePlan(plan, agent)</strong> – Valida il piano, ordina topologicamente gli step in base a <code>dependsOn</code>, poi esegue <code>think(step.description)</code> per ogni step in ordine. Il secondo argomento può essere un <code>Agent</code> o un <code>AgentTeam</code> da <code>agents.team</code>. Un team richiede che ogni step nomini <code>role</code> (o <code>agent</code>). <code>step.out</code> opzionale costringe il JSON di think o <code>step.fixture</code> come un prompt tipizzato. Controlli sugli hop, verdetti review/reject, <code>plan.think: false</code> e l'elenco <code>skipped</code> sono in <a href="#declarative-agent-teams">§ 19.17</a>. Restituisce <code>{ planId, completed, failed, skipped, results }</code>.</li>
+            <li><strong>tool submit_plan</strong> – Gli agenti possono chiamare questo tool per inviare un piano (es. dopo un primo &quot;think&quot; che produce il piano). DevAgent include questo tool di default. Parametri: <code>plan</code> (oggetto con <code>steps</code>) oppure <code>steps</code> (array), <code>taskSummary</code> opzionale. Restituisce <code>{ accepted: true, planId, stepCount }</code> oppure <code>{ accepted: false, error }</code>. Il piano accettato è memorizzato in memoria di processo con ogni step <code>pending</code>.</li>
+            <li><strong>tool update_plan</strong> – Aggiorna un piano memorizzato. Parametri: <code>planId</code> (obbligatorio), <code>steps</code> opzionale (rivalidati; gli id esistenti conservano lo stato), <code>taskSummary</code> opzionale. Restituisce <code>{ accepted: true, planId, stepCount, steps }</code> oppure <code>{ accepted: false, error }</code>. Non sicuro in parallelo. Factory: <code>createUpdatePlanTool()</code>.</li>
+            <li><strong>tool mark_step</strong> – Imposta lo stato di uno step memorizzato. Parametri: <code>planId</code>, <code>id</code>, <code>status</code> (<code>pending</code> | <code>in_progress</code> | <code>done</code> | <code>blocked</code>), <code>note</code> opzionale. Restituisce <code>{ accepted: true, planId, id, status }</code> oppure <code>{ accepted: false, error }</code>. Non sicuro in parallelo. Factory: <code>createMarkStepTool()</code>.</li>
+            <li><strong>Metadati PromptInstance</strong> – Quando chiami <code>agent.think(promptInstance)</code>, i campi opzionali <code>model</code>, <code>temperature</code>, <code>maxTokens</code> e <code>tools</code> (array di nomi di tool) valgono per quella singola richiesta LLM.</li>
+            <li><strong>Memoria del codice di DevAgent</strong> – <code>devAgent.enableCodeMemory(path?, scope?)</code> carica GraphMemory in <code>.dev-agent-memory</code> sotto la workdir (di default), imposta lo scope <code>code:&lt;workdir-name&gt;</code> e registra i tool <code>index_code_file</code> / <code>find_code_relationships</code>. <code>devAgent.indexCodebase(extensions?)</code> indicizza in blocco i file sorgente (default: <code>.cs,.malda,.js,.ts,.py,.html,.css,.json,.md</code>).</li>
+        </ul>
+        <pre><code>// Decompose then execute from script
+var plan = decomposeTask("Add unit tests for getSymbols and run the test suite");
+var agent = new DevAgent("Dev", "developer", "You are a developer.", null, ".");
+var result = executePlan(plan, agent);
+print(result.completed);
+print(result.results);</code></pre>
+        <h2>19.14 MALDACodingAgent</h2>
+        <p>La classe <code>MALDACodingAgent</code> è un agente specializzato per lo sviluppo di script MALDA e le operazioni della toolchain che include automaticamente tutti i tool di operazione sui file e i tool di esecuzione/compilazione MALDA.</p>
+        <h3>Tool inclusi</h3>
+        <p>MALDACodingAgent include automaticamente i seguenti tool:</p>
+        <ul>
+            <li><strong>Tool sui file:</strong> <code>read_file</code>, <code>write_file</code>, <code>replace_in_file</code>, <code>insert_at_line</code>, <code>edit_file</code>, <code>grep</code>, <code>list_directory</code></li>
+            <li><strong>Tool MALDA:</strong> <code>run_malda</code>, <code>compile_malda</code></li>
+        </ul>
+        <p><code>run_malda</code> esegue l'interprete. <code>compile_malda</code> accetta <code>interpreter</code>, <code>transpile</code> (C#) e <code>js</code>. I giochi nel browser (<code>game.*</code>, <code>dom.*</code>, <code>three.*</code>) riescono solo con mode <code>js</code>. Quel controllo scrive JavaScript e non avvia <code>malda play</code>.</p>
+        <h3>Costruttore</h3>
+        <pre><code>// Simplest form - uses default local LLM (auto-download from Hugging Face)
+var agent = new MALDACodingAgent(name, role, instructions);
+
+// With custom working directory
+var agent = new MALDACodingAgent(name, role, instructions, workingDirectory);
+
+// With custom client
+var agent = new MALDACodingAgent(name, role, instructions, client);
+
+// With custom client and working directory
+var agent = new MALDACodingAgent(name, role, instructions, client, workingDirectory);</code></pre>
+        <h3>Esempio</h3>
+        <pre><code>// Simplest usage - MALDACodingAgent uses default local LLM
+var maldaAgent = new MALDACodingAgent(
+    "MALDADeveloper",
+    "MALDA script developer",
+    "You write, test, and compile MALDA scripts. Always verify your changes work by running the code."
+);
+
+// Agent already has all MALDA development tools - ready to use!
+// Can handle MALDA workflow: edit, run, compile, test
+var response = maldaAgent.think("Read example.malda, add error handling, test it with run_malda, and compile it");
+print(response.content);</code></pre>
+        <h3>Esempio con client personalizzato</h3>
+        <pre><code>var client = new OpenRouterClient("openai/gpt-4");
+
+var maldaAgent = new MALDACodingAgent(
+    "MALDAMaster",
+    "MALDA expert",
+    "You develop MALDA scripts with best practices and thorough testing.",
+    client
+);
+
+// Agent can handle MALDA development workflow
+var response = maldaAgent.think("Create a new MALDA script that calculates fibonacci numbers, test it, and compile it");</code></pre>
+        <h3>Esempio con directory di lavoro</h3>
+        <pre><code>var client = new OpenRouterClient("openai/gpt-4");
+
+var maldaAgent = new MALDACodingAgent(
+    "MALDAHelper",
+    "MALDA assistant",
+    "You help develop and test MALDA scripts.",
+    client,
+    "./malda-scripts"  // File tools stay under this directory (string prefix, not a cap token)
+);
+
+// File tool paths stay under ./malda-scripts (prefix check)
+var response = maldaAgent.think("List all MALDA files and improve error handling in each one");</code></pre>
+        <h3>Quando usare MALDACodingAgent, DevAgent o CodingAgent</h3>
+        <ul>
+            <li>Usa <code>MALDACodingAgent</code> quando ti serve lo sviluppo specifico MALDA: operazioni sui file + esecuzione/compilazione MALDA (focalizzato sullo sviluppo di script MALDA)</li>
+            <li>Usa <code>DevAgent</code> quando ti serve un workflow di sviluppo completo: operazioni sui file, operazioni git, esecuzione di comandi e interazione con l'utente</li>
+            <li>Usa <code>CodingAgent</code> quando ti servono solo operazioni sui file ed esecuzione di comandi (più leggero, meno tool, per task di coding generali)</li>
+            <li>Usa <code>GitAgent</code> quando ti servono solo le operazioni git</li>
+            <li>Nessuno di questi kind è una sandbox di capability. Scegli un kind per l'elenco di tool; confina con <code>workingDirectory</code>, <code>DevAgent</code> <code>readOnly</code>, oppure <code>new Agent</code> + <code>cap.*</code> — <a href="#specialized-kinds-are-not-sandboxes">i kind specializzati non sono sandbox</a>.</li>
+        </ul>
+        <h2 id="agent-dashboard">19.15 Dashboard degli agenti</h2>
+        <p>Gli agenti MALDA segnalano automaticamente le proprie attività a una dashboard centrale senza richiedere alcuna modifica agli script MALDA. Questo abilita monitoraggio e osservabilità su tutti gli agenti, anche quando girano in eseguibili o processi diversi.</p>
+        <h3>Panoramica</h3>
+        <p>La funzionalità dashboard degli agenti offre:</p>
+        <ul>
+            <li><strong>Segnalazione automatica:</strong> Tutti gli agenti segnalano automaticamente eventi di lifecycle, chiamate think() ed esecuzioni di tool</li>
+            <li><strong>Zero configurazione:</strong> Funziona subito con la dashboard localhost di default</li>
+            <li><strong>Supporto cross-process:</strong> Gli agenti di eseguibili diversi si distinguono per process ID</li>
+            <li><strong>Tolleranza agli errori:</strong> I fallimenti della dashboard non influenzano mai l'esecuzione dell'agente</li>
+            <li><strong>Non bloccante:</strong> Tutta la segnalazione è asincrona e fire-and-forget</li>
+        </ul>
+        <h3>Configurazione</h3>
+        <p>L'URL della dashboard si configura con la variabile d'ambiente <code>SPL_AGENT_DASHBOARD_URL</code>:</p>
+        <pre><code># Set custom dashboard URL
+export SPL_AGENT_DASHBOARD_URL="http://my-dashboard.example.com/api/agent/status"
+
+# If not set, defaults to:
+# http://localhost:8080/api/agent/status</code></pre>
+        <p><strong>Nota:</strong> Se la variabile d'ambiente è impostata ma non termina con <code>/api/agent/status</code>, il path dell'endpoint viene accodato automaticamente.</p>
+        <h3>Eventi segnalati</h3>
+        <p>Gli agenti segnalano automaticamente i seguenti eventi:</p>
+        <ol>
+            <li><strong>Agente creato</strong> (<code>agent_created</code>)
+                <ul>
+                    <li>Segnalato quando un agente viene inizializzato</li>
+                    <li>Include: nome dell'agente, ruolo, process ID, timestamp</li>
+                </ul>
+            </li>
+            <li><strong>Operazione think</strong> (<code>think</code>)
+                <ul>
+                    <li>Segnalata quando viene chiamato <code>agent.think()</code></li>
+                    <li>Include: nome dell'agente, prompt (troncato a 500 caratteri), lunghezza del prompt, process ID, timestamp</li>
+                </ul>
+            </li>
+            <li><strong>Tool call</strong> (<code>tool_call</code>)
+                <ul>
+                    <li>Segnalata quando i tool vengono eseguiti</li>
+                    <li>Include: nome dell'agente, nome del tool, stato di successo, messaggio di errore (se fallita), process ID, timestamp</li>
+                </ul>
+            </li>
+            <li><strong>Reset dell'agente</strong> (<code>agent_reset</code>)
+                <ul>
+                    <li>Segnalato quando viene chiamato <code>agent.reset()</code></li>
+                    <li>Include: nome dell'agente, process ID, timestamp</li>
+                </ul>
+            </li>
+        </ol>
+        <h3>Formato del payload della dashboard</h3>
+        <p>Tutti gli eventi vengono inviati come richieste HTTP POST con payload JSON:</p>
+        <pre><code>{
+  "agentId": "MyAgent",
+  "processId": 12345,
+  "eventType": "think",
+  "timestamp": "2026-01-15T10:30:00.123Z",
+  "data": {
+    "prompt": "Analyze this code...",
+    "promptLength": 20
+  }
+}</code></pre>
+        <p><strong>Campi del payload:</strong></p>
+        <ul>
+            <li><code>agentId</code> (string): Il nome dell'agente</li>
+            <li><code>processId</code> (integer): Process ID per distinguere gli agenti di eseguibili diversi</li>
+            <li><code>eventType</code> (string): Tipo di evento (<code>agent_created</code>, <code>think</code>, <code>tool_call</code>, <code>agent_reset</code>)</li>
+            <li><code>timestamp</code> (string): Timestamp UTC in formato ISO 8601</li>
+            <li><code>data</code> (object): Dati specifici dell'evento</li>
+        </ul>
+        <p><strong>Dati specifici dell'evento:</strong></p>
+        <ul>
+            <li><strong>agent_created:</strong> <code>{ "role": "..." }</code></li>
+            <li><strong>think:</strong> <code>{ "prompt": "...", "promptLength": 123 }</code></li>
+            <li><strong>tool_call:</strong> <code>{ "toolName": "...", "success": true/false, "errorMessage": "..." }</code></li>
+            <li><strong>agent_reset:</strong> <code>{}</code></li>
+        </ul>
+        <h3>Requisiti dell'endpoint della dashboard</h3>
+        <p>Il server della dashboard deve implementare un endpoint POST che accetta payload JSON:</p>
+        <ul>
+            <li><strong>URL:</strong> Configurato tramite <code>SPL_AGENT_DASHBOARD_URL</code> (default: <code>http://localhost:8080/api/agent/status</code>)</li>
+            <li><strong>Method:</strong> POST</li>
+            <li><strong>Content-Type:</strong> <code>application/json</code></li>
+            <li><strong>Body:</strong> Oggetto JSON con le informazioni di stato dell'agente (vedi il formato del payload sopra)</li>
+        </ul>
+        <h3>Esempio di server dashboard (MALDA)</h3>
+        <pre><code>var server = new HttpServer(8080);
+var agentStatuses = {};
+
+@POST("/api/agent/status")
+function receiveAgentStatus(body) {
+    var agentId = body.agentId;
+    var processId = body.processId;
+    var eventType = body.eventType;
+    var timestamp = body.timestamp;
+    var data = body.data;
+    
+    // Store or process agent status
+    if (agentStatuses[agentId] == null) {
+        agentStatuses[agentId] = {};
+    }
+    agentStatuses[agentId][eventType] = {
+        "processId": processId,
+        "timestamp": timestamp,
+        "data": data
+    };
+    
+    return {"status": 200, "message": "Status received"};
+}
+
+@GET("/api/agents")
+function getAllAgents() {
+    return {"status": 200, "agents": agentStatuses};
+}
+
+@PAGE("/")
+function dashboardPage() {
+    // Generate HTML dashboard showing all agents
+    return generateDashboardHTML(agentStatuses);
+}
+
+server.start();
+print("Agent Dashboard running at http://localhost:8080");</code></pre>
+        <h3>Utilizzo</h3>
+        <p><strong>Nessuna modifica agli script MALDA richiesta!</strong></p>
+        <p>Gli agenti segnalano automaticamente alla dashboard. Crea gli agenti come al solito:</p>
+        <pre><code>var client = new OpenRouterClient();
+
+var agent = new Agent(
+    "MyAgent",
+    "coder",
+    "You write code.",
+    client
+);
+
+// Agent automatically reports:
+// 1. agent_created event when initialized
+// 2. think event when think() is called
+// 3. tool_call events when tools are executed
+// 4. agent_reset event when reset() is called
+
+var response = agent.think("Write a hello world function");
+// Dashboard receives think and tool_call events automatically</code></pre>
+        <h3>Gestione degli errori</h3>
+        <p>Il sistema di segnalazione alla dashboard è progettato per essere del tutto non invasivo:</p>
+        <ul>
+            <li><strong>Fallimenti di rete:</strong> Se la dashboard non è raggiungibile, gli agenti continuano a lavorare normalmente</li>
+            <li><strong>Protezione da timeout:</strong> Le richieste HTTP scadono dopo 2 secondi per evitare di restare in attesa</li>
+            <li><strong>Fallimenti silenziosi:</strong> Tutti gli errori della dashboard vengono catturati e ignorati: non influenzano mai l'esecuzione dell'agente</li>
+            <li><strong>Fire-and-forget:</strong> Tutta la segnalazione è asincrona e non bloccante</li>
+        </ul>
+        <h3>Vantaggi</h3>
+        <ul>
+            <li><strong>Osservabilità:</strong> Monitora tutti gli agenti del sistema in tempo reale</li>
+            <li><strong>Debugging:</strong> Traccia le attività degli agenti e i pattern di uso dei tool</li>
+            <li><strong>Analytics:</strong> Raccogli metriche su prestazioni degli agenti e uso dei tool</li>
+            <li><strong>Supporto multi-processo:</strong> Traccia gli agenti che girano in eseguibili diversi tramite process ID</li>
+            <li><strong>Zero overhead:</strong> Nessun impatto sulle prestazioni dell'esecuzione dell'agente</li>
+        </ul>
+        <h2 id="multi-agent-orchestration">19.16 Orchestrazione multi-agente</h2>
+        <p>Più agenti possono lavorare insieme, ciascuno con ruoli e tool specializzati.</p>
+        <h3>Workflow di agenti in parallelo</h3>
+        <p>Gli agenti possono lavorare in modo indipendente su task diversi:</p>
+        <pre><code>var readerAgent = new Agent("Reader", "file reader", "You read and analyze files.", client);
+readerAgent.addTool(createReadFileTool("."));
+
+var editorAgent = new Agent("Editor", "code editor", "You edit code files.", client);
+editorAgent.addTool(createReadFileTool("."));
+editorAgent.addTool(createReplaceInFileTool("."));
+
+var code = readerAgent.think("Read main.MALDA and summarize it.");
+var edited = editorAgent.think("Read main.MALDA and add error handling.");</code></pre>
+        <h3>Sistemi di agenti gerarchici con addSubAgent</h3>
+        <p>Il metodo <code>addSubAgent</code> consente di creare sistemi di agenti gerarchici in cui un agente orchestratore può delegare i task a subagenti specializzati. È utile quando vuoi separare le istruzioni interne dettagliate dalla descrizione del tool mostrata all'orchestratore.</p>
+        <div class="info-box">
+            <strong>Vantaggio chiave:</strong> <code>addSubAgent</code> usa una descrizione semplificata e orientata al tool, non le istruzioni interne complete dell'agente, così il contesto dell'orchestratore resta pulito e focalizzato.
+        </div>
+        <h4>Sintassi</h4>
+        <pre><code>orchestrator.addSubAgent(subAgent, toolDescription);</code></pre>
+        <ul>
+            <li><code>subAgent</code>: Un'istanza <code>Agent</code> da usare come tool</li>
+            <li><code>toolDescription</code>: Una descrizione concisa di ciò che fa il subagente (mostrata all'orchestratore)</li>
+        </ul>
+        <h4>Esempio</h4>
+        <pre><code>var client = new OpenRouterClient();
+
+// Create specialized subagents with detailed internal instructions
+var codeReviewer = new Agent(
+    "CodeReviewer",
+    "code review specialist",
+    "You are an expert code reviewer. When reviewing code, you should:\n" +
+    "1. Check for bugs and logical errors\n" +
+    "2. Review code style and best practices\n" +
+    "3. Suggest improvements\n" +
+    "4. Consider performance implications\n" +
+    "5. Check for security vulnerabilities\n" +
+    "Provide detailed feedback with line numbers and specific suggestions.",
+    client
+);
+
+var tester = new Agent(
+    "Tester",
+    "testing specialist",
+    "You are an expert in software testing. When asked to write tests:\n" +
+    "1. Analyze the code to understand what needs to be tested\n" +
+    "2. Write comprehensive test cases covering edge cases\n" +
+    "3. Include both positive and negative test cases\n" +
+    "4. Ensure tests are clear and maintainable\n" +
+    "5. Consider boundary conditions and error handling",
+    client
+);
+
+// Create orchestrator agent
+var orchestrator = new Agent(
+    "Orchestrator",
+    "project coordinator",
+    "You coordinate tasks between specialized agents. " +
+    "When you need code reviewed, use the CodeReviewer tool. " +
+    "When you need tests written, use the Tester tool. " +
+    "Delegate work to the appropriate specialist agent.",
+    client
+);
+
+// Add subagents with simplified, tool-focused descriptions
+orchestrator.addSubAgent(
+    codeReviewer,
+    "Reviews code for bugs, style issues, and improvements. Provide the code to review as the prompt."
+);
+
+orchestrator.addSubAgent(
+    tester,
+    "Writes comprehensive test cases for code. Provide the code to test as the prompt."
+);
+
+// Orchestrator can now delegate to subagents
+var code = "function add(a, b) {\n    return a + b;\n}";
+var response = orchestrator.think(
+    "I have this code: " + code + "\n\n" +
+    "Please have it reviewed and then write tests for it."
+);
+print(response.content);</code></pre>
+        <p>Quando l'orchestratore chiama un tool subagente, passa un parametro <code>prompt</code> e il metodo <code>think()</code> del subagente viene chiamato automaticamente. La risposta del subagente torna all'orchestratore.</p>
+        <p>Quando più ruoli condividono un lavoro e vuoi gli hop legali come dati, usa un team dichiarativo — <a href="#declarative-agent-teams">§ 19.17</a>.</p>
+        <div class="see-also">
+            <h3>Vedi anche</h3>
+            <ul>
+                <li><a href="#declarative-agent-teams">19.17 Team dichiarativi di agenti</a> — <code>agents.define</code> / <code>agents.team</code>, hop tipizzati e <code>executePlan</code> consapevole del ruolo</li>
+                <li><a href="09-functions.html">9. Funzioni</a> - sintassi del decoratore @Tool</li>
+                <li><a href="10-prompts.html">10. Prompt</a> - Template di prompt e <code>agent.think</code></li>
+                <li><a href="21-mcp-server.html">21. Server MCP</a> - Tool STDIO lanciati dall'host</li>
+                <li><a href="12-input-output.html#capability-tokens">12.6 Token di capability</a> — perché esiste <code>cap.*</code> e il pattern host-mint</li>
+                <li><a href="#specialized-kinds-are-not-sandboxes">I kind specializzati non sono sandbox</a> — <code>CodingAgent</code> e gli altri kind sono bundle di tool; la <code>policy</code> non avvolge i loro tool a path stringa</li>
+                <li><a href="24-agentic-runs.html#policy">24.6 <code>policy</code> al confine del programma</a> — ultimo cancello sul consume del token</li>
+            </ul>
+        </div>
+        <h2 id="declarative-agent-teams">19.17 Team dichiarativi di agenti</h2>
+        <p>I team multi-agente sono dati, non una keyword. <code>agents.define(spec, client?)</code> crea un agente da un oggetto spec. <code>agents.team(specs, topology, client?)</code> collega un array di quelle spec a un <code>graph directed</code>. Il grafo è una allow-list di hop: un arco <code>dependsOn</code> tra ruoli diversi deve coincidere con una relazione dichiarata. Non esiste un alias piatto <code>agents()</code> / <code>define()</code> / <code>team()</code>. JavaScript: n/a (solo host).</p>
+        <div class="info-box">
+            <strong>Quando usare un team invece di <code>addSubAgent</code>:</strong>
+            <ul>
+                <li><code>addSubAgent</code> (§ 19.16) è un loop di tool del supervisore — l'orchestratore decide quando chiamare uno specialista.</li>
+                <li><code>agents.team</code> è un grafo diretto — il codice host (o <code>executePlan</code>) può saltare solo lungo archi <code>rel</code> dichiarati, opzionalmente validati da un <code>contract</code> schema.</li>
+                <li>La costruzione non scarica automaticamente un modello locale. Passa <code>client</code> quando in seguito chiami <code>think()</code>, oppure usa <code>new CodingAgent(...)</code> se vuoi il GGUF di default.</li>
+            </ul>
+        </div>
+        <h3 id="agents-define">19.17.1 <code>agents.define</code></h3>
+        <p><code>agents.define(spec, client?)</code> restituisce un agente. Campi spec obbligatori: <code>name</code>, <code>role</code>, <code>instructions</code>. Campi opzionali:</p>
+        <table>
+            <thead><tr><th>Campo</th><th>Vale per</th><th>Significato</th></tr></thead>
+            <tbody>
+                <tr><td><code>kind</code></td><td>tutti</td><td>Classe da costruire. Default <code>Agent</code>.</td></tr>
+                <tr><td><code>tools</code></td><td>tutti</td><td>Array di nomi di tool aggiunti dopo la costruzione.</td></tr>
+                <tr><td><code>memoryScope</code></td><td>tutti</td><td>Passato a <code>setMemoryScope</code>.</td></tr>
+                <tr><td><code>client</code></td><td>tutti</td><td>Client LLM opzionale per singolo agente; prevale sul <code>client</code> predefinito passato ad <code>agents.define</code> o <code>agents.team</code> (consente modelli diversi per ruolo).</td></tr>
+                <tr><td><code>workingDirectory</code></td><td>solo kind specializzati</td><td>Come il costruttore corrispondente: un prefisso stringa sui tool sui file del bundle, non un token <code>cap.*</code>. Illegale su un <code>Agent</code> semplice.</td></tr>
+                <tr><td><code>includeSymbols</code> / <code>readOnly</code> / <code>prdAuthorOnly</code></td><td>solo <code>DevAgent</code></td><td>Come <code>new DevAgent(...)</code>.</td></tr>
+            </tbody>
+        </table>
+        <p>I valori <code>kind</code> ammessi usano gli stessi bundle di tool dei costruttori corrispondenti — non sandbox (<a href="#specialized-kinds-are-not-sandboxes">19.8</a>). Il tag della classe è <code>agent.kind</code>.</p>
+        <table>
+            <thead><tr><th><code>kind</code></th><th>Costruttore equivalente</th></tr></thead>
+            <tbody>
+                <tr><td><code>Agent</code> (predefinito)</td><td><code>new Agent</code></td></tr>
+                <tr><td><code>CodingAgent</code></td><td><code>new CodingAgent</code></td></tr>
+                <tr><td><code>GitAgent</code></td><td><code>new GitAgent</code></td></tr>
+                <tr><td><code>HumanAgent</code></td><td><code>new HumanAgent</code></td></tr>
+                <tr><td><code>DevAgent</code></td><td><code>new DevAgent</code></td></tr>
+                <tr><td><code>MALDACodingAgent</code></td><td><code>new MALDACodingAgent</code></td></tr>
+            </tbody>
+        </table>
+        <p>I kind sconosciuti falliscono prima di qualsiasi chiamata LLM. Puoi dichiarare <code>schema AgentSpec { name: string; role: string; instructions: string; }</code> e <code>validate("AgentSpec", spec)</code> tu stesso; se quello schema è registrato, <code>define</code> / <code>team</code> eseguono lo stesso controllo.</p>
+        <pre><code data-run="true" data-expect="CodingAgent\nHumanAgent\ntrue">var coder = agents.define({
+    name: "Coder",
+    kind: "CodingAgent",
+    role: "programmer",
+    instructions: "Write small diffs.",
+    workingDirectory: "."
+});
+print(coder.kind);
+
+var human = agents.define({
+    name: "Human",
+    kind: "HumanAgent",
+    role: "approver",
+    instructions: "Approve or reject."
+});
+print(human.kind);
+
+var threw = false;
+try {
+    agents.define({ name: "X", role: "r", instructions: "i", kind: "Wizard" });
+} catch (e) {
+    threw = true;
+}
+print(threw);</code></pre>
+        <h3 id="agents-team">19.17.2 <code>agents.team</code></h3>
+        <p><code>agents.team(specs, topology, client?)</code> prende un array non vuoto di spec e un grafo <strong>diretto</strong>. Ogni nodo del grafo deve coincidere con lo <code>name</code> di una spec. I nomi duplicati falliscono. Le chiavi extra su un arco letterale oltre a <code>from</code> / <code>to</code> / <code>weight</code> / <code>properties</code> diventano proprietà dell'arco, quindi <code>rel</code> e <code>contract</code> sono di prima classe (vedi <a href="15-graphs.html">15. Grafi</a>). Se <code>rel</code> è omesso vale <code>handoff</code>. Nodi o rel sconosciuti falliscono prima di qualsiasi chiamata LLM. Il <code>client</code> opzionale viene inoltrato a ogni <code>define</code>.</p>
+        <h3 id="team-relations">19.17.3 Relazioni</h3>
+        <p>Valori <code>rel</code> ammessi:</p>
+        <table>
+            <thead><tr><th><code>rel</code></th><th>Hop host</th><th>Note</th></tr></thead>
+            <tbody>
+                <tr><td><code>handoff</code></td><td><code>team.handoff</code></td><td>Trasferisce il lavoro lungo l'arco. Default se <code>rel</code> è omesso.</td></tr>
+                <tr><td><code>review</code></td><td><code>team.review</code></td><td>Restituisce <code>approved</code> (default <code>true</code>).</td></tr>
+                <tr><td><code>reject</code></td><td><code>team.reject</code></td><td>Restituisce <code>rejected</code> (default <code>true</code>). Usato da <code>executePlan</code> quando il predecessore non è approved.</td></tr>
+                <tr><td><code>consult</code></td><td><code>team.consult</code></td><td>Domanda una tantum. Non trasferisce il piano e non imposta un verdetto.</td></tr>
+                <tr><td><code>delegate</code></td><td>—</td><td>Nessun metodo di hop tipizzato. Installa <code>addSubAgent</code> sulla sorgente.</td></tr>
+            </tbody>
+        </table>
+        <p>Gli archi <code>delegate</code> e <code>consult</code> installano anche <code>addSubAgent</code> sulla sorgente (l'elenco tool del supervisore = i vicini in uscita). Un arco <code>handoff</code> non basta per <code>review</code> / <code>reject</code> / <code>consult</code> — gli hop sono tipizzati.</p>
+        <h3 id="team-inspection">19.17.4 Ispezionare un team</h3>
+        <ul>
+            <li><code>team.members()</code> — nomi dei membri, ordinati.</li>
+            <li><code>team.get(name)</code> — l'istanza agente; solleva un'eccezione se il nome manca.</li>
+            <li><code>team.relations()</code> — archi dichiarati come <code>{ from, to, rel, contract }</code> (<code>contract</code> è <code>null</code> se non impostato).</li>
+            <li><code>team.graph</code> — il grafo di topologia.</li>
+        </ul>
+        <pre><code data-run="true" data-expect="2\nprogrammer\nhandoff\ntrue\nfalse\nfalse">schema DraftCode { path: string; summary: string; }
+
+var specs = [
+    { name: "Writer", role: "programmer", instructions: "Write small, tested diffs." },
+    { name: "Reviewer", role: "reviewer", instructions: "Find bugs. Do not edit files." }
+];
+
+var topology = graph directed {
+    nodes: ["Writer", "Reviewer"],
+    edges: [
+        { from: "Writer", to: "Reviewer", rel: "handoff", contract: "DraftCode" }
+    ]
+};
+
+var team = agents.team(specs, topology);
+print(team.members().length);
+print(team.get("Writer").role);
+print(team.relations()[0].rel);
+
+var ok = team.handoff("Writer", "Reviewer", { path: "calc.malda", summary: "add comments" });
+print(ok.ok);
+
+var bad = team.handoff("Writer", "Reviewer", { path: 1, summary: "nope" });
+print(bad.ok);
+
+var missing = team.handoff("Reviewer", "Writer", { path: "calc.malda", summary: "back" });
+print(missing.ok);</code></pre>
+        <h3 id="team-hops">19.17.5 Hop tipizzati</h3>
+        <p><code>team.handoff</code> / <code>team.review</code> / <code>team.reject</code> / <code>team.consult</code> condividono lo stesso contratto: <code>(from, to, payload, think?)</code>. L'arco deve esistere con un <code>rel</code> corrispondente. Se <code>contract</code> è impostato, l'hop esegue prima <code>validate(contract, payload)</code>. Gli hop falliti restituiscono <code>{ ok: false, error }</code> e non chiamano <code>think()</code>.</p>
+        <p>Il quarto argomento è opzionale:</p>
+        <ul>
+            <li>Omettilo, o passa <code>false</code> / <code>{ think: false }</code>, per restare solo validazione (sicuro offline). Questo è il default.</li>
+            <li>Passa <code>true</code> o <code>{ think: true }</code> / <code>{ run: true }</code> per chiamare <code>to.think(payload)</code> dopo che l'hop è consentito. I payload oggetto diventano JSON.</li>
+            <li>Per review / reject, <code>{ approved: false }</code> / <code>{ rejected: true }</code> registrano un verdetto senza una chiamata LLM.</li>
+        </ul>
+        <p>Forme di ritorno:</p>
+        <table>
+            <thead><tr><th>Metodo</th><th>Successo</th></tr></thead>
+            <tbody>
+                <tr><td><code>handoff</code> / <code>consult</code></td><td><code>{ ok, data }</code> oppure <code>{ ok, data, response }</code> quando <code>think</code> è stato eseguito</td></tr>
+                <tr><td><code>review</code></td><td><code>{ ok, approved, data }</code> (<code>approved</code> è <code>true</code> di default)</td></tr>
+                <tr><td><code>reject</code></td><td><code>{ ok, rejected, data }</code> (<code>rejected</code> è <code>true</code> di default)</td></tr>
+            </tbody>
+        </table>
+        <p>Consult è una domanda una tantum: non trasferisce il piano e non imposta <code>approved</code> / <code>rejected</code>.</p>
+        <pre><code data-run="true" data-expect="true\ntrue\ntrue\nfalse\ntrue">schema DraftCode { path: string; summary: string; }
+
+var reviewTeam = agents.team([
+    { name: "Writer", role: "programmer", instructions: "Write small diffs." },
+    { name: "Reviewer", role: "reviewer", instructions: "Find bugs." }
+], graph directed {
+    nodes: ["Writer", "Reviewer"],
+    edges: [
+        { from: "Writer", to: "Reviewer", rel: "review", contract: "DraftCode" },
+        { from: "Reviewer", to: "Writer", rel: "reject", contract: "DraftCode" }
+    ]
+});
+
+var hopOff = reviewTeam.review("Writer", "Reviewer", { path: "calc.malda", summary: "add comments" }, false);
+print(hopOff.ok);
+print(hopOff.response == null);
+
+var reviewed = reviewTeam.review("Writer", "Reviewer", { path: "calc.malda", summary: "add comments" });
+print(reviewed.approved);
+
+var no = reviewTeam.review("Writer", "Reviewer", { path: "calc.malda", summary: "add comments" }, { approved: false });
+print(no.approved);
+
+var sentBack = reviewTeam.reject("Reviewer", "Writer", { path: "calc.malda", summary: "needs tests" });
+print(sentBack.rejected);</code></pre>
+        <pre><code data-run="true" data-expect="true\nwhich API?\nfalse\nfalse">schema Ask { question: string; }
+
+var consultTeam = agents.team([
+    { name: "Writer", role: "programmer", instructions: "Write small diffs." },
+    { name: "Researcher", role: "researcher", instructions: "Look things up." }
+], graph directed {
+    nodes: ["Writer", "Researcher"],
+    edges: [{ from: "Writer", to: "Researcher", rel: "consult", contract: "Ask" }]
+});
+
+var asked = consultTeam.consult("Writer", "Researcher", { question: "which API?" });
+print(asked.ok);
+print(asked.data.question);
+
+var bad = consultTeam.consult("Researcher", "Writer", { question: "nope" });
+print(bad.ok);
+
+var wrong = consultTeam.handoff("Writer", "Researcher", { question: "which API?" });
+print(wrong.ok);</code></pre>
+        <h3 id="team-execute-plan">19.17.6 <code>executePlan</code> con un team</h3>
+        <p><code>executePlan(plan, team)</code> o <code>team.run(plan)</code> instrada ogni step a <code>step.role</code> (o <code>step.agent</code>). I piani di team guidati dall'host <strong>non</strong> scelgono un membro di default — un ruolo mancante o sconosciuto restituisce <code>{ error }</code>.</p>
+        <p>Dopo l'ordinamento topologico, un hop <code>dependsOn</code> tra ruoli diversi deve coincidere con una relazione dichiarata. Il controllo gira prima di <code>think()</code>, quindi un hop illegale restituisce <code>{ error }</code> senza chiamate LLM. La continuazione sullo stesso ruolo non richiede un auto-arco.</p>
+        <p>Un hop <code>reject</code> gira solo quando il predecessore non è approved. Ogni altro hop gira solo quando è approved. Il verdetto viene, in ordine, da <code>step.approved</code> / <code>step.rejected</code>, altrimenti dal JSON <code>{ approved }</code> / <code>{ rejected }</code> nell'output di think (inclusi blocchi <code>```json</code> dentro prosa), altrimenti default <code>approved: true</code>. Gli step saltati sono in <code>skipped</code> (id degli step) e registrati sul risultato dello step come <code>skipped</code> + <code>reason</code>; non chiamano <code>think()</code>. Le dipendenze fallite o saltate si propagano.</p>
+        <p>Imposta <code>plan.think: false</code> per saltare del tutto <code>think()</code> (offline; l'output dello step è la description, salvo <code>out</code> / <code>fixture</code>). Quando <code>think()</code> gira, il prompt è la description più un blocco <code>Prior step &lt;id&gt;:</code> per ogni <code>dependsOn</code> già eseguito. Ogni risultato di step include <code>prompt</code>, <code>approved</code>, <code>usage</code> (<code>{ promptTokens, completionTokens, totalTokens, cost }</code>) e, per un hop di ruolo, il <code>rel</code> in ingresso. Il risultato di primo livello è <code>{ planId, completed, failed, skipped, results, usage }</code> oppure <code>{ error }</code>.</p>
+        <p><code>step.out</code> nomina uno schema, un sum type o <code>program(Api)</code>. L'host estrae JSON da <code>think()</code> (o da <code>step.fixture</code> — un dict o una stringa JSON in stile LLM) e lo costringe sullo stesso percorso di <code>await prompt … -&gt; Type</code> / <code>evalPrompt</code>. In caso di successo imposta <code>results[i].data</code> (una variant per i sum type) e il JSON su <code>output</code> così lo step successivo vede testo strutturato. Un extract fallito marca lo step <code>success: false</code>, lo elenca in <code>failed</code> e salta i dipendenti. Un <code>out</code> sconosciuto fallisce l'intero piano prima di qualsiasi <code>think()</code>. Un fixture salta <code>think()</code> per quello step anche se <code>plan.think</code> è true. Con <code>plan.think: false</code> e <code>out</code> ma senza fixture, lo step fallisce (<code>no fixture</code>).</p>
+        <pre><code data-run="true" data-expect="true">var team = agents.team([
+    { name: "Writer", role: "programmer", instructions: "Write small diffs." },
+    { name: "Reviewer", role: "reviewer", instructions: "Find bugs." }
+], graph directed {
+    nodes: ["Writer", "Reviewer"],
+    edges: [{ from: "Writer", to: "Reviewer", rel: "handoff" }]
+});
+
+var blocked = executePlan({
+    steps: [
+        { id: "review", description: "Review first", role: "Reviewer" },
+        { id: "write", description: "Write after", role: "Writer", dependsOn: ["review"] }
+    ]
+}, team);
+print(blocked.error != null);</code></pre>
+        <pre><code data-run="true" data-expect="3\n0\n2\nrewrite">var reviewTeam = agents.team([
+    { name: "Writer", role: "programmer", instructions: "Write small diffs." },
+    { name: "Reviewer", role: "reviewer", instructions: "Find bugs." }
+], graph directed {
+    nodes: ["Writer", "Reviewer"],
+    edges: [
+        { from: "Writer", to: "Reviewer", rel: "review" },
+        { from: "Reviewer", to: "Writer", rel: "reject" }
+    ]
+});
+
+var rejected = executePlan({
+    think: false,
+    steps: [
+        { id: "write", description: "Write comments", role: "Writer" },
+        { id: "review", description: "Review the draft", role: "Reviewer", dependsOn: ["write"], approved: false },
+        { id: "rewrite", description: "Fix the draft", role: "Writer", dependsOn: ["review"] }
+    ]
+}, reviewTeam);
+print(rejected.completed.length);
+print(rejected.skipped.length);
+
+var approved = executePlan({
+    think: false,
+    steps: [
+        { id: "write", description: "Write comments", role: "Writer" },
+        { id: "review", description: "Review the draft", role: "Reviewer", dependsOn: ["write"] },
+        { id: "rewrite", description: "Fix the draft", role: "Writer", dependsOn: ["review"] }
+    ]
+}, reviewTeam);
+print(approved.completed.length);
+print(approved.skipped[0]);</code></pre>
+        <pre><code data-run="true" data-expect="2\na.malda\nwrite\nreview">schema DraftCode { path: string; summary: string; }
+
+var outTeam = agents.team([
+    { name: "Writer", role: "programmer", instructions: "Write small diffs." },
+    { name: "Reviewer", role: "reviewer", instructions: "Find bugs." }
+], graph directed {
+    nodes: ["Writer", "Reviewer"],
+    edges: [{ from: "Writer", to: "Reviewer", rel: "handoff" }]
+});
+
+var typed = executePlan({
+    think: false,
+    steps: [
+        { id: "write", description: "Write comments", role: "Writer", out: "DraftCode", fixture: { path: "a.malda", summary: "add comments" } },
+        { id: "review", description: "Review the draft", role: "Reviewer", dependsOn: ["write"] }
+    ]
+}, outTeam);
+print(typed.completed.length);
+print(typed.results[0].data.path);
+
+var badOut = executePlan({
+    think: false,
+    steps: [
+        { id: "write", description: "Write comments", role: "Writer", out: "DraftCode", fixture: { path: 1, summary: "nope" } },
+        { id: "review", description: "Review the draft", role: "Reviewer", dependsOn: ["write"] }
+    ]
+}, outTeam);
+print(badOut.failed[0]);
+print(badOut.skipped[0]);</code></pre>
+        <h3 id="team-decompose">19.17.7 <code>decomposeTask</code> con un team</h3>
+        <p><code>decomposeTask(instruction, client?, team?)</code> o <code>team.decompose(instruction, client?)</code> mette nomi, kind, ruoli, istruzioni e relazioni dei membri nel prompt del decompositore. Ogni step generato deve impostare <code>role</code> sul nome di un membro. I piani senza <code>role</code> o con hop fuori grafo vengono rifiutati. Il secondo argomento può essere un client LLM o il team (se il team è il secondo argomento, per la chiamata di decompose si usa l'LLM locale di default).</p>
+        <p>Questo percorso chiama un LLM. Preferisci un piano scritto sull'host più <code>plan.think: false</code> quando ti serve un golden offline.</p>
+        <h3 id="team-examples">19.17.8 Golden offline</h3>
+        <p>Questi esempi non fanno chiamate LLM:</p>
+        <ul>
+            <li><code>Examples/Agents/agent_team_graph.malda</code> — spec + grafo + contract</li>
+            <li><code>Examples/Agents/agent_team_kinds.malda</code> — <code>kind</code> specializzati</li>
+            <li><code>Examples/Agents/agent_team_plan.malda</code> — hop illegale rifiutato prima di <code>think()</code></li>
+            <li><code>Examples/Agents/agent_team_handoff_run.malda</code> — <code>handoff</code> solo validazione</li>
+            <li><code>Examples/Agents/agent_team_review.malda</code> — <code>review</code> / <code>reject</code> tipizzati</li>
+            <li><code>Examples/Agents/agent_team_plan_verdict.malda</code> — diramazione <code>approved</code> vs <code>reject</code></li>
+            <li><code>Examples/Agents/agent_team_consult.malda</code> — <code>consult</code> tipizzato</li>
+            <li><code>Examples/Agents/agent_team_plan_out.malda</code> — <code>step.out</code> + <code>fixture</code></li>
+        </ul>
+        <p>Few-shot per gli agenti: <code>docs/llm/few-shot/34_agents_team.malda</code> fino a <code>41_agents_plan_out.malda</code>. La topologia statica del team (grafi / plan letterali) è anche segnalata come <code>malda-agents</code> da <code>malda check</code> — vedi <a href="24-agentic-runs.html">24.10</a>.</p>
+        <div class="see-also">
+            <h3>Vedi anche</h3>
+            <ul>
+                <li><a href="15-graphs.html">15. Grafi</a> — letterali diretti e chiavi extra sugli archi</li>
+                <li><a href="#structured-task-planning">19.13 Pianificazione strutturata dei task</a> — forma del piano, <code>submit_plan</code> / <code>update_plan</code> / <code>mark_step</code></li>
+                <li><a href="#multi-agent-orchestration">19.16 Orchestrazione multi-agente</a> — loop supervisore con <code>addSubAgent</code></li>
+                <li><a href="10-prompts.html">10. Prompt</a> — <code>agent.think</code></li>
+                <li><a href="24-agentic-runs.html">24. Esecuzioni agentiche</a> — check <code>malda-agents</code> sul team, journal, <code>AgentError</code></li>
+            </ul>
+        </div>
+        <h2 id="using-agents-with-actors">19.18 Usare gli agenti con gli actor</h2>
+        <p>Agenti e actor sono funzionalità complementari in MALDA. Gli agenti sono classi pensate per interazioni AI sincrone, mentre gli actor offrono elaborazione concorrente basata su messaggi. Combinarli abilita pattern potenti per i sistemi AI distribuiti.</p>
+        
+        <div class="info-box">
+            <strong>Scelta di progetto:</strong> Gli agenti sono implementati come classi e non come actor nativi perché:
+            <ul>
+                <li>L'uso più comune degli agenti è sincrono e lineare</li>
+                <li>L'esecuzione dei tool è naturalmente sincrona</li>
+                <li>Gli agenti si possono memorizzare facilmente nello stato di un actor quando serve la concorrenza</li>
+                <li>Così si ha flessibilità senza imporre la complessità degli actor nei casi semplici</li>
+            </ul>
+        </div>
+
+        <h3>Agente come stato dell'actor</h3>
+        <p>Il pattern più comune è memorizzare un'istanza di agente come campo di un actor. Così l'actor può usare le capacità AI mantenendo stato isolato ed elaborazione concorrente:</p>
+        <pre><code>actor AIAssistant {
+    var agent;
+    var conversationHistory = [];
+    
+    function AIAssistant(client) {
+        // Create an agent and store it in actor state
+        agent = new Agent(
+            "Assistant",
+            "helpful assistant",
+            "You help users with their questions.",
+            client
+        );
+    }
+    
+    on ask(question) {
+        // Use the agent to process questions
+        var response = agent.think(question);
+        append(conversationHistory, question);
+        append(conversationHistory, response.content);
+        print(response.content);
+    }
+    
+    on getHistory() {
+        print(conversationHistory);
+    }
+}
+
+// Spawn multiple AI assistants with isolated state
+var client = new OpenRouterClient();
+var assistant1 = spawn AIAssistant(client);
+var assistant2 = spawn AIAssistant(client);
+
+send assistant1.ask("What is 2+2?");
+send assistant2.ask("What is the weather?");</code></pre>
+
+        <h3>Orchestrazione concorrente di agenti</h3>
+        <p>Gli actor abilitano l'elaborazione davvero concorrente di più agenti. Gli agenti sono sincroni, ma avvolgerli in actor consente l'esecuzione in parallelo:</p>
+        <pre><code>actor CodingAgentActor {
+    var agent;
+    var taskQueue = [];
+    
+    function CodingAgentActor(client, workingDir) {
+        agent = new CodingAgent(
+            "Coder",
+            "software engineer",
+            "You write clean, efficient code.",
+            client,
+            workingDir
+        );
+    }
+    
+    on processTask(task) {
+        var result = agent.think(task);
+        print($"Task completed: {result.content}");
+    }
+}
+
+// Spawn multiple coding agents for parallel processing
+var client = new OpenRouterClient();
+var agent1 = spawn CodingAgentActor(client, "./project1");
+var agent2 = spawn CodingAgentActor(client, "./project2");
+var agent3 = spawn CodingAgentActor(client, "./project3");
+
+// Send tasks concurrently - all process in parallel
+send agent1.processTask("Refactor the user authentication module");
+send agent2.processTask("Add error handling to the API");
+send agent3.processTask("Write unit tests for the database layer");</code></pre>
+
+        <h3>Sistema di actor multi-agente</h3>
+        <p>Puoi orchestrare più agenti specializzati all'interno di un singolo actor per creare workflow complessi:</p>
+        <pre><code>actor AgentOrchestrator {
+    var coderAgent;
+    var reviewerAgent;
+    var testerAgent;
+    
+    function AgentOrchestrator(client) {
+        coderAgent = new CodingAgent("Coder", "developer", "Write clean code.", client);
+        reviewerAgent = new Agent("Reviewer", "code reviewer", "Review code for quality.", client);
+        testerAgent = new Agent("Tester", "QA engineer", "Write comprehensive tests.", client);
+    }
+    
+    on develop(feature) {
+        // Step 1: Code
+        var code = coderAgent.think($"Write code for: {feature}");
+        
+        // Step 2: Review
+        var review = reviewerAgent.think($"Review this code: {code.content}");
+        
+        // Step 3: Test
+        var tests = testerAgent.think($"Write tests for: {code.content}");
+        
+        return {
+            "code": code.content,
+            "review": review.content,
+            "tests": tests.content
+        };
+    }
+}
+
+var client = new OpenRouterClient();
+var orchestrator = spawn AgentOrchestrator(client);
+send orchestrator.develop("User authentication system");</code></pre>
+
+        <h3>Persistenza dello stato dell'agente tramite actor</h3>
+        <p>Gli actor possono gestire e persistere lo stato della conversazione dell'agente, abilitando sessioni di agente di lunga durata:</p>
+        <pre><code>actor AgentStateManager {
+    var agents = {};  // Dictionary of agent instances
+    var conversations = {};  // Conversation history per agent
+    
+    on createAgent(name, role, instructions, client) {
+        var agent = new Agent(name, role, instructions, client);
+        agents[name] = agent;
+        conversations[name] = [];
+    }
+    
+    on queryAgent(agentName, question) {
+        if (has(agents, agentName)) {
+            var agent = agents[agentName];
+            var response = agent.think(question);
+            append(conversations[agentName], {
+                "question": question,
+                "answer": response.content
+            });
+            return response.content;
+        }
+        return "Agent not found";
+    }
+    
+    on getHistory(agentName) {
+        return conversations[agentName];
+    }
+}
+
+var client = new OpenRouterClient();
+var stateManager = spawn AgentStateManager();
+send stateManager.createAgent("Helper", "assistant", "You help users", client);
+
+send stateManager.queryAgent("Helper", "What is MALDA?");</code></pre>
+
+        <h3>Vantaggi nel combinare agenti e actor</h3>
+        <ul>
+            <li><strong>Concorrenza:</strong> Più agenti possono elaborare i task in parallelo senza bloccarsi</li>
+            <li><strong>Isolamento dello stato:</strong> Ogni actor mantiene la propria istanza di agente e la cronologia della conversazione</li>
+            <li><strong>Scalabilità:</strong> Puoi fare spawn di molti actor-agente per l'elaborazione AI distribuita</li>
+            <li><strong>Tolleranza ai guasti:</strong> Se un actor-agente fallisce, gli altri continuano in modo indipendente</li>
+            <li><strong>Coordinamento basato su messaggi:</strong> Usa il messaging degli actor per coordinare i workflow degli agenti</li>
+            <li><strong>Sessioni di lunga durata:</strong> Gli actor possono mantenere lo stato dell'agente attraverso più interazioni</li>
+        </ul>
+
+        <div class="see-also">
+            <h3>Vedi anche</h3>
+            <ul>
+                <li><a href="18-actors.html">18. Actor</a> - Modello ad actor e message passing</li>
+                <li><a href="18-actors.html#actor-state-isolation">18.5 Isolamento dello stato degli actor</a> - Capire lo stato degli actor</li>
+            </ul>
+        </div>
+
+        <div class="nav-footer">
+            <a href="18-actors.html">← Precedente: 18. Actor</a>
+            <a href="20-graph-memory.html">Successivo: 20. GraphMemory→</a>
+        </div>
+
+        <footer>
+            <p>Copyright (c) 2026 Andrea Maldini. Licensed under the <a href="https://opensource.org/license/mit">MIT License</a> or the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>, a tua scelta.</p>
+        </footer>
+    </main>
+    <script src="../malda-highlight.js"></script>
+    <script src="../navigation.js"></script>
+</body>
+</html>

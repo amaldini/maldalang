@@ -1,0 +1,9 @@
+function add(a, b) {
+    return a + b;
+}
+
+var result1 = add(5, 3);
+io.print($"5 + 3 = {result1}");
+
+var result2 = add(10, 2);
+io.print($"10 + 2 = {result2}");

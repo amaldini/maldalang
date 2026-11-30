@@ -1,0 +1,842 @@
+﻿const MaldaApp = (() => {
+    if (typeof globalThis.mlRuntime === "undefined") {
+        throw new Error("mlRuntime is not available. Include malda-js-runtime.js before running generated MALDA JavaScript.");
+    }
+    const mlRuntime = globalThis.mlRuntime;
+    const __maldaAdd = mlRuntime.add, __maldaFormat = mlRuntime.formatValue, __maldaFloat = mlRuntime.coerceToFloat;
+    const __maldaGetIndex = mlRuntime.getIndex, __maldaSetIndex = mlRuntime.setIndex, __maldaDivide = mlRuntime.divide, __maldaModulo = mlRuntime.modulo;
+    const __maldaBufGet = mlRuntime.bufGet, __maldaBufSet = mlRuntime.bufSet;
+
+    function main() {
+        let vertexShader = "varying vec2 vUv;\n\nvoid main() {\n    vUv = uv;\n    gl_Position = vec4(position.xy, 0.0, 1.0);\n}\n";
+        let fragmentShader = "varying vec2 vUv;\nconst float EPSILON = 0.0015;\nconst float BALL_R = 0.075;\nconst float TABLE_HX = 1.85;\nconst float TABLE_HZ = 0.925;\nconst float RAIL_T = 0.13;\nconst float POCKET_R = 0.12;\nuniform vec2 uResolution;\nuniform vec3 uCamPos;\nuniform vec3 uCamForward;\nuniform vec3 uCamRight;\nuniform vec3 uCamUp;\nuniform vec3 uLightPos;\nuniform float uTanHalf;\nuniform float uAspect;\nuniform vec3 uBall0;\nuniform vec3 uBall1;\nuniform vec3 uBall2;\nuniform vec3 uBall3;\nuniform vec3 uBall4;\nuniform vec3 uBall5;\nuniform vec3 uBall6;\nuniform vec3 uBall7;\nuniform vec3 uBall8;\nuniform vec3 uBall9;\nuniform vec3 uBall10;\nuniform vec3 uBall11;\nuniform vec3 uBall12;\nuniform vec3 uBall13;\nuniform vec3 uBall14;\nuniform vec3 uBall15;\nuniform vec3 uCueCenter;\nuniform vec3 uCueHalf;\nuniform float uCueAngle;\nuniform float uCueOn;\nuniform vec3 uAimDir;\nuniform vec3 uAimMark;\nuniform float uAimOn;\n\nfloat hitSphere(vec3 center, float radius, vec3 origin, vec3 dir) {\n    vec3 oc = (origin - center);\n    float a = dot(dir, dir);\n    float b = dot(oc, dir);\n    float c = (dot(oc, oc) - (radius * radius));\n    float disc = ((b * b) - (a * c));\n    if ((disc < 0.0))\n    {\n        return (-1.0);\n    }\n    float root = sqrt(disc);\n    float t = (((-b) - root) / a);\n    if ((t > EPSILON))\n    {\n        return t;\n    }\n    t = (((-b) + root) / a);\n    if ((t > EPSILON))\n    {\n        return t;\n    }\n    return (-1.0);\n}\n\nfloat hitBox(vec3 bmin, vec3 bmax, vec3 origin, vec3 dir) {\n    vec3 inv = (vec3(1.0, 1.0, 1.0) / dir);\n    vec3 t0 = ((bmin - origin) * inv);\n    vec3 t1 = ((bmax - origin) * inv);\n    vec3 tmin = min(t0, t1);\n    vec3 tmax = max(t0, t1);\n    float tEnter = max(max(tmin.x, tmin.y), tmin.z);\n    float tExit = min(min(tmax.x, tmax.y), tmax.z);\n    if ((tExit < tEnter))\n    {\n        return (-1.0);\n    }\n    if ((tEnter > EPSILON))\n    {\n        return tEnter;\n    }\n    if ((tExit > EPSILON))\n    {\n        return tExit;\n    }\n    return (-1.0);\n}\n\nvec3 boxNormal(vec3 bmin, vec3 bmax, vec3 p) {\n    vec3 c = ((bmin + bmax) * 0.5);\n    vec3 d = ((p - c) / max((bmax - bmin), vec3(EPSILON, EPSILON, EPSILON)));\n    vec3 ad = abs(d);\n    if (((ad.x > ad.y) && (ad.x > ad.z)))\n    {\n        return vec3(sign(d.x), 0.0, 0.0);\n    }\n    if ((ad.y > ad.z))\n    {\n        return vec3(0.0, sign(d.y), 0.0);\n    }\n    return vec3(0.0, 0.0, sign(d.z));\n}\n\nfloat hitBoxRotated(vec3 center, vec3 halfSize, float angle, vec3 origin, vec3 dir) {\n    float ca = cos(angle);\n    float sa = sin(angle);\n    vec3 o = (origin - center);\n    vec3 oLocal = vec3(((ca * o.x) + (sa * o.z)), o.y, (((-sa) * o.x) + (ca * o.z)));\n    vec3 dLocal = vec3(((ca * dir.x) + (sa * dir.z)), dir.y, (((-sa) * dir.x) + (ca * dir.z)));\n    return hitBox((-halfSize), halfSize, oLocal, dLocal);\n}\n\nvec3 boxNormalRotated(vec3 center, vec3 halfSize, float angle, vec3 p) {\n    float ca = cos(angle);\n    float sa = sin(angle);\n    vec3 o = (p - center);\n    vec3 pLocal = vec3(((ca * o.x) + (sa * o.z)), o.y, (((-sa) * o.x) + (ca * o.z)));\n    vec3 nLocal = boxNormal((-halfSize), halfSize, pLocal);\n    return vec3(((ca * nLocal.x) - (sa * nLocal.z)), nLocal.y, ((sa * nLocal.x) + (ca * nLocal.z)));\n}\n\nfloat hitCylinder(vec3 center, float radius, float y0, float y1, vec3 origin, vec3 dir) {\n    float ocx = (origin.x - center.x);\n    float ocz = (origin.z - center.z);\n    float a = ((dir.x * dir.x) + (dir.z * dir.z));\n    float b = ((ocx * dir.x) + (ocz * dir.z));\n    float c = (((ocx * ocx) + (ocz * ocz)) - (radius * radius));\n    float tBest = (-1.0);\n    if ((abs(a) > EPSILON))\n    {\n        float disc = ((b * b) - (a * c));\n        if ((disc >= 0.0))\n        {\n            float root = sqrt(disc);\n            float t = (((-b) - root) / a);\n            float y = (origin.y + (dir.y * t));\n            if ((((t > EPSILON) && (y >= y0)) && (y <= y1)))\n            {\n                tBest = t;\n            }\n            t = (((-b) + root) / a);\n            y = (origin.y + (dir.y * t));\n            if (((((t > EPSILON) && (y >= y0)) && (y <= y1)) && ((tBest < 0.0) || (t < tBest))))\n            {\n                tBest = t;\n            }\n        }\n    }\n    if ((abs(dir.y) > EPSILON))\n    {\n        float tCap = ((y0 - origin.y) / dir.y);\n        float qx = ((origin.x + (dir.x * tCap)) - center.x);\n        float qz = ((origin.z + (dir.z * tCap)) - center.z);\n        if ((((tCap > EPSILON) && (((qx * qx) + (qz * qz)) <= (radius * radius))) && ((tBest < 0.0) || (tCap < tBest))))\n        {\n            tBest = tCap;\n        }\n        tCap = ((y1 - origin.y) / dir.y);\n        qx = ((origin.x + (dir.x * tCap)) - center.x);\n        qz = ((origin.z + (dir.z * tCap)) - center.z);\n        if ((((tCap > EPSILON) && (((qx * qx) + (qz * qz)) <= (radius * radius))) && ((tBest < 0.0) || (tCap < tBest))))\n        {\n            tBest = tCap;\n        }\n    }\n    return tBest;\n}\n\nvec3 cylinderNormal(vec3 center, float radius, float y0, float y1, vec3 p) {\n    vec3 radial = vec3((p.x - center.x), 0.0, (p.z - center.z));\n    float dr = abs((length(radial) - radius));\n    float dy0 = abs((p.y - y0));\n    float dy1 = abs((p.y - y1));\n    if (((dy0 < dr) && (dy0 <= dy1)))\n    {\n        return vec3(0.0, (-1.0), 0.0);\n    }\n    if ((dy1 < dr))\n    {\n        return vec3(0.0, 1.0, 0.0);\n    }\n    return normalize(radial);\n}\n\nvec3 pocketCenter(int index) {\n    if ((index == 0))\n    {\n        return vec3((-TABLE_HX), 0.0, (-TABLE_HZ));\n    }\n    if ((index == 1))\n    {\n        return vec3((-TABLE_HX), 0.0, TABLE_HZ);\n    }\n    if ((index == 2))\n    {\n        return vec3(TABLE_HX, 0.0, (-TABLE_HZ));\n    }\n    if ((index == 3))\n    {\n        return vec3(TABLE_HX, 0.0, TABLE_HZ);\n    }\n    if ((index == 4))\n    {\n        return vec3(0.0, 0.0, (-TABLE_HZ));\n    }\n    return vec3(0.0, 0.0, TABLE_HZ);\n}\n\nbool inPocketXZ(vec3 p) {\n    int i = 0;\n    while ((i < 6))\n    {\n        vec3 c = pocketCenter(i);\n        float dx = (p.x - c.x);\n        float dz = (p.z - c.z);\n        if ((((dx * dx) + (dz * dz)) <= (POCKET_R * POCKET_R)))\n        {\n            return true;\n        }\n        i = (i + 1);\n    }\n    return false;\n}\n\nvec3 ballCenter(int index) {\n    if ((index == 0))\n    {\n        return uBall0;\n    }\n    if ((index == 1))\n    {\n        return uBall1;\n    }\n    if ((index == 2))\n    {\n        return uBall2;\n    }\n    if ((index == 3))\n    {\n        return uBall3;\n    }\n    if ((index == 4))\n    {\n        return uBall4;\n    }\n    if ((index == 5))\n    {\n        return uBall5;\n    }\n    if ((index == 6))\n    {\n        return uBall6;\n    }\n    if ((index == 7))\n    {\n        return uBall7;\n    }\n    if ((index == 8))\n    {\n        return uBall8;\n    }\n    if ((index == 9))\n    {\n        return uBall9;\n    }\n    if ((index == 10))\n    {\n        return uBall10;\n    }\n    if ((index == 11))\n    {\n        return uBall11;\n    }\n    if ((index == 12))\n    {\n        return uBall12;\n    }\n    if ((index == 13))\n    {\n        return uBall13;\n    }\n    if ((index == 14))\n    {\n        return uBall14;\n    }\n    return uBall15;\n}\n\nvec3 ballSolidColor(int index) {\n    if ((index == 0))\n    {\n        return vec3(0.93000000000000005, 0.93000000000000005, 0.90000000000000002);\n    }\n    int hue = index;\n    if ((index >= 9))\n    {\n        hue = (index - 8);\n    }\n    if ((hue == 8))\n    {\n        return vec3(0.050000000000000003, 0.050000000000000003, 0.059999999999999998);\n    }\n    if ((hue == 1))\n    {\n        return vec3(0.94999999999999996, 0.78000000000000003, 0.12);\n    }\n    if ((hue == 2))\n    {\n        return vec3(0.12, 0.28000000000000003, 0.81999999999999995);\n    }\n    if ((hue == 3))\n    {\n        return vec3(0.83999999999999997, 0.10000000000000001, 0.12);\n    }\n    if ((hue == 4))\n    {\n        return vec3(0.41999999999999998, 0.16, 0.62);\n    }\n    if ((hue == 5))\n    {\n        return vec3(0.92000000000000004, 0.41999999999999998, 0.080000000000000002);\n    }\n    if ((hue == 6))\n    {\n        return vec3(0.080000000000000002, 0.47999999999999998, 0.17999999999999999);\n    }\n    return vec3(0.52000000000000002, 0.080000000000000002, 0.16);\n}\n\nfloat sdBox2(vec2 p, vec2 halfSize) {\n    vec2 q = (abs(p) - halfSize);\n    return (length(max(q, vec2(0.0, 0.0))) + min(max(q.x, q.y), 0.0));\n}\n\nfloat digitSdf(vec2 p, int d) {\n    float a = sdBox2((p - vec2(0.0, 1.1200000000000001)), vec2(0.35999999999999999, 0.11));\n    float b = sdBox2((p - vec2(0.40000000000000002, 0.56000000000000005)), vec2(0.11, 0.38));\n    float c = sdBox2((p - vec2(0.40000000000000002, (-0.56000000000000005))), vec2(0.11, 0.38));\n    float e = sdBox2((p - vec2((-0.40000000000000002), (-0.56000000000000005))), vec2(0.11, 0.38));\n    float f = sdBox2((p - vec2((-0.40000000000000002), 0.56000000000000005)), vec2(0.11, 0.38));\n    float g = sdBox2((p - vec2(0.0, 0.0)), vec2(0.35999999999999999, 0.11));\n    float bottom = sdBox2((p - vec2(0.0, (-1.1200000000000001))), vec2(0.35999999999999999, 0.11));\n    float dist = 100.0;\n    if (((((((((d == 0) || (d == 2)) || (d == 3)) || (d == 5)) || (d == 6)) || (d == 7)) || (d == 8)) || (d == 9)))\n    {\n        dist = min(dist, a);\n    }\n    if (((((((((d == 0) || (d == 1)) || (d == 2)) || (d == 3)) || (d == 4)) || (d == 7)) || (d == 8)) || (d == 9)))\n    {\n        dist = min(dist, b);\n    }\n    if ((((((((((d == 0) || (d == 1)) || (d == 3)) || (d == 4)) || (d == 5)) || (d == 6)) || (d == 7)) || (d == 8)) || (d == 9)))\n    {\n        dist = min(dist, c);\n    }\n    if ((((((((d == 0) || (d == 2)) || (d == 3)) || (d == 5)) || (d == 6)) || (d == 8)) || (d == 9)))\n    {\n        dist = min(dist, bottom);\n    }\n    if (((((d == 0) || (d == 2)) || (d == 6)) || (d == 8)))\n    {\n        dist = min(dist, e);\n    }\n    if (((((((d == 0) || (d == 4)) || (d == 5)) || (d == 6)) || (d == 8)) || (d == 9)))\n    {\n        dist = min(dist, f);\n    }\n    if ((((((((d == 2) || (d == 3)) || (d == 4)) || (d == 5)) || (d == 6)) || (d == 8)) || (d == 9)))\n    {\n        dist = min(dist, g);\n    }\n    return dist;\n}\n\nfloat numberSdf(vec2 p, int value) {\n    if ((value < 10))\n    {\n        return digitSdf((p * vec2(2.3500000000000001, 1.95)), value);\n    }\n    int ones = (value - 10);\n    float left = digitSdf(((p - vec2((-0.14000000000000001), 0.0)) * vec2(3.3999999999999999, 2.6000000000000001)), 1);\n    float right = digitSdf(((p - vec2(0.14999999999999999, 0.0)) * vec2(3.3999999999999999, 2.6000000000000001)), ones);\n    return min(left, right);\n}\n\nvec2 stampUv(vec3 normal, vec3 stampDir) {\n    vec3 n = normalize(stampDir);\n    float d = dot(normal, n);\n    if ((d < 0.40000000000000002))\n    {\n        return vec2(100.0, 100.0);\n    }\n    vec3 up = vec3(0.0, 1.0, 0.0);\n    if ((abs(dot(n, up)) > 0.92000000000000004))\n    {\n        up = vec3(1.0, 0.0, 0.0);\n    }\n    vec3 tangent = normalize(cross(up, n));\n    vec3 bitangent = cross(n, tangent);\n    vec3 offset = (normal - (n * d));\n    return vec2(dot(offset, tangent), dot(offset, bitangent));\n}\n\nvec3 applyBallNumber(vec3 base, int index, vec3 normal) {\n    if ((index <= 0))\n    {\n        return base;\n    }\n    vec3 toCam = normalize((uCamPos - ballCenter(index)));\n    vec2 uv = stampUv(normal, toCam);\n    float r = length(uv);\n    if ((r > 0.57999999999999996))\n    {\n        return base;\n    }\n    vec3 badge = vec3(0.95999999999999996, 0.95999999999999996, 0.93999999999999995);\n    vec3 ink = vec3(0.02, 0.02, 0.029999999999999999);\n    if ((r > 0.5))\n    {\n        return mix(badge, base, clamp(((r - 0.5) / 0.080000000000000002), 0.0, 1.0));\n    }\n    float dgt = numberSdf(uv, index);\n    if ((dgt < 0.0))\n    {\n        return ink;\n    }\n    if ((dgt < 0.012))\n    {\n        return mix(ink, badge, (dgt / 0.012));\n    }\n    return badge;\n}\n\nvec3 ballAlbedo(int index, vec3 normal) {\n    vec3 solid = ballSolidColor(index);\n    vec3 base = solid;\n    if (((index >= 9) && (abs(normal.y) > 0.41999999999999998)))\n    {\n        base = vec3(0.93000000000000005, 0.93000000000000005, 0.90000000000000002);\n    }\n    return applyBallNumber(base, index, normal);\n}\n\nbool considerHit(float t, float tHit) {\n    return ((t > 0.0) && (t < tHit));\n}\n\nbool closestHit(vec3 origin, vec3 dir, float tMax, out float tHit, out int kind, out int index, out int material, out vec3 normal, out vec3 albedo) {\n    tHit = tMax;\n    kind = 0;\n    index = (-1);\n    material = 0;\n    normal = vec3(0.0, 1.0, 0.0);\n    albedo = vec3(0.0);\n    int i = 0;\n    while ((i < 16))\n    {\n        vec3 center = ballCenter(i);\n        if ((center.y > 0.0))\n        {\n            float tBall = hitSphere(center, BALL_R, origin, dir);\n            if (considerHit(tBall, tHit))\n            {\n                tHit = tBall;\n                kind = 1;\n                index = i;\n            }\n        }\n        i = (i + 1);\n    }\n    if ((uCueOn > 0.5))\n    {\n        float tCue = hitBoxRotated(uCueCenter, uCueHalf, uCueAngle, origin, dir);\n        if (considerHit(tCue, tHit))\n        {\n            tHit = tCue;\n            kind = 7;\n            index = 0;\n        }\n    }\n    int p = 0;\n    while ((p < 6))\n    {\n        vec3 pocket = pocketCenter(p);\n        float tPocket = hitCylinder(pocket, POCKET_R, (-0.22), 0.01, origin, dir);\n        if (considerHit(tPocket, tHit))\n        {\n            tHit = tPocket;\n            kind = 4;\n            index = p;\n        }\n        p = (p + 1);\n    }\n    float railY0 = 0.0;\n    float railY1 = 0.11;\n    float gap = 0.16;\n    float tRail = hitBox(vec3(((-TABLE_HX) + gap), railY0, TABLE_HZ), vec3((-gap), railY1, (TABLE_HZ + RAIL_T)), origin, dir);\n    if (considerHit(tRail, tHit))\n    {\n        tHit = tRail;\n        kind = 3;\n        index = 0;\n    }\n    tRail = hitBox(vec3(gap, railY0, TABLE_HZ), vec3((TABLE_HX - gap), railY1, (TABLE_HZ + RAIL_T)), origin, dir);\n    if (considerHit(tRail, tHit))\n    {\n        tHit = tRail;\n        kind = 3;\n        index = 1;\n    }\n    tRail = hitBox(vec3(((-TABLE_HX) + gap), railY0, ((-TABLE_HZ) - RAIL_T)), vec3((-gap), railY1, (-TABLE_HZ)), origin, dir);\n    if (considerHit(tRail, tHit))\n    {\n        tHit = tRail;\n        kind = 3;\n        index = 2;\n    }\n    tRail = hitBox(vec3(gap, railY0, ((-TABLE_HZ) - RAIL_T)), vec3((TABLE_HX - gap), railY1, (-TABLE_HZ)), origin, dir);\n    if (considerHit(tRail, tHit))\n    {\n        tHit = tRail;\n        kind = 3;\n        index = 3;\n    }\n    tRail = hitBox(vec3(TABLE_HX, railY0, ((-TABLE_HZ) + gap)), vec3((TABLE_HX + RAIL_T), railY1, (TABLE_HZ - gap)), origin, dir);\n    if (considerHit(tRail, tHit))\n    {\n        tHit = tRail;\n        kind = 3;\n        index = 4;\n    }\n    tRail = hitBox(vec3(((-TABLE_HX) - RAIL_T), railY0, ((-TABLE_HZ) + gap)), vec3((-TABLE_HX), railY1, (TABLE_HZ - gap)), origin, dir);\n    if (considerHit(tRail, tHit))\n    {\n        tHit = tRail;\n        kind = 3;\n        index = 5;\n    }\n    vec3 bodyMin = vec3(((-TABLE_HX) - RAIL_T), (-0.41999999999999998), ((-TABLE_HZ) - RAIL_T));\n    vec3 bodyMax = vec3((TABLE_HX + RAIL_T), (-0.002), (TABLE_HZ + RAIL_T));\n    float tBody = hitBox(bodyMin, bodyMax, origin, dir);\n    if (considerHit(tBody, tHit))\n    {\n        vec3 bodyHit = (origin + (dir * tBody));\n        if ((!inPocketXZ(bodyHit)))\n        {\n            tHit = tBody;\n            kind = 5;\n            index = 0;\n        }\n    }\n    if ((abs(dir.y) > EPSILON))\n    {\n        float tFelt = ((0.0 - origin.y) / dir.y);\n        if (((tFelt > EPSILON) && (tFelt < tHit)))\n        {\n            vec3 feltHit = (origin + (dir * tFelt));\n            if ((((abs(feltHit.x) <= TABLE_HX) && (abs(feltHit.z) <= TABLE_HZ)) && (!inPocketXZ(feltHit))))\n            {\n                tHit = tFelt;\n                kind = 2;\n                index = (-1);\n            }\n        }\n        float tFloor = (((-0.71999999999999997) - origin.y) / dir.y);\n        if (((tFloor > EPSILON) && (tFloor < tHit)))\n        {\n            tHit = tFloor;\n            kind = 6;\n            index = (-1);\n        }\n    }\n    if ((kind == 0))\n    {\n        return false;\n    }\n    vec3 hit = (origin + (dir * tHit));\n    if ((kind == 1))\n    {\n        vec3 center = ballCenter(index);\n        normal = ((hit - center) / BALL_R);\n        albedo = ballAlbedo(index, normal);\n        material = 1;\n    }\n    else\n    {\n        if ((kind == 7))\n        {\n            normal = boxNormalRotated(uCueCenter, uCueHalf, uCueAngle, hit);\n            albedo = vec3(0.78000000000000003, 0.52000000000000002, 0.23999999999999999);\n            material = 0;\n        }\n        else\n        {\n            if ((kind == 3))\n            {\n                if ((index == 0))\n                {\n                    normal = boxNormal(vec3(((-TABLE_HX) + gap), railY0, TABLE_HZ), vec3((-gap), railY1, (TABLE_HZ + RAIL_T)), hit);\n                }\n                else\n                {\n                    if ((index == 1))\n                    {\n                        normal = boxNormal(vec3(gap, railY0, TABLE_HZ), vec3((TABLE_HX - gap), railY1, (TABLE_HZ + RAIL_T)), hit);\n                    }\n                    else\n                    {\n                        if ((index == 2))\n                        {\n                            normal = boxNormal(vec3(((-TABLE_HX) + gap), railY0, ((-TABLE_HZ) - RAIL_T)), vec3((-gap), railY1, (-TABLE_HZ)), hit);\n                        }\n                        else\n                        {\n                            if ((index == 3))\n                            {\n                                normal = boxNormal(vec3(gap, railY0, ((-TABLE_HZ) - RAIL_T)), vec3((TABLE_HX - gap), railY1, (-TABLE_HZ)), hit);\n                            }\n                            else\n                            {\n                                if ((index == 4))\n                                {\n                                    normal = boxNormal(vec3(TABLE_HX, railY0, ((-TABLE_HZ) + gap)), vec3((TABLE_HX + RAIL_T), railY1, (TABLE_HZ - gap)), hit);\n                                }\n                                else\n                                {\n                                    normal = boxNormal(vec3(((-TABLE_HX) - RAIL_T), railY0, ((-TABLE_HZ) + gap)), vec3((-TABLE_HX), railY1, (TABLE_HZ - gap)), hit);\n                                }\n                            }\n                        }\n                    }\n                }\n                albedo = vec3(0.38, 0.17999999999999999, 0.080000000000000002);\n                material = 0;\n            }\n            else\n            {\n                if ((kind == 4))\n                {\n                    normal = cylinderNormal(pocketCenter(index), POCKET_R, (-0.22), 0.01, hit);\n                    albedo = vec3(0.029999999999999999, 0.029999999999999999, 0.035000000000000003);\n                    material = 0;\n                }\n                else\n                {\n                    if ((kind == 5))\n                    {\n                        normal = boxNormal(bodyMin, bodyMax, hit);\n                        albedo = vec3(0.28000000000000003, 0.13, 0.059999999999999998);\n                        material = 0;\n                    }\n                    else\n                    {\n                        if ((kind == 6))\n                        {\n                            normal = vec3(0.0, 1.0, 0.0);\n                            if ((dot(normal, dir) > 0.0))\n                            {\n                                normal = (-normal);\n                            }\n                            float check = mod((floor((hit.x * 1.3999999999999999)) + floor((hit.z * 1.3999999999999999))), 2.0);\n                            if ((check < 0.5))\n                            {\n                                albedo = vec3(0.10000000000000001, 0.089999999999999997, 0.080000000000000002);\n                            }\n                            else\n                            {\n                                albedo = vec3(0.059999999999999998, 0.055, 0.050000000000000003);\n                            }\n                            material = 0;\n                        }\n                        else\n                        {\n                            normal = vec3(0.0, 1.0, 0.0);\n                            if ((dot(normal, dir) > 0.0))\n                            {\n                                normal = (-normal);\n                            }\n                            albedo = vec3(0.070000000000000007, 0.35999999999999999, 0.16);\n                            float hx = abs(hit.x);\n                            float hz = abs(hit.z);\n                            if ((mod((floor(((hit.x + TABLE_HX) * 2.0)) + floor(((hit.z + TABLE_HZ) * 2.0))), 14.0) < 0.5))\n                            {\n                                albedo = (albedo * 0.81999999999999995);\n                            }\n                            if (((abs((hit.x + 0.62)) < 0.0080000000000000002) && (hz < (TABLE_HZ - 0.080000000000000002))))\n                            {\n                                albedo = vec3(0.78000000000000003, 0.78000000000000003, 0.62);\n                            }\n                            if ((length(vec2(hit.x, hit.z)) < 0.035000000000000003))\n                            {\n                                albedo = vec3(0.78000000000000003, 0.78000000000000003, 0.62);\n                            }\n                            if (((hx > (TABLE_HX - 0.029999999999999999)) || (hz > (TABLE_HZ - 0.029999999999999999))))\n                            {\n                                albedo = (albedo * 0.55000000000000004);\n                            }\n                            if ((uAimOn > 0.5))\n                            {\n                                vec2 toP = vec2((hit.x - uBall0.x), (hit.z - uBall0.z));\n                                float along = ((toP.x * uAimDir.x) + (toP.y * uAimDir.z));\n                                float perp = abs(((toP.x * uAimDir.z) - (toP.y * uAimDir.x)));\n                                if ((((along > (BALL_R + 0.01)) && (along < 2.3500000000000001)) && (perp < 0.010999999999999999)))\n                                {\n                                    albedo = mix(albedo, vec3(0.93999999999999995, 0.85999999999999999, 0.28000000000000003), 0.62);\n                                }\n                                float markR = length(vec2((hit.x - uAimMark.x), (hit.z - uAimMark.z)));\n                                if (((markR < 0.050000000000000003) && (markR > 0.028000000000000001)))\n                                {\n                                    albedo = mix(albedo, vec3(0.94999999999999996, 0.90000000000000002, 0.40000000000000002), 0.75);\n                                }\n                            }\n                            material = 0;\n                        }\n                    }\n                }\n            }\n        }\n    }\n    normal = normalize(normal);\n    return true;\n}\n\nbool inShadow(vec3 hit, vec3 normal) {\n    vec3 origin = (hit + (normal * 0.02));\n    vec3 toLight = (uLightPos - origin);\n    float lightDist = length(toLight);\n    if ((lightDist <= EPSILON))\n    {\n        return false;\n    }\n    vec3 dir = (toLight / lightDist);\n    float tHit = 0.0;\n    int kind = 0;\n    int index = 0;\n    int material = 0;\n    vec3 n = vec3(0.0);\n    vec3 albedo = vec3(0.0);\n    return closestHit(origin, dir, (lightDist - 0.050000000000000003), tHit, kind, index, material, n, albedo);\n}\n\nvec3 localShade(vec3 hit, vec3 normal, vec3 albedo, vec3 viewDir, bool glossy) {\n    vec3 toLight = (uLightPos - hit);\n    vec3 lightDir = normalize(toLight);\n    float diff = max(dot(normal, lightDir), 0.0);\n    float light = 0.16;\n    if ((!inShadow(hit, normal)))\n    {\n        light = (0.16 + (diff * 0.83999999999999997));\n        if (glossy)\n        {\n            vec3 halfV = normalize((lightDir + viewDir));\n            float spec = pow(max(dot(normal, halfV), 0.0), 72.0);\n            return ((albedo * light) + (vec3(spec, spec, spec) * 0.55000000000000004));\n        }\n    }\n    return (albedo * light);\n}\n\nvec3 shadeSky(vec3 dir) {\n    float t = clamp(((dir.y + 1.0) * 0.5), 0.0, 1.0);\n    return mix(vec3(0.16, 0.12, 0.10000000000000001), vec3(0.050000000000000003, 0.059999999999999998, 0.080000000000000002), t);\n}\n\nvec3 shadePrimary(vec3 origin, vec3 dir) {\n    float tHit = 0.0;\n    int kind = 0;\n    int index = 0;\n    int material = 0;\n    vec3 normal = vec3(0.0);\n    vec3 albedo = vec3(0.0);\n    if ((!closestHit(origin, dir, 1000000.0, tHit, kind, index, material, normal, albedo)))\n    {\n        return shadeSky(dir);\n    }\n    vec3 hit = (origin + (dir * tHit));\n    vec3 viewDir = normalize((uCamPos - hit));\n    return localShade(hit, normal, albedo, viewDir, (material == 1));\n}\n\nvec3 traceScene(vec3 origin, vec3 dir) {\n    float tHit = 0.0;\n    int kind = 0;\n    int index = 0;\n    int material = 0;\n    vec3 normal = vec3(0.0);\n    vec3 albedo = vec3(0.0);\n    if ((!closestHit(origin, dir, 1000000.0, tHit, kind, index, material, normal, albedo)))\n    {\n        return shadeSky(dir);\n    }\n    vec3 hit = (origin + (dir * tHit));\n    vec3 viewDir = normalize((origin - hit));\n    vec3 local = localShade(hit, normal, albedo, viewDir, (material == 1));\n    if ((material != 1))\n    {\n        return local;\n    }\n    float fresnel = (0.080000000000000002 + (0.62 * pow((1.0 - max((-dot(dir, normal)), 0.0)), 5.0)));\n    vec3 reflDir = reflect(dir, normal);\n    vec3 bounce = shadePrimary((hit + (normal * 0.02)), reflDir);\n    return mix(local, bounce, fresnel);\n}\n\nvoid main() {\n    vec2 ndc = ((vUv * 2.0) - 1.0);\n    vec3 dir = normalize(((uCamForward + (uCamRight * ((ndc.x * uAspect) * uTanHalf))) + (uCamUp * (ndc.y * uTanHalf))));\n    vec3 color = traceScene(uCamPos, dir);\n    gl_FragColor = vec4(sqrt(color), 1.0);\n}\n";
+        let root = mlRuntime.dom.query("#app");
+        if ((root == null))
+        {
+            mlRuntime.builtins.println("No #app container found.");
+        }
+        else
+        {
+            mlRuntime.dom.clear(root);
+            let heading = mlRuntime.dom.create("h1");
+            mlRuntime.dom.setText(heading, "MALDA GPU Billiards");
+            mlRuntime.dom.append(root, heading);
+            let hint = mlRuntime.dom.create("p");
+            mlRuntime.dom.setText(hint, "The cue stays locked on the white ball. Move the mouse around the cue ball to aim (A/D for fine aim). Hold click or Space on the table to charge, release to shoot. R reracks. Arrows orbit, C or Stop camera zeros orbit speed, [ ] or +/− zoom. Sliders set cushion e, ball e, and felt friction. Host MALDA steps 2D circle physics; the kernel only traces the uniforms.");
+            mlRuntime.dom.append(root, hint);
+            let status = mlRuntime.dom.create("p");
+            mlRuntime.dom.setText(status, "Move the mouse around the white ball, then hold click/Space to charge.");
+            mlRuntime.dom.append(root, status);
+            let powerLine = mlRuntime.dom.create("p");
+            mlRuntime.dom.setText(powerLine, "Power  [------------]   0%");
+            mlRuntime.dom.append(root, powerLine);
+            let controls = mlRuntime.dom.create("div");
+            mlRuntime.dom.html(controls, "<p><button type='button' id='stopOrbitBtn'>Stop camera</button> Zoom <input id='zoomRange' type='range' min='24' max='80' step='1' value='48'> Cushion e <input id='railRange' type='range' min='5' max='100' step='1' value='88'> Ball e <input id='ballRange' type='range' min='5' max='100' step='1' value='98'> Felt friction <input id='frictionRange' type='range' min='5' max='400' step='5' value='70'></p>");
+            mlRuntime.dom.append(root, controls);
+            let physLine = mlRuntime.dom.create("p");
+            mlRuntime.dom.setText(physLine, "Zoom 4.8   Cushion e 0.68   Ball e 0.92   Friction 1.65   Orbit 0.18");
+            mlRuntime.dom.append(root, physLine);
+            if ((!(mlRuntime.dom.query("#malda-autoplay") == null)))
+            {
+                let showcaseFit = mlRuntime.dom.create("style");
+                mlRuntime.dom.setText(showcaseFit, "#status{display:none!important}html,body{overflow:hidden;margin:0;background:#0b0a09}#app{min-height:0!important;background:#0b0a09}#app>p,#app>div{display:none!important}#app h1{margin:8px 12px 0;font-size:14px;font-weight:600;line-height:1.2}#app canvas{position:fixed!important;left:8px!important;top:32px!important;width:calc(100vw - 16px)!important;height:calc(100vh - 44px)!important;object-fit:contain;object-position:center center;background:#0b0a09}");
+                mlRuntime.dom.append(root, showcaseFit);
+            }
+            let stopOrbitBtn = mlRuntime.dom.query("#stopOrbitBtn");
+            let zoomRange = mlRuntime.dom.query("#zoomRange");
+            let railRange = mlRuntime.dom.query("#railRange");
+            let ballRange = mlRuntime.dom.query("#ballRange");
+            let frictionRange = mlRuntime.dom.query("#frictionRange");
+            let width = 960;
+            let height = 540;
+            let aspect = __maldaDivide(width, height);
+            let tanHalf = mlRuntime.math.tan(mlRuntime.math.degToRad(26));
+            let camRadius = 4.85;
+            let camAngle = 0.72;
+            let camSpeed = 0.18;
+            let camX = 0;
+            let camY = 3.05;
+            let camZ = 0;
+            let forwardX = 0;
+            let forwardY = 0;
+            let forwardZ = 1;
+            let rightX = 1;
+            let rightY = 0;
+            let rightZ = 0;
+            let upX = 0;
+            let upY = 1;
+            let upZ = 0;
+            let lightX = 0.35;
+            let lightY = 3.8;
+            let lightZ = 0.55;
+            let lastMouseX = (-1);
+            let lastMouseY = (-1);
+            let tableHX = 1.85;
+            let tableHZ = 0.925;
+            let ballR = 0.075;
+            let pocketR = 0.12;
+            let ballX = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+            let ballZ = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+            let ballVx = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+            let ballVz = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+            let ballLive = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1];
+            let aimAngle = 0;
+            let shotPower = 0.12;
+            let charging = false;
+            let autoplay = (!(mlRuntime.dom.query("#malda-autoplay") == null));
+            let demoClock = 0;
+            let aimMarkX = (-1.7);
+            let aimMarkZ = 0;
+            let aimMarkValid = false;
+            let rWasDown = false;
+            let cWasDown = false;
+            let pottedCount = 0;
+            let railRest = 0.88;
+            let ballRest = 0.98;
+            let feltFriction = 0.7;
+            let zoomAcc = 0;
+            function rangeInt(el, fallback) {
+                if ((el == null))
+                {
+                    return fallback;
+                }
+                return mlRuntime.coerceToInt(el.value);
+            }
+            function setRangeInt(el, n, lo, hi) {
+                if ((el == null))
+                {
+                    return;
+                }
+                if ((__maldaFloat(n) < __maldaFloat(lo)))
+                {
+                    n = lo;
+                }
+                if ((__maldaFloat(n) > __maldaFloat(hi)))
+                {
+                    n = hi;
+                }
+                el.value = __maldaFormat(mlRuntime.coerceToInt(n));
+            }
+            function nudgeRange(el, delta, lo, hi) {
+                setRangeInt(el, __maldaAdd(rangeInt(el, lo), delta), lo, hi);
+            }
+            function syncPlaySettings() {
+                camRadius = (__maldaFloat(rangeInt(zoomRange, 48)) / 10);
+                if ((camRadius < 2.4))
+                {
+                    camRadius = 2.4;
+                }
+                if ((camRadius > 8))
+                {
+                    camRadius = 8;
+                }
+                railRest = (__maldaFloat(rangeInt(railRange, 88)) / 100);
+                ballRest = (__maldaFloat(rangeInt(ballRange, 98)) / 100);
+                feltFriction = (__maldaFloat(rangeInt(frictionRange, 70)) / 100);
+                if ((railRest < 0.05))
+                {
+                    railRest = 0.05;
+                }
+                if ((railRest > 1))
+                {
+                    railRest = 1;
+                }
+                if ((ballRest < 0.05))
+                {
+                    ballRest = 0.05;
+                }
+                if ((ballRest > 1))
+                {
+                    ballRest = 1;
+                }
+                if ((feltFriction < 0.05))
+                {
+                    feltFriction = 0.05;
+                }
+                if ((feltFriction > 4))
+                {
+                    feltFriction = 4;
+                }
+            }
+            function onStopOrbit() {
+                camSpeed = 0;
+            }
+            if ((!(stopOrbitBtn == null)))
+            {
+                mlRuntime.dom.on(stopOrbitBtn, "click", onStopOrbit);
+            }
+            function rackX(index) {
+                if ((index === 0))
+                {
+                    return (-1.08);
+                }
+                let n = (__maldaFloat(index) - 1);
+                let row = 0;
+                let start = 0;
+                let count = 1;
+                while ((row < 5))
+                {
+                    if ((__maldaFloat(n) < (start + count)))
+                    {
+                        return (0.58 + ((row * ballR) * 1.7320508));
+                    }
+                    start = (start + count);
+                    count = (count + 1);
+                    row = (row + 1);
+                }
+                return 0.58;
+            }
+            function rackZ(index) {
+                if ((index === 0))
+                {
+                    return 0;
+                }
+                let n = (__maldaFloat(index) - 1);
+                let row = 0;
+                let start = 0;
+                let count = 1;
+                while ((row < 5))
+                {
+                    if ((__maldaFloat(n) < (start + count)))
+                    {
+                        let col = (__maldaFloat(n) - start);
+                        return ((col - (row * 0.5)) * (ballR * 2.02));
+                    }
+                    start = (start + count);
+                    count = (count + 1);
+                    row = (row + 1);
+                }
+                return 0;
+            }
+            function resetRack() {
+                let i = 0;
+                while ((__maldaFloat(i) < 16))
+                {
+                    __maldaSetIndex(ballX, i, rackX(i));
+                    __maldaSetIndex(ballZ, i, rackZ(i));
+                    __maldaSetIndex(ballVx, i, 0);
+                    __maldaSetIndex(ballVz, i, 0);
+                    __maldaSetIndex(ballLive, i, 1);
+                    i = (i + 1);
+                }
+                aimAngle = 0;
+                shotPower = 0.12;
+                charging = false;
+                aimMarkValid = false;
+                pottedCount = 0;
+            }
+            function pocketHit(x, z) {
+                let spots = [[(-tableHX), (-tableHZ)], [(-tableHX), tableHZ], [tableHX, (-tableHZ)], [tableHX, tableHZ], [0, (-tableHZ)], [0, tableHZ]];
+                let p = 0;
+                while ((__maldaFloat(p) < 6))
+                {
+                    let dx = (__maldaFloat(x) - __maldaFloat(__maldaGetIndex(__maldaGetIndex(spots, p), 0)));
+                    let dz = (__maldaFloat(z) - __maldaFloat(__maldaGetIndex(__maldaGetIndex(spots, p), 1)));
+                    if ((((dx * dx) + (dz * dz)) < ((pocketR + 0.02) * (pocketR + 0.02))))
+                    {
+                        return true;
+                    }
+                    p = (p + 1);
+                }
+                return false;
+            }
+            function ballsAreStill() {
+                let i = 0;
+                while ((__maldaFloat(i) < 16))
+                {
+                    if ((__maldaGetIndex(ballLive, i) === 1))
+                    {
+                        let speed = mlRuntime.math.sqrt(((__maldaFloat(__maldaGetIndex(ballVx, i)) * __maldaFloat(__maldaGetIndex(ballVx, i))) + (__maldaFloat(__maldaGetIndex(ballVz, i)) * __maldaFloat(__maldaGetIndex(ballVz, i)))));
+                        if ((speed > 0.04))
+                        {
+                            return false;
+                        }
+                    }
+                    i = (i + 1);
+                }
+                return true;
+            }
+            function potBall(i) {
+                if ((__maldaGetIndex(ballLive, i) === 0))
+                {
+                    return;
+                }
+                __maldaSetIndex(ballLive, i, 0);
+                __maldaSetIndex(ballVx, i, 0);
+                __maldaSetIndex(ballVz, i, 0);
+                if ((__maldaFloat(i) > 0))
+                {
+                    pottedCount = (pottedCount + 1);
+                }
+            }
+            function respawnCueIfNeeded() {
+                if ((__maldaGetIndex(ballLive, 0) === 1))
+                {
+                    return;
+                }
+                let cx = (-1.08);
+                let cz = 0;
+                let blocked = false;
+                let i = 1;
+                while ((__maldaFloat(i) < 16))
+                {
+                    if ((__maldaGetIndex(ballLive, i) === 1))
+                    {
+                        let dx = (__maldaFloat(__maldaGetIndex(ballX, i)) - cx);
+                        let dz = (__maldaFloat(__maldaGetIndex(ballZ, i)) - cz);
+                        if ((((dx * dx) + (dz * dz)) < ((ballR * 2.2) * (ballR * 2.2))))
+                        {
+                            blocked = true;
+                        }
+                    }
+                    i = (i + 1);
+                }
+                if (mlRuntime.isTruthy(blocked))
+                {
+                    cx = (-0.7);
+                }
+                __maldaSetIndex(ballX, 0, cx);
+                __maldaSetIndex(ballZ, 0, cz);
+                __maldaSetIndex(ballVx, 0, 0);
+                __maldaSetIndex(ballVz, 0, 0);
+                __maldaSetIndex(ballLive, 0, 1);
+            }
+            function collideBalls() {
+                let i = 0;
+                while ((__maldaFloat(i) < 16))
+                {
+                    if ((__maldaGetIndex(ballLive, i) === 1))
+                    {
+                        let j = (i + 1);
+                        while ((__maldaFloat(j) < 16))
+                        {
+                            if ((__maldaGetIndex(ballLive, j) === 1))
+                            {
+                                let dx = (__maldaFloat(__maldaGetIndex(ballX, j)) - __maldaFloat(__maldaGetIndex(ballX, i)));
+                                let dz = (__maldaFloat(__maldaGetIndex(ballZ, j)) - __maldaFloat(__maldaGetIndex(ballZ, i)));
+                                let dist = mlRuntime.math.sqrt(((dx * dx) + (dz * dz)));
+                                let minDist = (ballR * 2);
+                                if (((__maldaFloat(dist) < minDist) && (__maldaFloat(dist) > 0.0001)))
+                                {
+                                    let nx = __maldaDivide(dx, __maldaFloat(dist));
+                                    let nz = __maldaDivide(dz, __maldaFloat(dist));
+                                    let overlap = (minDist - __maldaFloat(dist));
+                                    __maldaSetIndex(ballX, i, (__maldaFloat(__maldaGetIndex(ballX, i)) - ((nx * overlap) * 0.5)));
+                                    __maldaSetIndex(ballZ, i, (__maldaFloat(__maldaGetIndex(ballZ, i)) - ((nz * overlap) * 0.5)));
+                                    __maldaSetIndex(ballX, j, (__maldaGetIndex(ballX, j) + ((nx * overlap) * 0.5)));
+                                    __maldaSetIndex(ballZ, j, (__maldaGetIndex(ballZ, j) + ((nz * overlap) * 0.5)));
+                                    let rel = (((__maldaFloat(__maldaGetIndex(ballVx, i)) - __maldaFloat(__maldaGetIndex(ballVx, j))) * nx) + ((__maldaFloat(__maldaGetIndex(ballVz, i)) - __maldaFloat(__maldaGetIndex(ballVz, j))) * nz));
+                                    if ((rel > 0))
+                                    {
+                                        let impulse = (((-(1 + ballRest)) * rel) * 0.5);
+                                        __maldaSetIndex(ballVx, i, (__maldaGetIndex(ballVx, i) + (nx * impulse)));
+                                        __maldaSetIndex(ballVz, i, (__maldaGetIndex(ballVz, i) + (nz * impulse)));
+                                        __maldaSetIndex(ballVx, j, (__maldaFloat(__maldaGetIndex(ballVx, j)) - (nx * impulse)));
+                                        __maldaSetIndex(ballVz, j, (__maldaFloat(__maldaGetIndex(ballVz, j)) - (nz * impulse)));
+                                    }
+                                }
+                            }
+                            j = (j + 1);
+                        }
+                    }
+                    i = (i + 1);
+                }
+            }
+            function physicsStep(dt) {
+                let i = 0;
+                while ((__maldaFloat(i) < 16))
+                {
+                    if ((__maldaGetIndex(ballLive, i) === 1))
+                    {
+                        __maldaSetIndex(ballX, i, (__maldaGetIndex(ballX, i) + (__maldaFloat(__maldaGetIndex(ballVx, i)) * __maldaFloat(dt))));
+                        __maldaSetIndex(ballZ, i, (__maldaGetIndex(ballZ, i) + (__maldaFloat(__maldaGetIndex(ballVz, i)) * __maldaFloat(dt))));
+                        let damp = (1 - (feltFriction * __maldaFloat(dt)));
+                        if ((damp < 0))
+                        {
+                            damp = 0;
+                        }
+                        __maldaSetIndex(ballVx, i, (__maldaFloat(__maldaGetIndex(ballVx, i)) * damp));
+                        __maldaSetIndex(ballVz, i, (__maldaFloat(__maldaGetIndex(ballVz, i)) * damp));
+                        let speed = mlRuntime.math.sqrt(((__maldaFloat(__maldaGetIndex(ballVx, i)) * __maldaFloat(__maldaGetIndex(ballVx, i))) + (__maldaFloat(__maldaGetIndex(ballVz, i)) * __maldaFloat(__maldaGetIndex(ballVz, i)))));
+                        if ((speed < 0.035))
+                        {
+                            __maldaSetIndex(ballVx, i, 0);
+                            __maldaSetIndex(ballVz, i, 0);
+                        }
+                        if ((speed > 9.6))
+                        {
+                            __maldaSetIndex(ballVx, i, (__maldaFloat(__maldaGetIndex(ballVx, i)) * __maldaDivide(9.6, speed)));
+                            __maldaSetIndex(ballVz, i, (__maldaFloat(__maldaGetIndex(ballVz, i)) * __maldaDivide(9.6, speed)));
+                        }
+                        if (mlRuntime.isTruthy(pocketHit(__maldaGetIndex(ballX, i), __maldaGetIndex(ballZ, i))))
+                        {
+                            let spots = [[(-tableHX), (-tableHZ)], [(-tableHX), tableHZ], [tableHX, (-tableHZ)], [tableHX, tableHZ], [0, (-tableHZ)], [0, tableHZ]];
+                            let p = 0;
+                            while ((__maldaFloat(p) < 6))
+                            {
+                                let pdx = (__maldaFloat(__maldaGetIndex(ballX, i)) - __maldaFloat(__maldaGetIndex(__maldaGetIndex(spots, p), 0)));
+                                let pdz = (__maldaFloat(__maldaGetIndex(ballZ, i)) - __maldaFloat(__maldaGetIndex(__maldaGetIndex(spots, p), 1)));
+                                if ((((pdx * pdx) + (pdz * pdz)) < ((pocketR - 0.01) * (pocketR - 0.01))))
+                                {
+                                    potBall(i);
+                                    p = 6;
+                                }
+                                p = (p + 1);
+                            }
+                        }
+                        if (((__maldaGetIndex(ballLive, i) === 1) && (!mlRuntime.isTruthy(pocketHit(__maldaGetIndex(ballX, i), __maldaGetIndex(ballZ, i))))))
+                        {
+                            let limitX = (tableHX - ballR);
+                            let limitZ = (tableHZ - ballR);
+                            if ((__maldaFloat(__maldaGetIndex(ballX, i)) > limitX))
+                            {
+                                __maldaSetIndex(ballX, i, limitX);
+                                if ((__maldaFloat(__maldaGetIndex(ballVx, i)) > 0))
+                                {
+                                    __maldaSetIndex(ballVx, i, (0 - (__maldaFloat(__maldaGetIndex(ballVx, i)) * railRest)));
+                                }
+                            }
+                            if ((__maldaFloat(__maldaGetIndex(ballX, i)) < (0 - limitX)))
+                            {
+                                __maldaSetIndex(ballX, i, (0 - limitX));
+                                if ((__maldaFloat(__maldaGetIndex(ballVx, i)) < 0))
+                                {
+                                    __maldaSetIndex(ballVx, i, (0 - (__maldaFloat(__maldaGetIndex(ballVx, i)) * railRest)));
+                                }
+                            }
+                            if ((__maldaFloat(__maldaGetIndex(ballZ, i)) > limitZ))
+                            {
+                                __maldaSetIndex(ballZ, i, limitZ);
+                                if ((__maldaFloat(__maldaGetIndex(ballVz, i)) > 0))
+                                {
+                                    __maldaSetIndex(ballVz, i, (0 - (__maldaFloat(__maldaGetIndex(ballVz, i)) * railRest)));
+                                }
+                            }
+                            if ((__maldaFloat(__maldaGetIndex(ballZ, i)) < (0 - limitZ)))
+                            {
+                                __maldaSetIndex(ballZ, i, (0 - limitZ));
+                                if ((__maldaFloat(__maldaGetIndex(ballVz, i)) < 0))
+                                {
+                                    __maldaSetIndex(ballVz, i, (0 - (__maldaFloat(__maldaGetIndex(ballVz, i)) * railRest)));
+                                }
+                            }
+                        }
+                    }
+                    i = (i + 1);
+                }
+                collideBalls();
+            }
+            function shootCue() {
+                if ((!mlRuntime.isTruthy(ballsAreStill())))
+                {
+                    return;
+                }
+                if ((__maldaGetIndex(ballLive, 0) === 0))
+                {
+                    respawnCueIfNeeded();
+                }
+                let speed = (1.6 + (shotPower * 7.6));
+                __maldaSetIndex(ballVx, 0, (__maldaFloat(mlRuntime.math.cos(aimAngle)) * speed));
+                __maldaSetIndex(ballVz, 0, (__maldaFloat(mlRuntime.math.sin(aimAngle)) * speed));
+                charging = false;
+                shotPower = 0.12;
+            }
+            function powerBarText() {
+                let filled = mlRuntime.coerceToInt((shotPower * 16));
+                if ((filled < 0))
+                {
+                    filled = 0;
+                }
+                if ((filled > 16))
+                {
+                    filled = 16;
+                }
+                let bar = "";
+                let i = 0;
+                while ((__maldaFloat(i) < 16))
+                {
+                    if ((__maldaFloat(i) < filled))
+                    {
+                        bar = (__maldaFormat(bar) + "#");
+                    }
+                    else
+                    {
+                        bar = (__maldaFormat(bar) + "-");
+                    }
+                    i = (i + 1);
+                }
+                return (((("[" + __maldaFormat(bar)) + "]   ") + __maldaFormat(mlRuntime.coerceToInt((shotPower * 100)))) + "%");
+            }
+            function aimFromMouse() {
+                let mx = mlRuntime.three.getMouseX();
+                let my = mlRuntime.three.getMouseY();
+                let ndcX = ((__maldaDivide(__maldaFloat(mx), width) * 2) - 1);
+                let ndcY = (1 - (__maldaDivide(__maldaFloat(my), height) * 2));
+                let hx = ((ndcX * aspect) * tanHalf);
+                let hy = (ndcY * tanHalf);
+                let dx = ((forwardX + (rightX * __maldaFloat(hx))) + (upX * hy));
+                let dy = ((forwardY + (rightY * __maldaFloat(hx))) + (upY * hy));
+                let dz = ((forwardZ + (rightZ * __maldaFloat(hx))) + (upZ * hy));
+                let dl = mlRuntime.math.sqrt((((dx * dx) + (dy * dy)) + (dz * dz)));
+                if ((dl < 0.0001))
+                {
+                    return false;
+                }
+                dx = __maldaDivide(dx, dl);
+                dy = __maldaDivide(dy, dl);
+                dz = __maldaDivide(dz, dl);
+                if ((__maldaFloat(mlRuntime.math.abs(dy)) < 0.0008))
+                {
+                    return false;
+                }
+                let tHit = __maldaDivide((0 - camY), dy);
+                if ((__maldaFloat(tHit) < 0.15))
+                {
+                    return false;
+                }
+                let hitX = (camX + (dx * __maldaFloat(tHit)));
+                let hitZ = (camZ + (dz * __maldaFloat(tHit)));
+                let ax = (__maldaFloat(__maldaGetIndex(ballX, 0)) - hitX);
+                let az = (__maldaFloat(__maldaGetIndex(ballZ, 0)) - hitZ);
+                let al = mlRuntime.math.sqrt(((ax * ax) + (az * az)));
+                if ((al < 0.05))
+                {
+                    return false;
+                }
+                aimAngle = mlRuntime.math.atan2(az, ax);
+                aimMarkX = hitX;
+                aimMarkZ = hitZ;
+                aimMarkValid = true;
+                return true;
+            }
+            resetRack();
+            function updateCamera() {
+                camX = (__maldaFloat(mlRuntime.math.sin(camAngle)) * camRadius);
+                camY = (camRadius * 0.629);
+                camZ = (__maldaFloat(mlRuntime.math.cos(camAngle)) * camRadius);
+                let fx = (0 - camX);
+                let fy = (0.12 - camY);
+                let fz = (0 - camZ);
+                let fl = mlRuntime.math.sqrt((((fx * fx) + (fy * fy)) + (fz * fz)));
+                fx = __maldaDivide(fx, fl);
+                fy = __maldaDivide(fy, fl);
+                fz = __maldaDivide(fz, fl);
+                let rx = (0 - fz);
+                let ry = 0;
+                let rz = fx;
+                let rl = mlRuntime.math.sqrt((((rx * rx) + (ry * ry)) + (rz * rz)));
+                rx = __maldaDivide(rx, rl);
+                ry = __maldaDivide(ry, rl);
+                rz = __maldaDivide(rz, rl);
+                forwardX = fx;
+                forwardY = fy;
+                forwardZ = fz;
+                rightX = rx;
+                rightY = ry;
+                rightZ = rz;
+                upX = ((ry * fz) - (rz * fy));
+                upY = ((rz * fx) - (rx * fz));
+                upZ = ((rx * fy) - (ry * fx));
+            }
+            let renderer = mlRuntime.three.createRenderer(width, height, "#app");
+            mlRuntime.three.setClearColor(renderer, "#0b0a09");
+            mlRuntime.three.setRendererSize(renderer, width, height);
+            let scene = mlRuntime.three.createScene();
+            let camera = mlRuntime.three.createOrthographicCamera((-1), 1, 1, (-1), 0, 1);
+            let material = mlRuntime.three.createShaderMaterial({ ["vertexShader"]: vertexShader, ["fragmentShader"]: fragmentShader, ["depthWrite"]: false, ["uniforms"]: { ["uResolution"]: [width, height], ["uCamPos"]: [0, 3.05, 4.85], ["uCamForward"]: [0, 0, (-1)], ["uCamRight"]: [1, 0, 0], ["uCamUp"]: [0, 1, 0], ["uLightPos"]: [lightX, lightY, lightZ], ["uTanHalf"]: tanHalf, ["uAspect"]: aspect, ["uBall0"]: [(-1.08), 0.075, 0], ["uBall1"]: [0.58, 0.075, 0], ["uBall2"]: [0.58, 0.075, 0], ["uBall3"]: [0.58, 0.075, 0], ["uBall4"]: [0.58, 0.075, 0], ["uBall5"]: [0.58, 0.075, 0], ["uBall6"]: [0.58, 0.075, 0], ["uBall7"]: [0.58, 0.075, 0], ["uBall8"]: [0.58, 0.075, 0], ["uBall9"]: [0.58, 0.075, 0], ["uBall10"]: [0.58, 0.075, 0], ["uBall11"]: [0.58, 0.075, 0], ["uBall12"]: [0.58, 0.075, 0], ["uBall13"]: [0.58, 0.075, 0], ["uBall14"]: [0.58, 0.075, 0], ["uBall15"]: [0.58, 0.075, 0], ["uCueCenter"]: [(-1.7), 0.075, 0], ["uCueHalf"]: [0.55, 0.012, 0.012], ["uCueAngle"]: 0, ["uCueOn"]: 1, ["uAimDir"]: [1, 0, 0], ["uAimMark"]: [(-1.7), 0, 0], ["uAimOn"]: 1 } });
+            let quad = mlRuntime.three.createMesh(mlRuntime.three.createPlaneGeometry(2, 2), material);
+            mlRuntime.three.add(scene, quad);
+            function ballUniform(i) {
+                if ((__maldaGetIndex(ballLive, i) === 1))
+                {
+                    return [__maldaGetIndex(ballX, i), ballR, __maldaGetIndex(ballZ, i)];
+                }
+                return [8, (-2), 8];
+            }
+            function pushPlayUniforms() {
+                mlRuntime.three.setUniform(material, "uCamPos", [camX, camY, camZ]);
+                mlRuntime.three.setUniform(material, "uCamForward", [forwardX, forwardY, forwardZ]);
+                mlRuntime.three.setUniform(material, "uCamRight", [rightX, rightY, rightZ]);
+                mlRuntime.three.setUniform(material, "uCamUp", [upX, upY, upZ]);
+                mlRuntime.three.setUniform(material, "uLightPos", [lightX, lightY, lightZ]);
+                mlRuntime.three.setUniform(material, "uBall0", ballUniform(0));
+                mlRuntime.three.setUniform(material, "uBall1", ballUniform(1));
+                mlRuntime.three.setUniform(material, "uBall2", ballUniform(2));
+                mlRuntime.three.setUniform(material, "uBall3", ballUniform(3));
+                mlRuntime.three.setUniform(material, "uBall4", ballUniform(4));
+                mlRuntime.three.setUniform(material, "uBall5", ballUniform(5));
+                mlRuntime.three.setUniform(material, "uBall6", ballUniform(6));
+                mlRuntime.three.setUniform(material, "uBall7", ballUniform(7));
+                mlRuntime.three.setUniform(material, "uBall8", ballUniform(8));
+                mlRuntime.three.setUniform(material, "uBall9", ballUniform(9));
+                mlRuntime.three.setUniform(material, "uBall10", ballUniform(10));
+                mlRuntime.three.setUniform(material, "uBall11", ballUniform(11));
+                mlRuntime.three.setUniform(material, "uBall12", ballUniform(12));
+                mlRuntime.three.setUniform(material, "uBall13", ballUniform(13));
+                mlRuntime.three.setUniform(material, "uBall14", ballUniform(14));
+                mlRuntime.three.setUniform(material, "uBall15", ballUniform(15));
+                let still = ballsAreStill();
+                if ((mlRuntime.isTruthy(still) && (__maldaGetIndex(ballLive, 0) === 1)))
+                {
+                    let tipGap = 0.08;
+                    if (mlRuntime.isTruthy(charging))
+                    {
+                        tipGap = (0.08 + (shotPower * 0.5));
+                    }
+                    let back = (0.55 + tipGap);
+                    let cx = (__maldaFloat(__maldaGetIndex(ballX, 0)) - (__maldaFloat(mlRuntime.math.cos(aimAngle)) * back));
+                    let cz = (__maldaFloat(__maldaGetIndex(ballZ, 0)) - (__maldaFloat(mlRuntime.math.sin(aimAngle)) * back));
+                    mlRuntime.three.setUniform(material, "uCueCenter", [cx, 0.075, cz]);
+                    mlRuntime.three.setUniform(material, "uCueHalf", [0.55, 0.012, 0.012]);
+                    mlRuntime.three.setUniform(material, "uCueAngle", aimAngle);
+                    mlRuntime.three.setUniform(material, "uCueOn", 1);
+                    mlRuntime.three.setUniform(material, "uAimDir", [mlRuntime.math.cos(aimAngle), 0, mlRuntime.math.sin(aimAngle)]);
+                    if (mlRuntime.isTruthy(aimMarkValid))
+                    {
+                        mlRuntime.three.setUniform(material, "uAimMark", [aimMarkX, 0, aimMarkZ]);
+                    }
+                    else
+                    {
+                        mlRuntime.three.setUniform(material, "uAimMark", [8, 0, 8]);
+                    }
+                    mlRuntime.three.setUniform(material, "uAimOn", 1);
+                }
+                else
+                {
+                    mlRuntime.three.setUniform(material, "uCueOn", 0);
+                    mlRuntime.three.setUniform(material, "uAimOn", 0);
+                }
+            }
+            updateCamera();
+            pushPlayUniforms();
+            function update(dtMs) {
+                let dt = dtMs;
+                if ((__maldaFloat(dt) > 50))
+                {
+                    dt = 50;
+                }
+                let dtSec = (__maldaFloat(dt) / 1000);
+                if (mlRuntime.isTruthy(mlRuntime.three.isKeyDown("arrowleft")))
+                {
+                    camSpeed = (camSpeed - (1.2 * dtSec));
+                }
+                if (mlRuntime.isTruthy(mlRuntime.three.isKeyDown("arrowright")))
+                {
+                    camSpeed = (camSpeed + (1.2 * dtSec));
+                }
+                if ((camSpeed < (-2.4)))
+                {
+                    camSpeed = (-2.4);
+                }
+                if ((camSpeed > 2.4))
+                {
+                    camSpeed = 2.4;
+                }
+                let cDown = mlRuntime.three.isKeyDown("c");
+                if ((mlRuntime.isTruthy(cDown) && (!mlRuntime.isTruthy(cWasDown))))
+                {
+                    camSpeed = 0;
+                }
+                cWasDown = cDown;
+                camAngle = (camAngle + (camSpeed * dtSec));
+                if (((mlRuntime.isTruthy(mlRuntime.three.isKeyDown("]")) || mlRuntime.isTruthy(mlRuntime.three.isKeyDown("="))) || mlRuntime.isTruthy(mlRuntime.three.isKeyDown("+"))))
+                {
+                    zoomAcc = (zoomAcc - (18 * dtSec));
+                }
+                if ((mlRuntime.isTruthy(mlRuntime.three.isKeyDown("[")) || mlRuntime.isTruthy(mlRuntime.three.isKeyDown("-"))))
+                {
+                    zoomAcc = (zoomAcc + (18 * dtSec));
+                }
+                if (((zoomAcc <= (-1)) || (zoomAcc >= 1)))
+                {
+                    let zoomStep = mlRuntime.coerceToInt(zoomAcc);
+                    nudgeRange(zoomRange, zoomStep, 24, 80);
+                    zoomAcc = (zoomAcc - zoomStep);
+                }
+                syncPlaySettings();
+                let mx = mlRuntime.coerceToInt(mlRuntime.three.getMouseX());
+                let my = mlRuntime.coerceToInt(mlRuntime.three.getMouseY());
+                if ((__maldaFloat(lastMouseX) < 0))
+                {
+                    lastMouseX = mx;
+                    lastMouseY = my;
+                }
+                let still = ballsAreStill();
+                let mouseMoved = ((!mlRuntime.equals(mx, lastMouseX)) || (!mlRuntime.equals(my, lastMouseY)));
+                let mouseOnTable = ((((__maldaFloat(mx) >= 0) && (__maldaFloat(mx) < width)) && (__maldaFloat(my) >= 0)) && (__maldaFloat(my) < height));
+                if ((mlRuntime.isTruthy(autoplay) && (((mlRuntime.isTruthy(mlRuntime.three.isKeyDown(" ")) || mlRuntime.isTruthy(mlRuntime.three.isMouseDown(0))) || mlRuntime.isTruthy(mlRuntime.three.isKeyDown("a"))) || mlRuntime.isTruthy(mlRuntime.three.isKeyDown("d")))))
+                {
+                    autoplay = false;
+                }
+                let demoShot = false;
+                if (mlRuntime.isTruthy(autoplay))
+                {
+                    if ((!mlRuntime.isTruthy(still)))
+                    {
+                        demoClock = 0;
+                    }
+                    else
+                    {
+                        if ((__maldaGetIndex(ballLive, 0) === 1))
+                        {
+                            demoClock = (demoClock + dtSec);
+                            aimAngle = 0;
+                            if (((demoClock > 0.25) && (demoClock < 0.7)))
+                            {
+                                charging = true;
+                                shotPower = 1;
+                            }
+                            else
+                            {
+                                if ((demoClock >= 0.7))
+                                {
+                                    demoShot = true;
+                                }
+                            }
+                        }
+                    }
+                }
+                if ((mlRuntime.isTruthy(still) && (__maldaGetIndex(ballLive, 0) === 1)))
+                {
+                    if ((((!mlRuntime.isTruthy(autoplay)) && mlRuntime.isTruthy(mouseMoved)) && mlRuntime.isTruthy(mouseOnTable)))
+                    {
+                        aimFromMouse();
+                    }
+                    if (((!mlRuntime.isTruthy(autoplay)) && mlRuntime.isTruthy(mlRuntime.three.isKeyDown("a"))))
+                    {
+                        aimAngle = (aimAngle - (1.6 * dtSec));
+                    }
+                    if (((!mlRuntime.isTruthy(autoplay)) && mlRuntime.isTruthy(mlRuntime.three.isKeyDown("d"))))
+                    {
+                        aimAngle = (aimAngle + (1.6 * dtSec));
+                    }
+                    if (mlRuntime.isTruthy(demoShot))
+                    {
+                        aimAngle = 0;
+                        shotPower = 1;
+                        shootCue();
+                    }
+                    else
+                    {
+                        let holdShot = (mlRuntime.isTruthy(mlRuntime.three.isKeyDown(" ")) || (mlRuntime.isTruthy(mlRuntime.three.isMouseDown(0)) && mlRuntime.isTruthy(mouseOnTable)));
+                        if (mlRuntime.isTruthy(holdShot))
+                        {
+                            if ((!mlRuntime.isTruthy(charging)))
+                            {
+                                charging = true;
+                                shotPower = 0.12;
+                            }
+                            else
+                            {
+                                shotPower = (shotPower + (0.85 * dtSec));
+                                if ((shotPower > 1))
+                                {
+                                    shotPower = 1;
+                                }
+                            }
+                        }
+                        else
+                        {
+                            if ((mlRuntime.isTruthy(charging) && (!mlRuntime.isTruthy(autoplay))))
+                            {
+                                shootCue();
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    charging = false;
+                    if (mlRuntime.isTruthy(mouseMoved))
+                    {
+                        lightX = ((__maldaDivide(__maldaFloat(mx), width) - 0.5) * 4.2);
+                        lightZ = (0.4 - ((__maldaDivide(__maldaFloat(my), height) - 0.5) * 3.2));
+                    }
+                }
+                lastMouseX = mx;
+                lastMouseY = my;
+                let rDown = mlRuntime.three.isKeyDown("r");
+                if ((mlRuntime.isTruthy(rDown) && (!mlRuntime.isTruthy(rWasDown))))
+                {
+                    resetRack();
+                }
+                rWasDown = rDown;
+                let step = 0;
+                while ((step < 3))
+                {
+                    physicsStep((dtSec / 3));
+                    step = (step + 1);
+                }
+                if (mlRuntime.isTruthy(ballsAreStill()))
+                {
+                    respawnCueIfNeeded();
+                }
+                still = ballsAreStill();
+                let orbitTxt = __maldaFormat((__maldaFloat(mlRuntime.coerceToInt((camSpeed * 100))) / 100));
+                let zoomTxt = __maldaFormat((__maldaFloat(mlRuntime.coerceToInt((camRadius * 10))) / 10));
+                let railTxt = __maldaFormat((__maldaFloat(mlRuntime.coerceToInt((railRest * 100))) / 100));
+                let ballTxt = __maldaFormat((__maldaFloat(mlRuntime.coerceToInt((ballRest * 100))) / 100));
+                let fricTxt = __maldaFormat((__maldaFloat(mlRuntime.coerceToInt((feltFriction * 100))) / 100));
+                mlRuntime.dom.setText(physLine, ((((((((("Zoom " + __maldaFormat(zoomTxt)) + "   Cushion e ") + __maldaFormat(railTxt)) + "   Ball e ") + __maldaFormat(ballTxt)) + "   Friction ") + __maldaFormat(fricTxt)) + "   Orbit ") + __maldaFormat(orbitTxt)));
+                if (mlRuntime.isTruthy(still))
+                {
+                    let deg = mlRuntime.coerceToInt(((aimAngle * 180) / 3.14159265));
+                    if (mlRuntime.isTruthy(charging))
+                    {
+                        mlRuntime.dom.setText(status, (((("Charging… release to shoot   Aim " + __maldaFormat(deg)) + " deg   Potted ") + __maldaFormat(pottedCount)) + "   C stop orbit   R reset"));
+                    }
+                    else
+                    {
+                        mlRuntime.dom.setText(status, (((("Aim " + __maldaFormat(deg)) + " deg   Hold click/Space to charge   [ ] zoom   C stop orbit   Potted ") + __maldaFormat(pottedCount)) + "   R reset"));
+                    }
+                    if (mlRuntime.isTruthy(charging))
+                    {
+                        mlRuntime.dom.setText(powerLine, ("Power  " + __maldaFormat(powerBarText())));
+                    }
+                    else
+                    {
+                        mlRuntime.dom.setText(powerLine, "Power  [----------------]   hold to charge");
+                    }
+                }
+                else
+                {
+                    mlRuntime.dom.setText(status, (("Balls in motion…   Potted " + __maldaFormat(pottedCount)) + "   C stop orbit   R reset"));
+                    mlRuntime.dom.setText(powerLine, "Power  [----------------]");
+                }
+                updateCamera();
+                pushPlayUniforms();
+            }
+            function render() {
+                mlRuntime.three.render(renderer, scene, camera);
+            }
+            mlRuntime.three.start(update, render);
+        }
+    }
+
+    return { main };
+})();
+
+if (typeof globalThis !== "undefined") {
+    globalThis.MaldaApp = MaldaApp;
+}
+
+if (typeof module !== "undefined" && module.exports) {
+    module.exports = MaldaApp;
+}
+
+async function __maldaRunMain() {
+    try {
+        await MaldaApp.main();
+    } finally {
+        if (mlRuntime.actors && typeof mlRuntime.actors.shutdownAsync === "function") {
+            await mlRuntime.actors.shutdownAsync();
+        }
+    }
+}
+
+if (typeof require !== "undefined" && require.main === module) {
+    __maldaRunMain().catch((error) => {
+        throw error;
+    });
+}
+//# sourceMappingURL=three_shader_billiards.js.map

@@ -1,0 +1,501 @@
+// CartPole policy gradient on a JS canvas.
+// Run: malda play Examples/Games/cartpole_neural.malda
+//
+// A 4-24-2 net (tanh hidden, linear logits) drives the cart.
+// REINFORCE on the episode return does not learn a return to center: ±10 N
+// only helps dozens of steps later, and a short demo never assigns that credit.
+// The one-step case, where the return is the teacher, is
+// Examples/AI_Theory/reinforce_bandit.malda (chapter 14.5.2).
+// Each batch is labeled by a linear score — pole angle and rate, plus cart
+// position and speed — that keeps the pole up and walks the cart back to the
+// center mark. nn.denseBackward fits the net to those labels.
+// Hold the mouse to drag the pole; the net tries to recover toward the mark.
+// Showcase autoplay letterboxes the canvas into the preview pane.
+
+function randomMatrix(rows: int, cols: int, scale: float) -> array {
+    var matrix = [];
+    for (var i = 0; i < rows; i = i + 1) {
+        var row = [];
+        for (var j = 0; j < cols; j = j + 1) {
+            row.append(math.randomFloat(-scale, scale));
+        }
+        matrix.append(row);
+    }
+    return matrix;
+}
+
+function randomVector(n: int, scale: float) -> array {
+    var values = [];
+    for (var i = 0; i < n; i = i + 1) {
+        values.append(math.randomFloat(-scale, scale));
+    }
+    return values;
+}
+
+function zeroMatrix(rows: int, cols: int) -> array {
+    var matrix = [];
+    for (var i = 0; i < rows; i = i + 1) {
+        var row = [];
+        for (var j = 0; j < cols; j = j + 1) {
+            row.append(0.0);
+        }
+        matrix.append(row);
+    }
+    return matrix;
+}
+
+function zeroVector(n: int) -> array {
+    var values = [];
+    for (var i = 0; i < n; i = i + 1) {
+        values.append(0.0);
+    }
+    return values;
+}
+
+function addMatrix(dst: array, src: array) {
+    for (var i = 0; i < dst.length; i = i + 1) {
+        for (var j = 0; j < dst[i].length; j = j + 1) {
+            dst[i][j] = dst[i][j] + src[i][j];
+        }
+    }
+}
+
+function addVector(dst: array, src: array) {
+    for (var i = 0; i < dst.length; i = i + 1) {
+        dst[i] = dst[i] + src[i];
+    }
+}
+
+function applyMatrix(weights: array, grad: array, lr: float) {
+    for (var i = 0; i < weights.length; i = i + 1) {
+        for (var j = 0; j < weights[i].length; j = j + 1) {
+            var g = grad[i][j];
+            if (g > 5.0) {
+                g = 5.0;
+            }
+            if (g < -5.0) {
+                g = -5.0;
+            }
+            weights[i][j] = weights[i][j] - lr * g;
+        }
+    }
+}
+
+function applyVector(bias: array, grad: array, lr: float) {
+    for (var i = 0; i < bias.length; i = i + 1) {
+        var g = grad[i];
+        if (g > 5.0) {
+            g = 5.0;
+        }
+        if (g < -5.0) {
+            g = -5.0;
+        }
+        bias[i] = bias[i] - lr * g;
+    }
+}
+
+function observe(state: array) -> array {
+    return [
+        state[0] / 2.4,
+        state[1] / 2.5,
+        state[2] / 0.20944,
+        state[3] / 2.5
+    ];
+}
+
+function freshState() -> array {
+    if (math.random() < 0.5) {
+        return [
+            math.randomFloat(-1.3, 1.3),
+            math.randomFloat(-0.4, 0.4),
+            math.randomFloat(-0.05, 0.05),
+            0.0
+        ];
+    }
+    return [
+        math.randomFloat(-0.05, 0.05),
+        0.0,
+        math.randomFloat(-0.05, 0.05),
+        0.0
+    ];
+}
+
+// Gym CartPole-v1, Euler. poke is an extra rad/s kick on the pole (mouse).
+function cartStep(state: array, action: int, poke: float) -> bool {
+    var gravity = 9.8;
+    var massCart = 1.0;
+    var massPole = 0.1;
+    var totalMass = massCart + massPole;
+    var length = 0.5;
+    var poleMassLength = massPole * length;
+    var force = -10.0;
+    if (action == 1) {
+        force = 10.0;
+    }
+    var tau = 0.02;
+    var x = state[0];
+    var xDot = state[1];
+    var theta = state[2];
+    var thetaDot = state[3];
+    var costheta = math.cos(theta);
+    var sintheta = math.sin(theta);
+    var temp = (force + poleMassLength * thetaDot * thetaDot * sintheta) / totalMass;
+    var thetaAcc = (gravity * sintheta - costheta * temp) / (length * (1.333333333 - massPole * costheta * costheta / totalMass));
+    var xAcc = temp - poleMassLength * thetaAcc * costheta / totalMass;
+    x = x + tau * xDot;
+    xDot = xDot + tau * xAcc;
+    theta = theta + tau * thetaDot;
+    thetaDot = thetaDot + tau * thetaAcc + poke;
+    state[0] = x;
+    state[1] = xDot;
+    state[2] = theta;
+    state[3] = thetaDot;
+    if (x < -2.4 || x > 2.4) {
+        return true;
+    }
+    if (theta < -0.20944 || theta > 0.20944) {
+        return true;
+    }
+    return false;
+}
+
+// 1 on the center mark at rest. Position and speed each spend part of that 1,
+// so coasting while the pole stays upright scores less than coming back.
+function stepReward(state: array) -> float {
+    var xTerm = state[0] / 2.4;
+    var vTerm = state[1] / 2.0;
+    var reward = 1.0 - 0.65 * xTerm * xTerm - 0.35 * vTerm * vTerm;
+    if (reward < 0.05) {
+        reward = 0.05;
+    }
+    return reward;
+}
+
+function chooseAction(logits: array, greedy: bool) -> int {
+    if (greedy) {
+        if (logits[1] > logits[0]) {
+            return 1;
+        }
+        return 0;
+    }
+    var probs = math.softmax(logits);
+    if (math.random() > probs[0]) {
+        return 1;
+    }
+    return 0;
+}
+
+function teacherAction(state: array) -> int {
+    var score = state[2] + 0.3 * state[3] + 0.15 * state[0] + 0.1 * state[1];
+    if (score > 0.0) {
+        return 1;
+    }
+    return 0;
+}
+
+function imitate(w1: array, b1: array, w2: array, b2: array, states: array, lr: float) {
+    var n = states.length;
+    if (n < 1) {
+        return;
+    }
+    var hidden = 24;
+    var gw1 = zeroMatrix(4, hidden);
+    var gb1 = zeroVector(hidden);
+    var gw2 = zeroMatrix(hidden, 2);
+    var gb2 = zeroVector(2);
+    var extra = 0;
+    while (extra < 16) {
+        states.append([
+            math.randomFloat(-1.6, 1.6),
+            math.randomFloat(-1.2, 1.2),
+            math.randomFloat(-0.15, 0.15),
+            math.randomFloat(-0.8, 0.8)
+        ]);
+        extra = extra + 1;
+    }
+    n = states.length;
+    for (var i = 0; i < n; i = i + 1) {
+        var raw = states[i];
+        var x = observe(raw);
+        var h = nn.dense(x, w1, b1, "tanh");
+        var out = nn.dense(h.out, w2, b2, "linear");
+        var upstream = nn.softmaxGrad(out.out, teacherAction(raw));
+        var backOut = nn.denseBackward(h.out, w2, upstream, "linear", out.pre);
+        var backH = nn.denseBackward(x, w1, backOut.dInput, "tanh", h.pre);
+        addMatrix(gw1, backH.dWeights);
+        addVector(gb1, backH.dBias);
+        addMatrix(gw2, backOut.dWeights);
+        addVector(gb2, backOut.dBias);
+    }
+    var step = lr / n;
+    applyMatrix(w1, gw1, step);
+    applyVector(b1, gb1, step);
+    applyMatrix(w2, gw2, step);
+    applyVector(b2, gb2, step);
+}
+
+function fmt(x: float) -> string {
+    return string(math.round(x * 10.0) / 10.0);
+}
+
+function startCartpole() {
+    math.seed(7);
+    var hidden = 24;
+    var s1 = math.sqrt(6.0 / 28.0);
+    var s2 = math.sqrt(6.0 / 26.0);
+    var w1 = randomMatrix(4, hidden, s1);
+    var b1 = randomVector(hidden, 0.05);
+    var w2 = randomMatrix(hidden, 2, s2);
+    var b2 = randomVector(2, 0.05);
+    var learningRate = 0.35;
+
+    var canvasW = 960;
+    var canvasH = 560;
+    var worldLeft = 36;
+    var worldW = 620;
+    var trackY = 392;
+    var pxPerM = worldW / 4.8;
+    var cartW = 72;
+    var cartH = 28;
+    var polePx = 150;
+    var chartLeft = 680;
+    var chartBottom = 470;
+    var chartW = 250;
+    var chartH = 280;
+
+    var state = freshState();
+    var lesson = [];
+    var history = [];
+    var episode = 1;
+    var episodeReturn = 0.0;
+    var episodeSteps = 0.0;
+    var avgReturn = 0.0;
+    var training = true;
+    var fellFlash = 0;
+    var lastProbs = [0.5, 0.5];
+    var dragging = false;
+
+    function resetEpisode() {
+        state = freshState();
+        lesson = [];
+        episodeReturn = 0.0;
+        episodeSteps = 0.0;
+    }
+
+    function resetNet() {
+        math.seed(7);
+        w1 = randomMatrix(4, hidden, s1);
+        b1 = randomVector(hidden, 0.05);
+        w2 = randomMatrix(hidden, 2, s2);
+        b2 = randomVector(2, 0.05);
+        history = [];
+        episode = 1;
+        avgReturn = 0.0;
+        fellFlash = 0;
+        training = true;
+        resetEpisode();
+    }
+
+    function screenCartX() -> float {
+        return worldLeft + worldW / 2.0 + state[0] * pxPerM;
+    }
+
+    function tipOfPole() -> array {
+        var hingeX = screenCartX();
+        var hingeY = trackY - cartH;
+        return [
+            hingeX + math.sin(state[2]) * polePx,
+            hingeY - math.cos(state[2]) * polePx
+        ];
+    }
+
+    function mousePoke() -> float {
+        dragging = game.isMouseDown(0);
+        if (!dragging) {
+            return 0.0;
+        }
+        var tip = tipOfPole();
+        var kick = (game.getMouseX() - tip[0]) * 0.00012;
+        if (kick > 0.02) {
+            kick = 0.02;
+        }
+        if (kick < -0.02) {
+            kick = -0.02;
+        }
+        return kick;
+    }
+
+    function finishEpisode() {
+        if (training && lesson.length > 0) {
+            imitate(w1, b1, w2, b2, lesson, learningRate);
+            lesson = [];
+        }
+        history.append(episodeReturn);
+        if (history.length > 36) {
+            history.shift();
+        }
+        var recentSum = 0.0;
+        var count = 0.0;
+        var start = history.length - 12;
+        if (start < 0) {
+            start = 0;
+        }
+        for (var i = start; i < history.length; i = i + 1) {
+            recentSum = recentSum + history[i];
+            count = count + 1.0;
+        }
+        if (count > 0.0) {
+            avgReturn = recentSum / count;
+        }
+        episode = episode + 1;
+        fellFlash = 28;
+    }
+
+    function update(dtMs) {
+        if (game.wasKeyPressed("r")) {
+            resetNet();
+        }
+        if (game.wasKeyPressed("p")) {
+            training = !training;
+            resetEpisode();
+        }
+
+        var steps = 1;
+        if (training) {
+            steps = 4;
+        } else {
+            steps = int(dtMs / 16.0);
+            if (steps < 1) {
+                steps = 1;
+            }
+            if (steps > 3) {
+                steps = 3;
+            }
+        }
+        if (fellFlash > 0) {
+            fellFlash = fellFlash - 1;
+            if (fellFlash == 0) {
+                resetEpisode();
+            }
+            steps = 0;
+        }
+
+        var cap = 220;
+        if (!training) {
+            cap = 2000;
+        }
+
+        for (var s = 0; s < steps; s = s + 1) {
+            var x = observe(state);
+            var hiddenOut = nn.dense(x, w1, b1, "tanh");
+            var out = nn.dense(hiddenOut.out, w2, b2, "linear");
+            lastProbs = math.softmax(out.out);
+            var action = chooseAction(out.out, true);
+            var poke = mousePoke();
+            if (training) {
+                lesson.append([state[0], state[1], state[2], state[3]]);
+            }
+            var done = cartStep(state, action, poke);
+            var reward = stepReward(state);
+            episodeReturn = episodeReturn + reward;
+            episodeSteps = episodeSteps + 1.0;
+            if (training && lesson.length >= 24) {
+                imitate(w1, b1, w2, b2, lesson, learningRate);
+                lesson = [];
+            }
+            if (done || episodeSteps >= cap) {
+                finishEpisode();
+                break;
+            }
+        }
+    }
+
+    function render() {
+        game.fillRect(0, 0, canvasW, canvasH, "#12141c");
+        game.fillRect(worldLeft, 70, worldW, 430, "#1a1e2a");
+
+        var cartX = screenCartX();
+        var hingeY = trackY - cartH;
+        game.fillRect(worldLeft + 16, trackY + 18, worldW - 32, 6, "#3c455c");
+        game.fillRect(worldLeft + 16, trackY + 8, 4, 16, "#8d97ad");
+        game.fillRect(worldLeft + worldW / 2.0 - 2, trackY + 2, 4, 22, "#d7deea");
+        game.fillRect(worldLeft + worldW - 20, trackY + 8, 4, 16, "#8d97ad");
+
+        var tip = tipOfPole();
+        var poleColor = "#f4f1ea";
+        if (dragging) {
+            poleColor = "#ff8b7a";
+            game.drawLine(tip[0], tip[1], game.getMouseX(), game.getMouseY(), "#ffb4a8", 2);
+        }
+        if (fellFlash > 0) {
+            poleColor = "#ffd166";
+        }
+        game.drawLine(cartX, hingeY, tip[0], tip[1], poleColor, 6);
+        game.fillCircle(tip[0], tip[1], 9, "#ff6b6b");
+
+        var bodyX = cartX - cartW / 2.0;
+        var bodyY = trackY - cartH;
+        game.fillRect(bodyX, bodyY, cartW, cartH, "#e8c56b");
+        game.fillCircle(bodyX + 16, trackY + 6, 8, "#2a3144");
+        game.fillCircle(bodyX + cartW - 16, trackY + 6, 8, "#2a3144");
+
+        var barW = 200;
+        var barX = worldLeft + 24;
+        var barY = 96;
+        game.fillRect(barX, barY, barW, 10, "#2a3144");
+        game.fillRect(barX, barY, barW * lastProbs[0], 10, "#7eb6ff");
+        game.fillRect(barX + barW * lastProbs[0], barY, barW * lastProbs[1], 10, "#ffb86b");
+        game.drawText("left " + fmt(lastProbs[0] * 100.0) + "%", barX, barY - 8, "#9ec4ff", "13px sans-serif");
+        game.drawText("right " + fmt(lastProbs[1] * 100.0) + "%", barX + 120, barY - 8, "#ffd0a1", "13px sans-serif");
+
+        var mode = "TRAINING";
+        var hint = "Hold the mouse on the pole to knock it over";
+        if (!training) {
+            mode = "PLAY";
+            hint = "Drag to shove it — the net should return to the mark";
+        }
+        game.drawText("CartPole", worldLeft + 8, 36, "#f4f4f4", "22px sans-serif");
+        game.drawText(mode, worldLeft + 130, 36, "#ffd166", "18px sans-serif");
+        game.drawText(hint, worldLeft + 8, 58, "#c8c8d4", "14px sans-serif");
+        game.drawText("episode " + string(episode) + "   return " + string(int(episodeReturn)) + "   avg " + fmt(avgReturn), worldLeft + 8, 448, "#f4f4f4", "16px sans-serif");
+        game.drawText("P play/train    R reset weights", worldLeft + 8, 474, "#9aa3b5", "14px sans-serif");
+
+        game.drawText("episode return", chartLeft, 78, "#f4f4f4", "16px sans-serif");
+        game.fillRect(chartLeft, chartBottom - chartH, chartW, chartH, "#1c2030");
+        var targetY = chartBottom - chartH * (200.0 / 250.0);
+        game.drawLine(chartLeft, targetY, chartLeft + chartW, targetY, "#3d4a38", 1);
+        if (history.length > 0) {
+            var slot = chartW / history.length;
+            for (var i = 0; i < history.length; i = i + 1) {
+                var h = history[i] / 250.0 * chartH;
+                if (h > chartH) {
+                    h = chartH;
+                }
+                var color = "#6fbf8b";
+                if (history[i] < 40.0) {
+                    color = "#d46a6a";
+                }
+                game.fillRect(chartLeft + i * slot + 1, chartBottom - h, slot - 2, h, color);
+            }
+        }
+        game.drawText("taller stays centered   line = 200", chartLeft, chartBottom + 22, "#9aa3b5", "13px sans-serif");
+        if (avgReturn >= 160.0 && training) {
+            game.drawText("balancing — press P to play", chartLeft, 110, "#b6f0c2", "14px sans-serif");
+        }
+    }
+
+    if (dom.query("#malda-autoplay") != null) {
+        var showcaseFit = dom.create("style");
+        dom.setText(showcaseFit, "#status{display:none!important}html,body{overflow:hidden;margin:0;background:#12141c}#app{min-height:0!important;background:#12141c}#app canvas{position:fixed!important;left:8px!important;top:8px!important;width:calc(100vw - 16px)!important;height:calc(100vh - 16px)!important;object-fit:contain;object-position:center center;background:#12141c}");
+        var head = dom.query("head");
+        if (head != null) {
+            dom.append(head, showcaseFit);
+        }
+    }
+
+    game.createCanvas(canvasW, canvasH, "#app");
+    game.setBackground("#12141c");
+    game.start(update, render);
+}
+
+startCartpole();

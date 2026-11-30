@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>12. Input/Output - MALDA Reference Manual</title>
+    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="syntax.css">
+    <link rel="stylesheet" href="print.css" media="print">
+</head>
+<body>
+    <header>
+        <h1>MALDA&trade; Reference Manual</h1>
+        <p>The AI-First Programming Language - Version 1.0.51</p>
+    </header>
+    <nav></nav>
+    <main>
+        <div class="breadcrumbs"><a href="index.html">Home</a> <span>/</span> <span>12. Input/Output</span></div>
+        <h1>12. Input/Output</h1>
+        <p>Learning the language? Hello World and console input are on <a href="learn.html">Learn MALDA</a>. This chapter is the full I/O how-to.</p>
+        <p>This chapter is the <strong>I/O how-to</strong>: console, files, paths, environment variables, host process facts, and <a href="#capability-tokens">capability tokens</a> (permission objects so a tool cannot invent a path). Prefer the <code>io.*</code> namespace. Flat aliases such as <code>print</code> and <code>readFile</code> still run, but the editor warns <code>malda-style</code>. Signatures, git helpers, <code>glob</code> / <code>grep</code>, document extractors, and Spectre.Console live in <a href="13-built-in-functions.html">13. Built-in Functions</a>.</p>
+        <p>File I/O is a host capability. The interpreter and C# transpile support it; the JavaScript backend does not (<code>file-io</code> is <code>no</code> on the <a href="../docs/spec/backend-capability-matrix.md">backend capability matrix</a>).</p>
+
+        <h2 id="console-output">12.1 Console Output</h2>
+        <p id="hello-world">Hello World is one call: <code>io.print("Hello, World!");</code> — same file: <code>Examples/Basics/hello_world.malda</code>.</p>
+        <p><code>io.print(value)</code> takes <strong>exactly one</strong> argument, converts it with <code>string(value)</code>, and writes a line (a trailing newline). There is no <code>println</code>. Concatenate or interpolate before the call if you need several pieces on one line.</p>
+        <pre><code data-run="true" data-expect="Hello, World!\nHello, Alice!\nn is {n}">io.print("Hello, World!");
+
+var name = "Alice";
+io.print($"Hello, {name}!");   // interpolation — the $ is required
+io.print("n is {n}");          // literal braces: a plain string does not interpolate</code></pre>
+        <ul>
+            <li>Use <code>$"…"</code> or <code>"Value of x: " + string(x)</code>. A plain <code>"n is {n}"</code> prints the braces.</li>
+            <li>Numbers, booleans, arrays, and objects print their string form. For JSON text, call <code>toJSON(value)</code> first.</li>
+            <li>Rich colour, tables, panels, and progress bars are <code>AnsiConsole.*</code> — see <a href="13-built-in-functions.html">13.12 Spectre.Console</a>. <code>AnsiConsole.markup</code> does <em>not</em> add a newline; use <code>markupLine</code> for a standalone line.</li>
+            <li>When stdout is not a terminal, Spectre.Console strips ANSI and Unicode panel borders fall back to square corners. That is expected for pipes and redirected files.</li>
+        </ul>
+
+        <h2 id="console-input">12.2 Console Input</h2>
+        <p><code>io.input(prompt?)</code> writes an optional prompt (no extra newline) and reads one line from stdin. The result is always a <strong>string</strong>. Convert it if you need a number.</p>
+        <pre><code>var name = io.input("Enter your name: ");
+var age = int(io.input("Enter your age: "));
+io.print($"Hello, {name}. Next year you will be {age + 1}.");</code></pre>
+        <div class="warning-box">
+            <strong>End of input is an empty string, not <code>null</code>.</strong> At EOF every later <code>io.input</code> also returns <code>""</code>. A loop that only advances on non-empty input never terminates. Treat blank as quit:
+            <pre><code>while (true) {
+    var raw = io.input("? ");
+    if (str.trim(raw) == "") {
+        break;
+    }
+    io.print(raw);
+}</code></pre>
+        </div>
+        <p>The call is asynchronous: execution pauses until a line arrives, then resumes at the same statement. It works inside loops, functions, and nested control structures.</p>
+        <!-- Interactive snippets wait for stdin; omit data-run — the suite has no human at the keyboard. -->
+        <p>For malformed numbers prefer <code>toIntOr(raw, fallback)</code> or <code>toIntOrNull(raw)</code> over bare <code>int(...)</code>, which throws. See <a href="13-built-in-functions.html">13.1 Type Conversion</a>.</p>
+
+        <h2>12.3 Files</h2>
+        <p>Paths are strings (or a matching <a href="#capability-tokens">capability token</a>). Ordinary failures return <code>null</code> or <code>false</code>; they do not throw. Check the result. If a tool must not invent a path, do not pass a string — start with <a href="#capability-tokens">12.6</a>.</p>
+
+        <h3>12.3.1 Read and write</h3>
+        <p><code>io.writeFile(path, content)</code> overwrites the file and returns <code>true</code> on success, <code>false</code> on I/O failure. Strings are written as UTF-8. Objects and arrays are serialized with <code>toJSON</code> first. <code>io.readFile(path)</code> returns the whole file as a string, or <code>null</code> when the path is missing or unreadable.</p>
+        <pre><code data-run="true" data-expect="true\nhello\nfalse">io.writeFile("_rm_io_notes.txt", "hello");
+io.print(io.hasFile("_rm_io_notes.txt"));
+io.print(io.readFile("_rm_io_notes.txt"));
+io.deleteFile("_rm_io_notes.txt");
+io.print(io.hasFile("_rm_io_notes.txt"));</code></pre>
+        <pre><code data-run="true" data-expect="true">io.writeFile("_rm_io_json.txt", dict { "ok": true });
+var obj = parseJSON(io.readFile("_rm_io_json.txt"));
+io.print(obj.ok);
+io.deleteFile("_rm_io_json.txt");</code></pre>
+        <pre><code data-run="true" data-expect="true">io.print(io.readFile("_rm_io_missing.txt") == null);</code></pre>
+
+        <h3>12.3.2 Line ranges and line arrays</h3>
+        <p>Line numbers are <strong>1-based</strong>.</p>
+        <ul>
+            <li><code>io.readFile(path, start)</code> — from that line to the end. A <em>negative</em> <code>start</code> means the last N lines (<code>-30</code> is the last 30).</li>
+            <li><code>io.readFile(path, start, end)</code> — inclusive range. A negative <code>end</code> counts from the end of the file.</li>
+            <li>If <code>start</code> is past the last line, the result is <code>""</code> (empty string), not <code>null</code>.</li>
+            <li><code>io.readTextFileLines(path)</code> — UTF-8 lines as an array, or <code>null</code> if the file cannot be read. Prefer this over <code>str.split(io.readFile(path), "\n")</code> for large files.</li>
+        </ul>
+        <pre><code data-run="true" data-expect="b\nc">io.writeFile("_rm_io_lines.txt", "a\nb\nc\nd");
+io.print(io.readFile("_rm_io_lines.txt", 2, 3));
+io.deleteFile("_rm_io_lines.txt");</code></pre>
+
+        <h3>12.3.3 Directories, delete, and binary</h3>
+        <table>
+            <thead>
+                <tr><th>Call</th><th>Result</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><code>io.hasFile(path)</code></td><td><code>true</code> when a file exists (disk or <code>embed:</code>)</td></tr>
+                <tr><td><code>io.hasDirectory(path)</code></td><td><code>true</code> when a directory exists</td></tr>
+                <tr><td><code>io.ensureDir(path)</code></td><td>Creates the directory and missing parents; no-op if it already exists. Throws on failure. Rejects <code>embed:</code></td></tr>
+                <tr><td><code>io.listDirectory(path)</code></td><td>Array of <code>{ name, type, path }</code>. <code>type</code> is <code>"file"</code> or <code>"directory"</code>. Missing directories yield <code>[]</code>. Empty <code>path</code> means <code>"."</code></td></tr>
+                <tr><td><code>io.deleteFile(path)</code></td><td><code>true</code> if the file was deleted <em>or was already absent</em>; <code>false</code> on an empty path or I/O failure</td></tr>
+                <tr><td><code>io.copyFile(src, dest)</code></td><td>Binary-safe copy (overwrites <code>dest</code>). Returns <code>true</code> on success, <code>false</code> on I/O failure (missing source, missing parent directory). Rejects <code>embed:</code> source and dest. Does not create parent directories</td></tr>
+                <tr><td><code>io.readFileBase64(path)</code> / <code>io.writeFileBase64(path, b64)</code></td><td>Raw bytes as base64. Read returns <code>null</code> when missing; write returns <code>false</code> on invalid base64</td></tr>
+                <tr><td><code>io.writePng(path, width, height, pixels)</code> / <code>io.readPng(path)</code></td><td>8-bit RGBA. <code>pixels</code> is a flat array of length <code>width * height * 4</code>. Write returns <code>false</code> on I/O failure, rejects <code>embed:</code>, and throws above 16 megapixels. Read returns <code>{ width, height, pixels }</code>, or <code>null</code> when the file is missing or not a decodable 8-bit non-interlaced PNG. Interpreter and C# transpile only</td></tr>
+            </tbody>
+        </table>
+        <pre><code data-run="true" data-expect="true\n1\n255\n255">var px = [255, 0, 0, 255];
+var ok = io.writePng("_rm_io_px.png", 1, 1, px);
+var img = io.readPng("_rm_io_px.png");
+io.print(ok);
+io.print(img.width);
+io.print(img.pixels[0]);
+io.print(img.pixels[3]);
+io.deleteFile("_rm_io_px.png");</code></pre>
+        <pre><code data-run="true" data-expect="true">io.writeFile("_rm_io_list.txt", "x");
+var items = io.listDirectory(".");
+var found = false;
+for (var item in items) {
+    if (item.name == "_rm_io_list.txt") {
+        found = true;
+    }
+}
+io.print(found);
+io.deleteFile("_rm_io_list.txt");</code></pre>
+        <p><code>insertAtLine</code>, <code>replaceInFile</code>, and <code>editFile</code> edit text in place — catalog and failure style in <a href="13-built-in-functions.html">13.8</a>. <code>insertAtLine</code> is interpreter-only.</p>
+        <p>Digital text from documents: <code>pdf.extractText(path, password?)</code> (PdfPig text layer, no OCR) and <code>doc.extractText(path)</code> (<code>.docx</code> only). Those <em>do</em> throw on a missing file. See <a href="13-built-in-functions.html">13.8.1</a>.</p>
+
+        <h3>12.3.4 Embedded folders (<code>embed:</code>)</h3>
+        <p>Compile with <code>malda compile … --embed-folder &lt;dir[=alias]&gt;</code> to pack a directory into the executable. At runtime, read with the virtual scheme <code>embed:&lt;alias&gt;/&lt;relative&gt;</code>. Nothing is extracted to disk. Writes (<code>io.writeFile</code>, <code>io.ensureDir</code>, <code>io.deleteFile</code>, …) reject <code>embed:</code> paths. <code>io.hasEmbeddedFolder(alias)</code> / <code>io.embeddedFolderRoot(alias)</code> inspect what was packed. Full example in <a href="13-built-in-functions.html">13.8.0</a>.</p>
+
+        <h2>12.4 Paths</h2>
+        <p>Join and inspect paths instead of concatenating slashes. <code>io.pathJoin</code> uses the host separator. <code>io.pathNormalize</code> returns an absolute path.</p>
+        <pre><code data-run="true" data-expect="notes.md\n.md\ntrue">io.print(io.getFileName("docs/notes.md"));
+io.print(io.pathGetExtension("docs/notes.md"));
+io.print(io.isPathUnder("brain", "brain/notes/a.md"));</code></pre>
+        <ul>
+            <li><code>io.getDirectoryName(path)</code> — parent directory, or <code>""</code> for a bare filename.</li>
+            <li><code>io.pathExists(path)</code> — file <em>or</em> directory.</li>
+            <li><code>io.isPathUnder(root, path)</code> — <code>true</code> when <code>path</code> resolves to <code>root</code> or a descendant. Uses a directory-separator boundary (<code>demo</code> does not match <code>demo-evil</code>). Works for disk paths and <code>embed:</code> roots. Traversal such as <code>brain/../secret.txt</code> is <code>false</code>.</li>
+            <li><code>io.cwd()</code> — current working directory of the host process.</li>
+            <li><code>io.scriptDir()</code> — directory of the running <code>.malda</code> file under the interpreter, or the compiled executable’s directory after <code>malda compile</code> (same resolution as <code>getProgramDirectory()</code>).</li>
+            <li><code>io.scriptPath()</code> — full path to the running <code>.malda</code> file (or compiled executable), or <code>""</code> when none exists.</li>
+            <li><code>io.writeFileAtomic(path, content)</code> — durable atomic file write: creates parent directories if needed, writes UTF-8 to a sibling temp file, flushes to disk, and atomically replaces <code>path</code>. Returns <code>true</code> on success, <code>false</code> on I/O failure.</li>
+            <li><code>io.readJson(path, fallback?)</code> — reads and parses a JSON file. When <code>fallback</code> is provided, returns it instead of throwing if the file is missing, empty, or contains invalid JSON.</li>
+            <li><code>io.writeJsonAtomic(path, value)</code> — serializes <code>value</code> to JSON and writes it atomically to <code>path</code> (same durability guarantees as <code>io.writeFileAtomic</code>).</li>
+            <li><code>getProgramDirectory()</code> — folder of the running <code>.malda</code> under the interpreter, or the compiled executable’s directory after <code>malda compile</code>. Prefer <code>io.scriptDir()</code> in new code.</li>
+        </ul>
+
+        <h2>12.5 Environment and Host</h2>
+        <p>These read the process environment and the machine the program is running on. They are not file I/O, but they are how programs find keys, args, and a place to load sidecar files.</p>
+        <pre><code data-run="true" data-expect="fallback\n1">io.print(io.getEnvOr("MALDA_RM_IO_MISSING_VAR_7D05", "fallback"));
+var host = getHostPlatform();
+io.print(str.length(host.pathSeparator));</code></pre>
+        <ul>
+            <li><code>io.getEnv(name)</code> — string, or <code>null</code> when unset. Do not pass that <code>null</code> to <code>str.trim</code>; use <code>io.getEnvOr(name, default?)</code> (empty string when the default is omitted) or <code>str.trimText</code>.</li>
+            <li><code>io.hasEnv(name)</code> — whether the variable is set.</li>
+            <li><code>getHostPlatform()</code> — <code>{ os, arch, pathSeparator, description }</code>. No arguments.</li>
+            <li><code>getCommandLineArgs()</code> — array of strings passed to the program, excluding the program name. Same in interpreted and transpiled runs.</li>
+        </ul>
+        <p>Assistant config under <code>~/.malda</code> (<code>getMaldaHome</code>, <code>getMaldaConfig</code>) is documented with the <a href="34-personal-assistant.html">personal assistant</a>.</p>
+
+        <h2 id="capability-tokens">12.6 Capability Tokens</h2>
+        <p>A capability token is a <strong>permission object</strong> that your program (the host) creates. Treat it as a key to one file, HTTP origin, MCP tool, or argv prefix: whoever holds the key can use that permission. Nobody can make a working key by writing down a description of the lock.</p>
+        <p>That is the whole idea. The rest of this section is the why, the API, and the pattern you should copy for tools.</p>
+        <div class="info-box">
+            <strong>Start here if you write agents.</strong> When an LLM tool receives a path, URL, MCP tool name, or command as a string, the model can invent <code>/etc/passwd</code>, any host, or any argv. A token binds the permission to a value <em>you</em> chose, before the model runs. Signature catalog: <a href="13-built-in-functions.html#capability-tokens">13.19.3</a>. First-contact scaffold: <code>malda new agent</code>.
+        </div>
+
+        <h3>12.6.1 Why <code>@effects("io")</code> is not enough</h3>
+        <p><code>@effects("io")</code> is a <strong>name</strong> allow-list for the type checker. It says “this function may do I/O”. It does <em>not</em> say which files. A tool that takes <code>path: string</code> can still read anything the model puts in that string:</p>
+        <pre><code>@effects("io")
+function readNote(path) {
+    return io.readFile(path);  // the model can pass "/etc/passwd"
+}</code></pre>
+        <p>A token closes that hole. The host creates the token for a path it trusts. The tool consumes the token. A string or a look-alike object is rejected.</p>
+
+        <h3>12.6.2 Three different words “capability”</h3>
+        <p>The manual uses “capability” in three places. They are not the same thing:</p>
+        <table>
+            <thead>
+                <tr><th>Phrase</th><th>What it means</th><th>Where</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><code>cap.fileRead</code> / capability token</td><td>An unforgeable permission object for one path, URL prefix, MCP tool, or argv prefix</td><td>This section</td></tr>
+                <tr><td>Backend capability matrix</td><td>Which backends implement a product feature (file I/O, agents, DOM, …)</td><td><a href="../docs/spec/backend-capability-matrix.md">backend-capability-matrix.md</a></td></tr>
+                <tr><td><code>@requires("file-io")</code></td><td>A property test that skips backends that lack that feature</td><td><a href="36-property-testing.html">36. Property Testing</a></td></tr>
+            </tbody>
+        </table>
+
+        <h3>12.6.3 Kinds</h3>
+        <p>A token has readable fields <code>kind</code> and <code>path</code> (plus <code>name</code> for an MCP tool). You cannot assign to them. There is no flat <code>cap()</code> or <code>fileRead()</code> alias — always write <code>cap.…</code>.</p>
+        <table>
+            <thead>
+                <tr><th>Mint</th><th><code>kind</code></th><th>Consume with</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><code>cap.fileRead(path)</code></td><td><code>fileRead</code></td><td><code>cap.read(token)</code> or <code>io.readFile(token)</code></td></tr>
+                <tr><td><code>cap.fileWrite(path)</code></td><td><code>fileWrite</code></td><td><code>cap.write(token, content)</code> or <code>io.writeFile(token, content)</code></td></tr>
+                <tr><td><code>cap.dirList(path)</code></td><td><code>dirList</code></td><td><code>cap.list(token)</code> or <code>io.listDirectory(token)</code></td></tr>
+                <tr><td><code>cap.httpGet(origin)</code></td><td><code>httpGet</code></td><td><code>cap.fetch(token, urlOrPath?)</code> or <code>webFetch(token)</code></td></tr>
+                <tr><td><code>cap.mcpCall(server, tool?)</code></td><td><code>mcpCall</code></td><td><code>cap.invoke(token, server, args?)</code> or <code>callTool(token)</code></td></tr>
+                <tr><td><code>cap.shell(prefix)</code></td><td><code>shell</code></td><td><code>cap.run(token, extraArgs?)</code> or <code>runCommand(token)</code></td></tr>
+            </tbody>
+        </table>
+        <p>A <code>fileWrite</code> token is not a read token. Passing the wrong kind throws. <code>cap.confine</code> joins a relative file path, HTTP path, MCP tool name, or extra argv — escapes throw before consume.</p>
+        <pre><code data-run="true" data-expect="httpGet\nhttps://example.com/docs\nhttps://example.com/docs/guide\ntrue\nadd\ngit status">var http = cap.httpGet("https://example.com/docs");
+io.print(http.kind);
+io.print(http.path);
+io.print(cap.confine(http, "guide").path);
+var escaped = false;
+try {
+    cap.fetch(http, "https://evil.com");
+} catch (e) {
+    escaped = true;
+}
+io.print(escaped);
+io.print(cap.mcpCall("local", "add").name);
+io.print(cap.confine(cap.shell("git"), "status").path);</code></pre>
+
+        <h3>12.6.4 Mint, inspect, consume</h3>
+        <p><strong>Mint</strong> means “create a real token in the host”. The result is a sealed host object, not a dict. <code>cap.is</code> is the only safe type test — <code>typeOf</code> will not tell you “this is a capability”.</p>
+        <pre><code data-run="true" data-expect="fileRead\ntrue\nfalse\nfalse">var notes = cap.fileRead("notes.md");
+io.print(notes.kind);
+io.print(cap.is(notes, "fileRead"));
+io.print(cap.is(notes, "fileWrite"));
+io.print(cap.is({ "kind": "fileRead", "path": "notes.md" }));</code></pre>
+        <p>Consume the matching kind only. Strings and <code>{ kind, path }</code> dicts throw — including after <code>toJSON</code> / <code>parseJSON</code>, because JSON cannot rehydrate a token.</p>
+        <pre><code data-run="true" data-expect="hello from a token\ntrue\ntrue">var path = "_rm_cap_rw.txt";
+cap.write(cap.fileWrite(path), "hello from a token");
+io.print(cap.read(cap.fileRead(path)));
+var forged = false;
+try {
+    cap.read({ "kind": "fileRead", "path": path });
+} catch (e) {
+    forged = true;
+}
+io.print(forged);
+var asString = false;
+try {
+    cap.read(path);
+} catch (e) {
+    asString = true;
+}
+io.print(asString);
+io.deleteFile(path);</code></pre>
+        <ul>
+            <li><code>cap.read(token, startLine?, endLine?)</code> forwards the optional line range to <code>io.readFile</code> (1-based; see 12.3.2).</li>
+            <li>Ordinary string paths still work on <code>io.readFile</code> / <code>io.writeFile</code> / <code>io.listDirectory</code> for code that is not a tool.</li>
+            <li>Ordinary I/O failures still return <code>null</code> or <code>false</code>. A bad token (string, dict, wrong kind) throws.</li>
+        </ul>
+
+        <h3>12.6.5 Narrow a token with <code>cap.confine</code></h3>
+        <p><code>cap.confine(token, relativePath)</code> returns a new token of the <strong>same kind</strong> whose path is the parent path plus the relative path. Use it to hand a tool a workspace root, then lock each call down to one child.</p>
+        <p><code>..</code>, an absolute path, or anything else that would escape the parent throws. The host never “fixes” the path for you.</p>
+        <pre><code data-run="true" data-expect="welcome\ntrue">io.writeFile("_rm_cap_welcome.txt", "welcome");
+var root = cap.fileRead(".");
+var child = cap.confine(root, "_rm_cap_welcome.txt");
+io.print(str.trim(cap.read(child)));
+var escaped = false;
+try {
+    cap.confine(root, "../secret.txt");
+} catch (e) {
+    escaped = true;
+}
+io.print(escaped);
+io.deleteFile("_rm_cap_welcome.txt");</code></pre>
+
+        <h3>12.6.6 Pattern: the host mints, the model passes a relative path</h3>
+        <p>Do not send a token through LLM JSON. A token cannot survive <code>toJSON</code>. The model only ever sees a relative path string. The host keeps the root token in its own memory and confines each call:</p>
+        <pre><code data-run="true" data-expect="welcome\ntrue">io.writeFile("_rm_cap_note.txt", "welcome");
+var notesRoot = cap.fileRead(".");
+
+function readNoteWith(rootCap, relativePath) {
+    var child = cap.confine(rootCap, relativePath);
+    return cap.read(child);
+}
+
+io.print(str.trim(readNoteWith(notesRoot, "_rm_cap_note.txt")));
+var escaped = false;
+try {
+    readNoteWith(notesRoot, "../secret.txt");
+} catch (e) {
+    escaped = true;
+}
+io.print(escaped);
+io.deleteFile("_rm_cap_note.txt");</code></pre>
+        <p>On a live agent, wrap that helper with <code>@Tool</code>, validate the args with a <code>schema</code>, and mark the handler <code>@effects("cap")</code>. The model’s tool argument is <code>relativePath</code> only. Full walk-through: <a href="19-agent-orchestration.html#capability-tokens-for-tools">19.8</a>. Offline starter: <code>malda new agent</code> (host-minted <code>notes/</code>).</p>
+
+        <h3>12.6.7 Common mistakes</h3>
+        <table>
+            <thead>
+                <tr><th>Mistake</th><th>What happens</th><th>Do this instead</th></tr>
+            </thead>
+            <tbody>
+                <tr><td>Give the tool a <code>path: string</code> and rely on <code>@effects("io")</code></td><td>The model can invent any path. The decorator only names the effect.</td><td>Host-mint a root token; take a relative path; <code>cap.confine</code></td></tr>
+                <tr><td>Pass the token through LLM JSON / <code>toJSON</code></td><td>The other side gets a dict. <code>cap.read</code> throws.</td><td>Keep the token in host memory. Send only a relative path.</td></tr>
+                <tr><td>Build <code>{ "kind": "fileRead", "path": "…" }</code> by hand</td><td>Looks like a token. <code>cap.is</code> is false. Consume throws.</td><td>Call <code>cap.fileRead</code> / <code>httpGet</code> / <code>mcpCall</code> / <code>shell</code></td></tr>
+                <tr><td>Call <code>cap.read("notes.md")</code></td><td>Throws. Consume APIs reject strings.</td><td><code>cap.read(cap.fileRead("notes.md"))</code>, or <code>io.readFile("notes.md")</code> in non-tool code</td></tr>
+                <tr><td>Pass a <code>fileWrite</code> token to <code>cap.read</code></td><td>Throws (wrong kind).</td><td>Mint the kind you will consume</td></tr>
+                <tr><td>Treat <code>createReadFileTool(workingDir)</code> as a token</td><td>The factory only checks that paths stay under a string directory. It is not unforgeable.</td><td>Fine for built-in file tools. Custom <code>@Tool</code> file handlers should use <code>cap.*</code></td></tr>
+            </tbody>
+        </table>
+
+        <h3>12.6.8 Backends and <code>@effects("cap")</code></h3>
+        <p>Mark handlers that mint or consume tokens <code>@effects("cap")</code> (or list both <code>"io"</code> and <code>"cap"</code>). <code>@pure()</code> functions cannot mint or consume tokens under <code>--strict-types</code>.</p>
+        <p>The interpreter and C# transpile implement the full surface. JavaScript can mint, <code>cap.is</code>, and <code>cap.confine</code>; consume (<code>cap.read</code> / <code>write</code> / <code>list</code> / <code>fetch</code> / <code>invoke</code> / <code>run</code>) is host-only — same as other file I/O and agents on the <a href="../docs/spec/backend-capability-matrix.md">backend capability matrix</a>.</p>
+        <p>Worked examples: <code>Examples/Tools/capability_tokens.malda</code>, <code>Examples/Tools/capability_http_mcp_shell.malda</code>. Agent-shaped few-shots: <code>docs/llm/few-shot/26_tool_cap_read.malda</code>, <code>docs/llm/few-shot/42_cap_http_mcp_shell.malda</code>.</p>
+
+        <h2>12.7 Searching Files</h2>
+        <p><code>io.glob(pattern, dirPath?)</code> finds paths. <code>io.grep(pattern, filePath)</code> searches contents. Both take a required first argument and then optional positional arguments. On a missing path or a bad regex they return an <em>error string</em>, not a collection — guard with <code>typeOf(result) == "string"</code>.</p>
+        <pre><code data-run="true" data-expect="1">io.writeFile("_rm_io_glob.txt", "needle");
+var found = io.glob("_rm_io_glob.txt", ".");
+io.print(found.count);
+io.deleteFile("_rm_io_glob.txt");</code></pre>
+        <p>Default <code>glob</code> cap is 200 results (hard cap 500); the result is <code>{ items, count, truncated }</code> with each item <code>{ name, type, path }</code>. <code>grep</code> defaults to recursive search with line numbers. Recursive search does not enter directory junctions or symbolic links, so a link that points back at a parent cannot loop. Argument lists and the count-only shape are in <a href="13-built-in-functions.html">13.8.2</a>.</p>
+
+        <h2>12.8 Sleep</h2>
+        <p><code>sleep(milliseconds)</code> pauses without spinning the CPU. The argument must be a non-negative integer. It is a built-in, not an <code>io.*</code> member. Useful for keep-alive loops around a server.</p>
+        <pre><code data-run="true" data-expect="awake">sleep(0);
+io.print("awake");</code></pre>
+        <pre><code>while (server.isRunning) {
+    sleep(1000);
+}</code></pre>
+        <div class="warning-box">
+            <strong>Workflows:</strong> <code>sleep</code>, <code>io.writeFile</code>, and other deny-listed effects raise <code>WF1001</code> / <code>WF1002</code> when they run in a deterministic workflow section — including when nested in a helper. Put clock, sleep, and I/O inside a <code>step</code>. See <a href="23-durable-workflows.html">23. Durable Workflows</a>.
+        </div>
+
+        <h2 id="web-fetch">12.9 Fetching URLs</h2>
+        <p><code>webFetch(url, maxBytes?, timeoutMs?)</code> fetches an <code>http://</code> or <code>https://</code> URL using the same host path as <code>httpGet</code>. Other schemes (including <code>file://</code>), empty URLs, and URLs without a host are rejected. Optional <code>maxBytes</code> defaults to 100000 (hard cap 500000); longer bodies are truncated and <code>truncated</code> is set. Optional <code>timeoutMs</code> defaults to 15000 (hard cap 60000). Returns <code>{ ok, status, url, content, truncated, error? }</code>. <code>content</code> is always a string: a text body is used as-is; a JSON object or array body is JSON-stringified. The agent factory is <code>createWebFetchTool</code> (no working directory; parallel-safe).</p>
+        <pre><code>var page = webFetch("https://example.com/");
+print(page.ok);
+print(page.status);
+print(page.truncated);</code></pre>
+        <p>For JSON APIs with headers, auth, and retries prefer <a href="30-rest-web-client.html">30. REST Web Client</a>. A capability token uses <code>cap.httpGet</code> + <code>cap.fetch</code> / <code>webFetch(token)</code> — see <a href="#capability-tokens">12.6</a>. Name index: <a href="13-built-in-functions.html#web-fetch">13.5.4</a>.</p>
+        <h2>12.10 What This Chapter Is Not</h2>
+        <table>
+            <thead>
+                <tr><th>Need</th><th>Go to</th></tr>
+            </thead>
+            <tbody>
+                <tr><td>HTTP client / REST calls</td><td><a href="30-rest-web-client.html">30. REST Web Client</a> (<code>webFetch</code> is <a href="#web-fetch">12.9</a>)</td></tr>
+                <tr><td>HTTP / HTML / <code>ui.*</code> servers</td><td><a href="25-web-ui-hub.html">25. Web UI Overview</a></td></tr>
+                <tr><td>SQL clients</td><td><a href="17-database.html">17. Database Support</a></td></tr>
+                <tr><td>Shell commands</td><td><code>runCommand</code> in <a href="13-built-in-functions.html">13.10</a> (blocked dangerous names, 1-hour timeout cap)</td></tr>
+                <tr><td>Git</td><td><a href="13-built-in-functions.html">13.9</a></td></tr>
+                <tr><td>Agent file tools</td><td><code>createReadFileTool</code> and siblings in <a href="19-agent-orchestration.html">19. Agent Orchestration</a></td></tr>
+                <tr><td>Bind a custom tool to one folder</td><td><a href="#capability-tokens">12.6 Capability tokens</a> and <a href="19-agent-orchestration.html#capability-tokens-for-tools">19.8</a></td></tr>
+            </tbody>
+        </table>
+
+        <div class="see-also">
+            <h3>See Also</h3>
+            <ul>
+                <li><a href="07-expressions.html">7. Expressions</a> — string interpolation</li>
+                <li><a href="13-built-in-functions.html">13. Built-in Functions</a> — I/O catalog, Spectre.Console, git, <code>runCommand</code></li>
+                <li><a href="09-functions.html">9. Functions</a> — <code>@pure</code> / <code>@effects("io")</code> / <code>@effects("cap")</code></li>
+                <li><a href="19-agent-orchestration.html#capability-tokens-for-tools">19.8 Custom tools</a> — host-mint a root token, pass a relative path</li>
+                <li><a href="23-durable-workflows.html">23. Durable Workflows</a> — I/O must live inside <code>step</code></li>
+                <li><code>Examples/Tools/file_operations.malda</code>, <code>Examples/Tools/capability_tokens.malda</code></li>
+            </ul>
+        </div>
+        <h2 id="store-and-files">12.11 Persistent Store and Browser Files</h2>
+        <p><code>io.storeGet(key, fallback?)</code>, <code>io.storeSet(key, value)</code>, <code>io.storeRemove(key)</code> and <code>io.storeKeys()</code> keep values across runs and page reloads, on every backend. A key is a non-empty string of up to 256 characters. A value is anything made of null, bools, numbers, strings, arrays, dicts, object literals, variants and buffers; it reads back as the same type, as a new copy (changing what <code>storeGet</code> returned does not change the store until you call <code>storeSet</code> again). A function, an actor reference, a class instance or a value that contains itself is an error. <code>storeRemove</code> returns whether the key was there; <code>storeKeys</code> lists the keys sorted.</p>
+        <pre><code>var visits = io.storeGet("visits", 0) + 1;      // fallback when the key is missing
+io.storeSet("visits", visits);
+io.storeSet("draft", { "text": "Notes", "tags": ["a", "b"], "thumb": buf.bytes(16) });
+print(io.storeGet("draft")["tags"]);             // [a, b]: a copy, not the stored value
+print(io.storeKeys());                           // [draft, visits]
+io.storeRemove("draft");                         // true when the key was there</code></pre>
+        <p>Where the values live: on the interpreter and C#, one JSON file per key under <code>.malda/store/</code> in the current directory (the environment variable <code>MALDA_STORE_DIR</code> moves it). In a browser, in IndexedDB for the page's origin (localStorage when IndexedDB is not available); the compiled program loads the store before its first line runs, so reads never wait, and writes are saved in the background in order. A <code>@worker()</code> actor cannot use the store. <code>game.save</code> / <code>game.load</code> keep their own localStorage entries.</p>
+        <p><strong>Browser files.</strong> These run only on the JavaScript backend; the interpreter and C# stop with an error that points to <code>io.readFile</code> / <code>io.writeFile</code>.</p>
+        <ul>
+            <li><code>io.openFile(options?)</code> shows the file picker and returns <code>{ "name", "size", "type", "lastModified", "text", "handle" }</code>, or <code>null</code> when cancelled. Options: <code>"accept"</code> (<code>".txt,.md"</code> or a list such as <code>["image/*"]</code>), <code>"as": "bytes"</code> (a <code>buf.bytes</code> buffer in <code>"bytes"</code> instead of <code>"text"</code>), <code>"multiple": true</code> (a list). Call it from a click or key handler: browsers open pickers only in answer to the user.</li>
+            <li><code>io.saveFile(fileOrName, data, options?)</code> writes a string or a buffer. Given a record from <code>openFile</code> with a <code>"handle"</code> (File System Access, in Chrome and Edge), it writes back to that file; otherwise it shows the save dialog where the browser has one, and downloads where it does not. It returns <code>{ "name", "handle", "method" }</code> with <code>"method"</code> <code>"overwrite"</code>, <code>"saveAs"</code> or <code>"download"</code>, or <code>null</code> when the dialog is cancelled. Options: <code>"saveAs": true</code> (always ask), <code>"download": true</code> (never ask), <code>"type"</code>.</li>
+            <li><code>io.downloadFile(name, data, type?)</code> downloads a string or a buffer as a file.</li>
+            <li><code>io.onFileDrop(target, callback, options?)</code> calls <code>callback(files)</code> with the files dropped on an element (or a selector), read like <code>openFile</code>; <code>"hoverClass"</code> names a class set while files are dragged over it.</li>
+        </ul>
+        <pre><code>var current = null;
+
+function onOpen() {                       // a click handler: the picker needs a user gesture
+    current = io.openFile({ "accept": ".txt,.md" });
+    if (current != null) {
+        editor.value = current["text"];
+    }
+}
+
+function onSave() {
+    var saved = io.saveFile(current, editor.value);   // back to the same file where possible
+    if (saved != null) {
+        print(saved["method"]);           // overwrite, saveAs or download
+    }
+}
+
+io.onFileDrop("#editor", function (files) { editor.value = files[0]["text"]; });</code></pre>
+        <p>See <code>Examples/Web/js/notes_editor.malda</code>: open, edit, save back, and a draft kept across reloads.</p>
+
+        <div class="nav-footer">
+            <a href="11-classes-objects.html">← Previous: 11. Classes & Objects</a>
+            <a href="13-built-in-functions.html">Next: 13. Built-in Functions→</a>
+        </div>
+
+        <footer>
+            <p>Copyright (c) 2026 Andrea Maldini. Licensed under the <a href="https://opensource.org/license/mit">MIT License</a> or the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>, at your option.</p>
+        </footer>
+    </main>
+    <script src="malda-highlight.js"></script>
+    <script src="navigation.js"></script>
+</body>
+</html>

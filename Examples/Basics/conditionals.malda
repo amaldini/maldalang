@@ -1,0 +1,17 @@
+var age = 18;
+if (age >= 18) {
+    io.print("You are an adult");
+} else {
+    io.print("You are a minor");
+}
+
+var score = 85;
+if (score >= 90) {
+    io.print("Grade: A");
+} else if (score >= 80) {
+    io.print("Grade: B");
+} else if (score >= 70) {
+    io.print("Grade: C");
+} else {
+    io.print("Grade: F");
+}

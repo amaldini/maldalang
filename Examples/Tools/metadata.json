@@ -1,0 +1,34 @@
+{
+  "examples": [
+    {
+      "name": "File Operations",
+      "description": "Basic file reading and writing",
+      "file": "file_operations.malda"
+    },
+    {
+      "name": "Custom Tools with @Tool Decorator",
+      "description": "Define custom LLM tools using @Tool decorator",
+      "file": "custom_tools_decorator.malda"
+    },
+    {
+      "name": "Capability tokens",
+      "description": "Unforgeable FileRead tokens so tools cannot invent paths",
+      "file": "capability_tokens.malda",
+      "track": "ai-builder",
+      "difficulty": "intermediate",
+      "requires": ["offline"],
+      "concepts": ["cap.fileRead", "cap.read", "@effects"],
+      "learningGoal": "Pass an unforgeable capability into a helper instead of a free-form path string."
+    },
+    {
+      "name": "HTTP / MCP / shell capability tokens",
+      "description": "Unforgeable httpGet, mcpCall, and shell tokens so tools cannot invent a URL, MCP tool, or argv",
+      "file": "capability_http_mcp_shell.malda",
+      "track": "ai-builder",
+      "difficulty": "intermediate",
+      "requires": ["offline"],
+      "concepts": ["cap.httpGet", "cap.mcpCall", "cap.shell", "cap.confine"],
+      "learningGoal": "Host-mint HTTP, MCP, and shell tokens; confine a relative URL, tool name, or extra argv."
+    }
+  ]
+}

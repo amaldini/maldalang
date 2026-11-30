@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Manuale di riferimento MALDA - Il linguaggio di programmazione AI-First">
+    <title>Manuale di riferimento MALDA</title>
+    <link rel="stylesheet" href="../styles.css">
+    <link rel="stylesheet" href="../syntax.css">
+    <link rel="stylesheet" href="../print.css" media="print">
+</head>
+<body>
+    <header>
+        <h1>Manuale di riferimento MALDA&trade;</h1>
+        <p>Il linguaggio di programmazione AI-First - Versione 1.0.51</p>
+    </header>
+
+    <nav></nav>
+
+    <main>
+        <h1>Benvenuti nel manuale di riferimento MALDA</h1>
+
+        <p>MALDA è un linguaggio orientato agli oggetti in cui prompt, agenti e workflow durevoli sono costrutti del linguaggio — non una libreria innestata su un altro stack. Il nome e l'architettura del runtime sono in <a href="01-introduction.html">1. Introduzione</a>.</p>
+
+        <div class="info-box">
+            <strong>Cosa viene distribuito oggi:</strong> MALDA <strong>1.0.51</strong> (questo manuale). La semantica del linguaggio Tier 0 è specificata in <a href="../../docs/spec/malda-language-1.0.md">malda-language-1.0</a>. Un interprete C#, un compilatore che fa transpile verso C# o JavaScript, un Desktop IDE Windows, un playground nel browser e un language server per editor cross-platform. L'interprete è la superficie host completa; il transpile C# la condivide. JavaScript è un sottoinsieme: <code>dom.*</code> / <code>game.*</code> / <code>three.*</code> / <code>@shader()</code> sono solo JS, mentre agenti, server HTTP, I/O su file, VectorDB e workflow restano sull'host. Ogni capitolo indica i propri backend; la tabella è la <a href="../../docs/spec/backend-capability-matrix.md">matrice delle capacità dei backend</a>.
+        </div>
+
+        <div class="info-box">
+            <strong>Trovare un concetto:</strong> Usa la ricerca nella barra laterale (premi <kbd>/</kbd> oppure <kbd>Ctrl</kbd>+<kbd>K</kbd>) o sfoglia il <a href="glossary.html">glossario</a>. Nomi brevi come <code>cap</code> portano ai token di capability in <a href="13-built-in-functions.html#capability-tokens">13.19.3</a> e <a href="12-input-output.html#capability-tokens">12.6</a>.
+        </div>
+
+        <div class="info-box">
+            <strong>Come ottenere MALDA:</strong> su Windows, scarica lo zip win-x64 da <a href="https://github.com/amaldini/maldalang/releases">GitHub Releases</a> e avvia <code>MaldaDesktop.bat</code> (CLI + Desktop IDE), poi <strong>Start With MALDA</strong>. Linux: lo zip linux-x64 e <code>./malda</code>. Dai sorgenti: <code>dotnet run --project MaldaLang -- Examples/Basics/hello_world.malda</code>. Senza installazione: il playground della Web IDE. Dopo, a uno studente basta <code>malda file.malda</code> — vedi <a href="learn.html#how-to-get">Imparare MALDA</a>.
+        </div>
+
+        <div class="info-box">
+            <strong>Onboarding consigliato:</strong> MALDA funziona meglio con un avvio a due binari.
+            Chi programma per la prima volta dovrebbe iniziare da <a href="learn.html">Imparare MALDA</a>.
+            Chi ha già esperienza può entrare subito nei prompt, negli agenti, nelle API e negli esempi full-stack.
+            Dopo il percorso core, segui <a href="learn.html#after-core">Imparare MALDA — Dopo il percorso core</a> (algoritmi, poi un hub).
+            Le reti da zero — percettrone, XOR, poi il <a href="14-neural-nets.html">capitolo 14</a> — sono il percorso di teoria AI in <a href="../../docs/start-here.md">Start Here</a>.
+            Per path di esempi eseguibili e quickstart CLI, vedi <a href="../../docs/start-here.md">Start Here</a>.
+        </div>
+
+        <h2>Avvio rapido</h2>
+        
+        <p>Se programmi già, parti dai costrutti caratteristici. <code>-&gt; Review</code> lega il <code>prompt</code> allo <code>schema</code>. Senza <code>await</code>, la chiamata è un template reso (nessuna API key). <code>validate("Review", …)</code> è lo stesso controllo che <code>await</code> eseguirebbe sul JSON del modello. Le annotazioni di tipo altrove sono type hint IDE/LSP, non controlli a runtime. Stesso file: <code>Examples/Basics/first_look.malda</code>.</p>
+
+        <h3>1. First Look</h3>
+        <pre><code data-run="true" data-expect="Review this javascript code:\n\nfunction add(a, b) { return a + b; }\nschema ok: Looks fine">schema Review {
+    summary: string;
+    issues: string[];
+}
+
+prompt codeReview(code, language) -> Review {
+    system: "You are an expert reviewer of {language}.",
+    user: "Review this {language} code:\n\n{code}"
+}
+
+var rendered = codeReview("function add(a, b) { return a + b; }", "javascript");
+io.print(rendered.user);
+
+var checked = validate("Review", {
+    "summary": "Looks fine",
+    "issues": []
+});
+if (checked.ok) {
+    io.print("schema ok: " + checked.data.summary);
+} else {
+    io.print("schema failed: " + checked.error);
+}</code></pre>
+
+        <p>Poi il percorso della sintassi, se vuoi il linguaggio core prima di agenti e API. Preferisci le chiamate namespaced (<code>io.print</code>, <code>math.sqrt</code>, <code>str.upper</code>); il <code>print</code> piatto continua a funzionare.</p>
+
+        <h3>2. Output a stampa</h3>
+        <pre><code data-run="true" data-expect="Hello, World!">io.print("Hello, World!");</code></pre>
+
+        <h3>3. Variabili e aritmetica</h3>
+        <pre><code data-run="true" data-expect="Total: 36">var price = 12;
+var quantity = 3;
+var total = price * quantity;
+
+io.print("Total: " + total);</code></pre>
+
+        <h3>4. Condizionali</h3>
+        <pre><code data-run="true" data-expect="Pass">var score = 82;
+
+if (score >= 60) {
+    io.print("Pass");
+} else {
+    io.print("Fail");
+}</code></pre>
+
+        <h3>5. Cicli e funzioni</h3>
+        <pre><code data-run="true" data-expect="3\n2\n1\nGo!">function printCountdown(start) {
+    var current = start;
+    while (current > 0) {
+        io.print(current);
+        current = current - 1;
+    }
+    io.print("Go!");
+}
+
+printCountdown(3);</code></pre>
+
+        <h3>6. Programma iniziale completo</h3>
+        <p>Questo esempio combina variabili, array, un ciclo, una funzione e un'<code>if</code> in un unico programma lineare:</p>
+        <pre><code data-run="true" data-expect="Items: 3\nTotal: 37\nSummary: big order">var cart = [12, 18, 7];
+var total = 0;
+
+for (var item in cart) {
+    total = total + item;
+}
+
+function describeTotal(amount) {
+    if (amount >= 30) {
+        return "big order";
+    }
+    return "small order";
+}
+
+io.print("Items: " + cart.length);
+io.print("Total: " + total);
+io.print("Summary: " + describeTotal(total));</code></pre>
+
+        <p>Per altro materiale nello stesso stile, una lezione alla volta, vedi <a href="learn.html">Imparare MALDA</a>. Il catalogo delle cartelle è <a href="35-examples.html">Esempi</a>; i path CLI sono in <a href="../../docs/start-here.md">Start Here</a>.</p>
+
+        <h2>Scegli il percorso</h2>
+
+        <h3>Percorso 1: imparare a programmare con MALDA</h3>
+        <p>Inizia da qui se stai imparando a programmare per la prima volta. Il corso è <a href="learn.html">Imparare MALDA</a> — una lezione, un file di esempio, una sezione di capitolo:</p>
+        <ol>
+            <li><a href="learn.html#hello-world">Hello World</a> — <code>Examples/Basics/hello_world.malda</code></li>
+            <li><a href="learn.html#variables">Variabili e aritmetica</a> — <code>Examples/Basics/variables_arithmetic.malda</code></li>
+            <li><a href="learn.html#conditionals">Condizionali</a> — <code>Examples/Basics/conditionals.malda</code></li>
+            <li><a href="learn.html#while-loop">Ciclo while</a> — <code>Examples/Basics/while_loop.malda</code></li>
+            <li><a href="learn.html#for-loop">Ciclo for</a> — <code>Examples/Basics/for_loop.malda</code></li>
+            <li><a href="learn.html#functions">Funzioni</a> — <code>Examples/Basics/functions.malda</code></li>
+            <li><a href="learn.html#lists">Liste e indicizzazione</a> — <code>Examples/Basics/lists_indexing.malda</code></li>
+            <li><a href="learn.html#complete-starter">Programma iniziale completo</a> — <code>Examples/Basics/complete_starter_program.malda</code></li>
+            <li><a href="learn.html#input">Esempio di input</a> — <code>Examples/Basics/input_example.malda</code></li>
+            <li><a href="learn.html#dictionaries">Dizionari</a> — <code>Examples/Basics/dictionary_example.malda</code></li>
+            <li><a href="learn.html#recursion">Ricorsione</a> — <code>Examples/Basics/recursion.malda</code></li>
+            <li><a href="learn.html#classes">Classi</a> — <code>Examples/Basics/classes_intro.malda</code></li>
+            <li><a href="learn.html#try-catch">try / catch</a> — <code>Examples/Basics/try_catch.malda</code></li>
+            <li><a href="learn.html#prompt-template">Prompt come template</a> — <code>Examples/Basics/prompt_template.malda</code></li>
+            <li><a href="learn.html#gradebook">Mini progetto</a> — <code>Examples/Basics/gradebook.malda</code></li>
+            <li><a href="learn.html#check-mistake">Controlla un errore</a> — <code>Examples/Basics/check_a_mistake.malda</code></li>
+            <li><a href="learn.html#include-test">Due file e un test</a> — <code>Examples/Basics/modules_include.malda</code></li>
+            <li><a href="learn.html#prompt-eval">Eval offline di un prompt</a> — <code>Examples/Basics/prompt_eval.malda</code></li>
+        </ol>
+        <p>Se programmi già, puoi partire opzionalmente da First Look (<code>prompt</code> + <code>schema</code> + <code>validate</code>) prima di Hello World. Vedi <a href="learn.html#first-look">Imparare MALDA — Lezione 0</a> e <a href="../../Examples/README.md">Examples/README.md</a>.</p>
+        <p>Dopo il percorso core, segui <a href="learn.html#after-core">Imparare MALDA — Dopo il percorso core</a>: algoritmi, poi il first-read di un hub. Le reti da zero — percettrone, XOR, poi il <a href="14-neural-nets.html">capitolo 14</a> — sono il percorso di teoria AI in <a href="../../docs/start-here.md">Start Here</a>.</p>
+
+        <h3>Percorso 2: costruire app AI con MALDA</h3>
+        <p>Inizia da qui se conosci già le basi e vuoi arrivare in fretta a prompt, agenti e app AI full-stack.</p>
+        <ul>
+            <li><a href="10-prompts.html">10. Prompt</a> — blocchi <code>prompt</code> e prompting riutilizzabile</li>
+            <li><a href="19-agent-orchestration.html">19. Orchestrazione di agenti</a> — agenti e workflow basati su tool</li>
+            <li><a href="29-rest-api.html">29. Server REST API</a> e <a href="26-web-ui.html">26. Componenti server Web UI</a> — API e controlli UI (scegli un modello in <a href="25-web-ui-hub.html">25</a>)</li>
+            <li><a href="31-full-stack-development.html">31. Sviluppo full-stack con MALDA</a> — showcase web e API end-to-end</li>
+        </ul>
+
+        <div class="info-box">
+            <strong>Quickstart full-stack:</strong> MALDA supporta sia lo <strong>stack nativo MALDA</strong> (UI renderizzata sul server) sia lo <strong>stack ibrido</strong> (frontend React/Vue/ecc. + backend MALDA).
+            Non sai quale capitolo UI leggere? Inizia da <a href="25-web-ui-hub.html">25. Panoramica Web UI</a>.
+            <a href="31-full-stack-development.html">31. Sviluppo full-stack con MALDA</a> collega i pezzi da un capo all'altro.
+        </div>
+
+        <div class="hub-path-card">
+            <h3>Giochi nel browser</h3>
+            <p>Solo JavaScript — non l'interprete. Anteprima con <code>malda play app.malda</code> (reload live salvo <code>--no-watch</code>). Linguaggio: <code>game.*</code> / <code>three.*</code> / <code>@shader()</code> in <a href="28-browser-javascript-backend.html#game-canvas">28.9–28.10</a>. Catalogo: <a href="35-examples.html#game">35.3</a>. Showcase giocabile: <a href="39-appendix-gpu-billiards.html">39</a>. Stessa cartella: <code>Examples/Games/</code>.</p>
+        </div>
+
+        <h2>Indice dei capitoli</h2>
+        <div id="table-of-contents">
+            <!-- Table of contents will be generated dynamically -->
+        </div>
+
+        <h2>Per iniziare</h2>
+
+        <p>Esegui <code>malda Examples/Basics/first_look.malda</code> dalla CLI. Il <strong>Desktop IDE</strong> è il riferimento Windows (WPF): installalo dallo zip win-x64 di GitHub Releases e avvia <code>MaldaDesktop.bat</code>. Il Web IDE è un playground nel browser (non a parità con il Desktop); VS Code + LSP è l'editor cross-platform. Tooling, debug e <code>malda check</code> sono in <a href="02-tools.html">2. Strumenti e toolchain</a>. I flag di profiling stanno nell'<a href="38-appendix.html">Appendice</a>.</p>
+        <p>Un primo agente live è <a href="19-agent-orchestration.html">19. Orchestrazione di agenti</a> (serve un client o il GGUF locale di default). Se sei nuovo al linguaggio, percorri prima l'Avvio rapido.</p>
+
+        <p>Architettura e riferimento numerato partono da <a href="01-introduction.html">1. Introduzione</a>.</p>
+        <div class="nav-footer">
+            <span></span>
+            <a href="learn.html">Successivo: Imparare MALDA→</a>
+        </div>
+
+        <footer>
+            <p>Copyright (c) 2026 Andrea Maldini. Licensed under the <a href="https://opensource.org/license/mit">MIT License</a> or the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>, a tua scelta.</p>
+        </footer>
+    </main>
+
+    <script src="../malda-highlight.js"></script>
+
+    <script src="../navigation.js"></script>
+    <script src="../index-toc.js"></script>
+</body>
+</html>

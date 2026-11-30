@@ -1,0 +1,1372 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Catalogo delle funzioni built-in MALDA: conversioni di tipo, math, stringhe, file, JSON, date e helper di errore.">
+    <title>13. Funzioni built-in - Manuale di riferimento MALDA</title>
+    <link rel="stylesheet" href="../styles.css">
+    <link rel="stylesheet" href="../syntax.css">
+    <link rel="stylesheet" href="../print.css" media="print">
+</head>
+<body>
+    <header>
+        <h1>Manuale di riferimento MALDA&trade;</h1>
+        <p>Il linguaggio di programmazione AI-First - Versione 1.0.51</p>
+    </header>
+    <nav></nav>
+    <main>
+        <div class="breadcrumbs"><a href="index.html">Indice</a> <span>/</span> <span>13. Funzioni built-in</span></div>
+        <h1>13. Funzioni built-in</h1>
+        <p>Questo capitolo è il <strong>catalogo della stdlib</strong>: conversioni, math, stringhe, file, JSON, date e helper di errore. I how-to di I/O, prompt, job, JWT e UI stanno in quei capitoli; questa pagina tiene le firme e un indice numerato.</p>
+        <div class="info-box" id="first-read">
+            <strong>Stop alla prima lettura.</strong> Preferisci le chiamate con namespace. Il resto del capitolo è il catalogo. Corso: <a href="learn.html#after-core">Imparare MALDA — Dopo il percorso core</a>.
+        </div>
+        <pre><code data-run="true" data-expect="4\nMALDA\n1">io.print(math.sqrt(16));
+io.print(str.upper("malda"));
+io.print(toIntOr("", 1));</code></pre>
+        <h2 id="chapter-map">13.0 Mappa del capitolo</h2>
+        <ul>
+            <li><a href="#type-conversion">13.1</a> Conversioni di tipo</li>
+            <li><a href="#stdlib-namespaces">13.2</a> Namespace della stdlib e alias piatti</li>
+            <li><a href="#math">13.3</a> Funzioni matematiche</li>
+            <li><a href="#strings">13.4</a> Funzioni sulle stringhe</li>
+            <li><a href="#env-host">13.5</a> Ambiente e host (<code>webSearch</code>, <code>webFetch</code>)</li>
+            <li><a href="#arrays">13.6</a> Utility sugli array</li>
+            <li><a href="#json">13.7</a> JSON, <code>validate</code>, <code>evalPrompt</code> — <a href="#ai-pipeline">13.7.2</a> Indice pipeline AI</li>
+            <li><a href="#files">13.8</a> File system — <a href="#git">13.9</a> Git — <a href="#commands">13.10</a> Comandi — <a href="#malda-execution">13.11</a> Esecuzione MALDA</li>
+            <li><a href="#spectre">13.12</a> Spectre.Console — <a href="#datetime">13.13</a> Date/ora — <a href="#random">13.14</a> Random — <a href="#type-check">13.15</a> Controlli di tipo</li>
+            <li><a href="#encoding">13.16</a> Encoding — <a href="#hash">13.17</a> Hash — <a href="#range">13.18</a> Range — <a href="#error-handling">13.19</a> Errori, <code>result</code>/<code>option</code>, <code>cap</code></li>
+            <li><a href="#agent-teams">13.20</a>–<a href="#web-ui-fns">13.24</a> Indici verso agenti, workflow e UI</li>
+            <li><a href="#jwt-security">13.25</a> Password, JWT e <code>req.auth</code> — <a href="#background-jobs">13.26</a> Job in background — <a href="#optional-pack-builtins">13.27</a> Pacchetti opzionali</li>
+        </ul>
+        <h2 id="type-conversion">13.1 Conversioni di tipo</h2>
+        <pre><code>var num = int("123");      // Convert string to integer
+var floatVal = float("3.14");  // Convert string to float
+var str = string(42);      // Convert number to string</code></pre>
+        <h3>13.1.1 Helper di conversione intera sicura</h3>
+        <p>Usa questi helper quando l'input può essere vuoto, null o malformato.</p>
+        <pre><code>var page = toIntOr(query.page, 1);          // Fallback when null/empty/unparseable
+var limit = toIntOr(query.limit, 50);       // Always returns integer
+var ownerId = toIntOrNull(query.ownerId);   // Returns null when missing/unparseable</code></pre>
+        <ul>
+            <li><code>toIntOr(value, fallback)</code> - restituisce l'intero analizzato quando possibile, altrimenti <code>fallback</code>.</li>
+            <li><code>toIntOrNull(value)</code> - restituisce l'intero analizzato o <code>null</code> quando il valore è null/vuoto/non analizzabile.</li>
+            <li>Entrambe le funzioni accettano valori interi, float, boolean e stringhe numeriche.</li>
+        </ul>
+        <h2 id="stdlib-namespaces">13.2 Namespace della stdlib e alias piatti</h2>
+        <p>La maggior parte della libreria standard è raggiungibile in due forme: una chiamata <strong>namespaced</strong> tramite un oggetto modulo, e un globale <strong>piatto</strong> con lo stesso nome. Entrambe risolvono la stessa implementazione e si comportano in modo identico a runtime.</p>
+        <pre><code>print(math.sqrt(16));                          // namespaced
+print(sqrt(16));                               // flat alias, same result
+
+print(str.join(str.split("a,b", ","), "|"));   // a|b
+print(io.readFile("config.json"));</code></pre>
+
+        <h3>Gli oggetti modulo</h3>
+        <table>
+            <thead>
+                <tr><th>Modulo</th><th>Copre</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><code>math</code></td><td>Arrotondamento, trigonometria, aggregati, helper random, math per LLM, algebra lineare e le costanti <code>math.PI</code>, <code>math.E</code>, <code>math.TAU</code>, <code>math.INF</code>, <code>math.NaN</code></td></tr>
+                <tr><td><code>nn</code></td><td>Attivazioni per reti neurali, derivate locali, <code>dense</code> / <code>denseBackward</code> e i gradienti <code>mseGrad</code> / <code>softmaxGrad</code>. Firme e modello del layer sono in <a href="14-neural-nets.html">14. Reti neurali</a>. Nessun alias piatto</td></tr>
+                <tr><td><code>buf</code></td><td>Buffer numerici a dimensione fissa (<code>float64</code>, <code>float32</code>, <code>int32</code>, <code>bytes</code>, <code>from</code>, <code>toArray</code>, <code>kind</code>, <code>slice</code>, <code>fill</code>) e dati binari (<code>readAt</code>, <code>writeAt</code>, <code>fromUtf8</code>, <code>toUtf8</code>, <code>fromBase64</code>, <code>toBase64</code>) — vedi <a href="06-arrays.html#buffers">6.7</a>. Nessun alias piatto</td></tr>
+                <tr><td><code>str</code></td><td>Maiuscole/minuscole, trimming, split e join, padding, helper regex, similarità, base64, <code>md5</code> / <code>sha256</code></td></tr>
+                <tr><td><code>io</code></td><td><code>print</code>, <code>input</code>, helper per file e path, <code>glob</code>, <code>grep</code>, variabili d'ambiente, helper git</td></tr>
+                <tr><td><code>pdf</code></td><td><code>extractText</code> &mdash; legge il testo da un file PDF (livello di testo digitale; nessun OCR)</td></tr>
+                <tr><td><code>doc</code></td><td><code>extractText</code> &mdash; legge il testo da un Word <code>.docx</code> (Open XML; non il <code>.doc</code> legacy)</td></tr>
+                <tr><td><code>result</code></td><td><code>ok</code>, <code>err</code>, <code>map</code>, <code>unwrapOr</code>, <code>isOk</code>, <code>isErr</code> — vedi <a href="#result-option">13.19.1</a></td></tr>
+                <tr><td><code>option</code></td><td><code>some</code>, <code>none</code>, <code>map</code>, <code>unwrapOr</code>, <code>isSome</code>, <code>isNone</code> — vedi <a href="#result-option">13.19.1</a></td></tr>
+            </tbody>
+        </table>
+        <p><code>Math</code> (M maiuscola) è un alias deprecato per lo stesso oggetto di <code>math</code>.</p>
+
+        <h3>Quali nomi piatti sono deprecati</h3>
+        <p>Solo i nomi piatti che hanno una controparte <code>math.</code>, <code>str.</code> o <code>io.</code> sono considerati alias deprecati. Chiamarne uno produce un warning nell'IDE e nel language server dalla sorgente <code>malda-style</code>, nella forma <em>Prefer 'io.print(...)' instead of 'print(...)' (deprecated flat alias)</em>. Il warning è solo un avviso: a runtime non viene rimosso nulla e i transpiler accettano entrambe le forme.</p>
+        <p>I nomi interessati, che rispecchiano <code>MaldaLang/BuiltIns/StdLibNamespaces.cs</code>:</p>
+        <ul>
+            <li><strong>math:</strong> <code>abs</code>, <code>sum</code>, <code>average</code>, <code>max</code>, <code>min</code>, <code>pow</code>, <code>sqrt</code>, <code>floor</code>, <code>ceil</code>, <code>round</code>, <code>trunc</code>, <code>sign</code>, <code>exp</code>, <code>log</code>, <code>log10</code>, <code>log2</code>, <code>sin</code>, <code>cos</code>, <code>tan</code>, <code>asin</code>, <code>acos</code>, <code>atan</code>, <code>atan2</code>, <code>hypot</code>, <code>clamp</code>, <code>degToRad</code>, <code>radToDeg</code>, <code>zeros</code>, <code>rsqrt</code>, <code>randn</code>, <code>argmax</code>, <code>argmin</code>, <code>logSumExp</code>, <code>softmax</code>, <code>dot</code>, <code>matmul</code>, <code>transpose</code>, <code>sigmoid</code>, <code>tanh</code>, <code>randomChoiceWeighted</code>, <code>seed</code>, <code>random</code>, <code>randomInt</code>, <code>randomFloat</code>, <code>anneal</code></li>
+            <li><strong>str:</strong> <code>length</code>, <code>upper</code>, <code>lower</code>, <code>trim</code>, <code>text</code>, <code>trimText</code>, <code>substring</code>, <code>indexOf</code>, <code>replace</code>, <code>split</code>, <code>normalizeText</code>, <code>tokenize</code>, <code>tokenOverlap</code>, <code>similarity</code>, <code>extractNumbers</code>, <code>regexMatch</code>, <code>regexReplace</code>, <code>regexFind</code>, <code>startsWith</code>, <code>endsWith</code>, <code>padStart</code>, <code>padEnd</code>, <code>includes</code>, <code>join</code>, <code>repeat</code>, <code>base64Encode</code>, <code>base64Decode</code>, <code>md5</code>, <code>sha256</code></li>
+            <li><strong>io:</strong> <code>print</code>, <code>input</code>, <code>readFile</code>, <code>writeFile</code>, <code>copyFile</code>, <code>readFileBase64</code>, <code>writeFileBase64</code>, <code>readPng</code>, <code>writePng</code>, <code>readTextFileLines</code>, <code>deleteFile</code>, <code>hasFile</code>, <code>hasDirectory</code>, <code>ensureDir</code>, <code>listDirectory</code>, <code>hasEmbeddedFolder</code>, <code>embeddedFolderRoot</code>, <code>glob</code>, <code>grep</code>, <code>replaceInFile</code>, <code>pathExists</code>, <code>pathJoin</code>, <code>pathNormalize</code>, <code>pathGetExtension</code>, <code>isPathUnder</code>, <code>getEnv</code>, <code>getEnvOr</code>, <code>hasEnv</code>, <code>getFileName</code>, <code>getDirectoryName</code>, <code>gitStatus</code>, <code>gitAdd</code>, <code>gitCommit</code>, <code>gitDiff</code>, <code>gitLog</code>, <code>gitBranch</code>, <code>gitCheckout</code>, <code>gitPull</code>, <code>gitPush</code></li>
+        </ul>
+        <p>Ogni altro built-in in questo capitolo &mdash; <code>sleep</code>, <code>runCommand</code>, <code>parseJson</code>, gli helper di agenti e workflow, e così via &mdash; non ha una controparte di modulo e non ha deprecazione associata.</p>
+
+        <div class="info-box">
+            <strong>Convenzione usata in questo manuale:</strong> gli esempi in tutto il manuale e in <code>Examples/</code> usano la forma piatta (<code>print(...)</code>, <code>sqrt(...)</code>) perché è più breve ed è quella del codice MALDA esistente. Leggile come equivalenti alla forma namespaced. Nel codice nuovo, preferisci la forma namespaced se vuoi che l'editor resti senza warning.
+        </div>
+        <h2 id="math">13.3 Funzioni matematiche</h2>
+        <p>La forma preferita è <code>math.*</code>. I nomi piatti e <code>Math.*</code> sono alias deprecati (vedi <a href="#stdlib-namespaces">13.2</a>).</p>
+        <p>Interprete, transpile C# e JavaScript eseguono tutti <code>math.*</code>. Vedi la <a href="../../docs/spec/backend-capability-matrix.md">matrice delle capacità dei backend</a>.</p>
+        <pre><code data-run="true" data-expect="5\n8">print(math.abs(-5));
+print(math.pow(2, 3));</code></pre>
+        <table class="sigs">
+        <thead>
+        <tr><th>Argomenti</th><th>Ritorno</th><th>Note</th></tr>
+        </thead>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.abs(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.acos(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.anneal(initial, cost, neighbor, options?)</code></td></tr>
+        <tr><td>3-4 arguments: (initial, cost, neighbor, options?)</td><td>{ state, cost, steps }</td><td>Metropolis search; cost/neighbor are unary lambdas (cooling may be a number or unary lambda); options: steps/temp/cooling/schedule/maximize/copy; uses math.random so math.seed pins it; WF1001 outside a workflow step</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.argmax(array)</code></td></tr>
+        <tr><td>1 argument: (array)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.argmin(array)</code></td></tr>
+        <tr><td>1 argument: (array)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.asin(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.atan(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.atan2(a, b)</code></td></tr>
+        <tr><td>2 arguments</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.average(array)</code></td></tr>
+        <tr><td>1 argument: (array)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.ceil(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td>returns a float even when whole-valued; integer sinks coerce whole floats; wrap with int() if you need an Integer-tagged value</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.clamp(x, lo, hi)</code></td></tr>
+        <tr><td>3 arguments</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.cos(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.degToRad(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.dot(a, b)</code></td></tr>
+        <tr><td>2 arguments: (a, b)</td><td>float</td><td>vettori 1D, stessa lunghezza</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.exp(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.floor(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td>returns a float even when whole-valued (print shows 1, not 1.0); integer sinks coerce whole floats, so str.repeat(&quot;-&quot;, math.floor(n)) works; fractional floats still fail</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.hypot(a, b)</code></td></tr>
+        <tr><td>2 arguments</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.log(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.log10(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.log2(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.logSumExp(array)</code></td></tr>
+        <tr><td>1 argument: (array)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.max(a, b)</code></td></tr>
+        <tr><td>2 arguments or 1 array</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.matmul(a, b)</code></td></tr>
+        <tr><td>2 arguments: (a, b)</td><td>array</td><td>2D@2D, 2D@1D o 1D@2D</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.min(a, b)</code></td></tr>
+        <tr><td>2 arguments or 1 array</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.pow(a, b)</code></td></tr>
+        <tr><td>2 arguments</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.radToDeg(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.randn(std?, mean?)</code></td></tr>
+        <tr><td>0-2 arguments: (std?, mean?)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.random()</code></td></tr>
+        <tr><td>0 arguments</td><td>—</td><td>float in [0.0, 1.0)</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.randomChoiceWeighted(weights)</code></td></tr>
+        <tr><td>1 argument: (weights)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.randomFloat(min, max)</code></td></tr>
+        <tr><td>2 arguments: (min, max)</td><td>—</td><td>min included, max excluded</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.randomInt(min, max)</code></td></tr>
+        <tr><td>2 arguments: (min, max)</td><td>—</td><td>min and max are BOTH included, unlike half-open ranges elsewhere; math.seed(n) pins the sequence</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.round(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td>returns a float even when whole-valued; integer sinks coerce whole floats; wrap with int() if you need an Integer-tagged value</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.rsqrt(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.seed(x)</code></td></tr>
+        <tr><td>1 argument</td><td>null</td><td>resets the one generator shared by random, randomInt, randomFloat, randn, randomChoiceWeighted and anneal</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.sigmoid(x)</code></td></tr>
+        <tr><td>1 argument: (x)</td><td>—</td><td>scalare o elementwise 1D/2D</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.sign(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.sin(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.softmax(array, temperature?)</code></td></tr>
+        <tr><td>1-2 arguments: (array, temperature?)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.sqrt(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td>returns a float even when whole-valued (sqrt(4) is 2.0); integer sinks coerce whole floats; wrap with int() if you need an Integer-tagged value</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.sum(array)</code></td></tr>
+        <tr><td>1 argument: (array)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.tan(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.tanh(x)</code></td></tr>
+        <tr><td>1 argument: (x)</td><td>—</td><td>scalare o elementwise 1D/2D</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.transpose(matrix)</code></td></tr>
+        <tr><td>1 argument: (matrix)</td><td>array</td><td>matrice 2D nidificata</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.trunc(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>math.zeros(n, cols?)</code></td></tr>
+        <tr><td>1-2 arguments: (n, cols?)</td><td>array</td><td>1D math.zeros(n) or 2D math.zeros(rows, cols); each 2D row is a new array; cells are 0.0</td></tr>
+        </tbody>
+        </table>
+        <p><code>math.max</code> e <code>math.min</code> accettano <code>(a, b)</code> o un array numerico non vuoto. Gli aggregati sono anche metodi: <code>values.sum()</code>, <code>values.average()</code>, <code>values.min()</code>, <code>values.max()</code>. La trigonometria è in radianti; un input fuori dominio è <code>NaN</code>, non un errore. <code>math.round</code> usa l'arrotondamento del banchiere.</p>
+        <h4>math.zeros(n) / math.zeros(rows, cols)</h4>
+        <p>Costruisce un vettore 1D o un array nidificato 2D riempito di <code>0.0</code>. La forma a due argomenti alloca una riga nuova per riga, così scrivere <code>m[0][0]</code> non cambia le altre. Le dimensioni devono essere interi <code>&gt;= 0</code>. Le dimensioni vuote sono ammesse: <code>math.zeros(0)</code> è <code>[]</code>, e <code>math.zeros(2, 0)</code> è due righe vuote.</p>
+        <pre><code>var w = math.zeros(2);        // [0, 0]
+var g = math.zeros(3, 4);     // 3 rows, 4 columns
+g[0][0] = 1.0;                // other rows stay zero</code></pre>
+        <h4>Helper per reti neurali</h4>
+        <p>L'algebra lineare del percorso offline <a href="35-examples.html">AI_Theory</a> resta su <code>math</code>. Le dimensioni interne di <code>math.matmul</code> devono coincidere. Attivazioni, derivate locali, un layer denso e la tabella delle firme sono in <a href="14-neural-nets.html">14. Reti neurali</a>.</p>
+        <pre><code data-run="true" data-expect="5">print(math.dot([1.0, 2.0], [3.0, 1.0]));</code></pre>
+        <h3>13.3.1 Helper math orientati agli LLM (riferimento)</h3>
+        <p>Vedi <code>math.seed</code> fino a <code>math.anneal</code> nella tabella. Conteggi o tipi non validi, array vuoti, temperatura softmax non positiva o peso totale zero lanciano. <code>math.seed</code> fissa <code>math.random</code>, <code>math.randomInt</code>, <code>math.randomFloat</code>, <code>math.randn</code>, <code>math.randomChoiceWeighted</code> e <code>math.anneal</code>.</p>
+        <h3>13.3.2 Simulated annealing</h3>
+        <p><code>math.anneal(initial, cost, neighbor, options?)</code> esegue simulated annealing Metropolis. <code>cost</code> e <code>neighbor</code> sono lambda unarie (o funzioni con nome): cost restituisce un numero finito da minimizzare, neighbor restituisce uno stato candidato. <code>options</code> opzionale:</p>
+        <ul>
+            <li><code>steps</code> — numero di iterazioni (default <code>1000</code>)</li>
+            <li><code>temp</code> / <code>temperature</code> — temperatura iniziale (default <code>1.0</code>)</li>
+            <li><code>cooling</code> — fattore geometrico (default <code>0.995</code>) oppure una lambda unaria <code>t =&gt; nextTemp</code></li>
+            <li><code>schedule</code> — uguale a un <code>cooling</code> funzione</li>
+            <li><code>maximize</code> — <code>true</code> per massimizzare il cost (default <code>false</code>)</li>
+            <li><code>copy</code> — clona array/dict prima di ogni neighbor e quando salva il migliore (default <code>true</code>)</li>
+        </ul>
+        <p>Restituisce <code>{ state, cost, steps }</code>. L'accettazione usa <code>math.random()</code>, quindi <code>math.seed(n)</code> rende un'esecuzione riproducibile. Come gli altri helper RNG, <code>anneal</code> è <code>WF1001</code> fuori da uno <code>step</code> di workflow.</p>
+        <pre><code data-run="true" data-expect="true\n5">math.seed(1);
+var result = math.anneal(0.0, x => x * x, x => x, { steps: 5 });
+print(result.cost == 0.0);
+print(result.steps);</code></pre>
+        <pre><code>math.seed(7);
+var result = math.anneal(
+    10.0,
+    x => (x - 3.0) * (x - 3.0),
+    x => x + math.randomFloat(-1.0, 1.0),
+    { steps: 800, temp: 2.0, cooling: t => t * 0.995 }
+);
+print(result.state);
+print(result.cost);</code></pre>
+        <h2 id="strings">13.4 Funzioni sulle stringhe</h2>
+        <p>La forma preferita è <code>str.*</code>. Gli stessi nomi funzionano anche come metodi su un valore stringa (<code>"hello".upper()</code>). I globali piatti sono alias deprecati (vedi <a href="#stdlib-namespaces">13.2</a>).</p>
+        <p>Interprete, transpile C# e JavaScript eseguono tutti <code>str.*</code>. Vedi la <a href="../../docs/spec/backend-capability-matrix.md">matrice delle capacità dei backend</a>.</p>
+        <pre><code data-run="true" data-expect="hello\ntrue">print(str.lower("HELLO"));
+print(str.startsWith("Hello", "He"));</code></pre>
+        <table class="sigs">
+        <thead>
+        <tr><th>Argomenti</th><th>Ritorno</th><th>Note</th></tr>
+        </thead>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>str.base64Decode(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>str.base64Encode(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>str.endsWith(str, suffix)</code></td></tr>
+        <tr><td>2 arguments: (str, suffix)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>str.extractNumbers(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>str.includes(target, value)</code></td></tr>
+        <tr><td>2 argomenti: (string | array, value)</td><td>—</td><td>Ricerca sottostringa su stringhe, presenza elemento su array</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>str.indexOf(string, string)</code></td></tr>
+        <tr><td>(string, string)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>str.join(array, separator?)</code></td></tr>
+        <tr><td>1-2 arguments: (array, separator?)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>str.length(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td>accepts a string or an array</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>str.lower(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>str.md5(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>str.normalizeText(string, options?)</code></td></tr>
+        <tr><td>(string, options?)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>str.padEnd(str, length, padChar?)</code></td></tr>
+        <tr><td>2-3 arguments: (str, length, padChar?)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>str.padStart(str, length, padChar?)</code></td></tr>
+        <tr><td>2-3 arguments: (str, length, padChar?)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>str.regexFind(string, string)</code></td></tr>
+        <tr><td>(string, string)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>str.regexMatch(string, string)</code></td></tr>
+        <tr><td>(string, string)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>str.regexReplace(string, string, string)</code></td></tr>
+        <tr><td>(string, string, string)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>str.repeat(str, count)</code></td></tr>
+        <tr><td>2 arguments: (str, count)</td><td>—</td><td>count must be an integer or a whole-valued float; fractional floats are rejected</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>str.replace(string, string, string)</code></td></tr>
+        <tr><td>(string, string, string)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>str.sha256(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>str.similarity(string, string, method?, options?)</code></td></tr>
+        <tr><td>(string, string, method?, options?)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>str.split(string, string?, bool?)</code></td></tr>
+        <tr><td>(string, string?, bool?)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>str.startsWith(str, prefix)</code></td></tr>
+        <tr><td>2 arguments: (str, prefix)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>str.substring(string, int, int)</code></td></tr>
+        <tr><td>(string, int, int)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>str.text(value)</code></td></tr>
+        <tr><td>1 argument: (value)</td><td>string (never null)</td><td>null → empty string (unlike string(null) → &quot;null&quot;); use at env/JSON/CLI boundaries</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>str.tokenize(string, options?)</code></td></tr>
+        <tr><td>(string, options?)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>str.tokenOverlap(string, string, options?)</code></td></tr>
+        <tr><td>(string, string, options?)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>str.trim(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>str.trimText(value)</code></td></tr>
+        <tr><td>1 argument: (value)</td><td>string (never null)</td><td>null-safe trim: str.trim(str.text(value))</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>str.upper(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        </table>
+        <p><code>str.substring(text, startIndex, length)</code> — il terzo argomento è un <strong>conteggio</strong>, non un indice di fine. <code>str.text(value)</code> mappa <code>null</code> su <code>""</code> (a differenza di <code>string(null)</code> → <code>"null"</code>). <code>str.trimText(value)</code> è <code>str.trim(str.text(value))</code>. Usali ai confini env / JSON / CLI. <code>str.repeat</code> rifiuta un conteggio frazionario.</p>
+        <h3>Metodi stringa in stile extension</h3>
+        <p>Le funzioni <code>length</code>, <code>upper</code>, <code>lower</code>, <code>trim</code>, <code>substring</code>, <code>indexOf</code>, <code>replace</code>, <code>split</code>, <code>startsWith</code>, <code>endsWith</code>, <code>padStart</code>, <code>padEnd</code> e <code>repeat</code> si possono chiamare anche come metodi su qualsiasi valore stringa. Il ricevente è il primo argomento.</p>
+        <pre><code>print("hello".upper());                 // HELLO
+print("HELLO".lower());                 // hello
+var s = "Hello";
+print(s.substring(0, 3));               // Hel
+print("abc".repeat(2));                 // abcabc
+var f = "world".upper;                  // method as value
+print(f());                             // WORLD</code></pre>
+        <p>Un membro non supportato su una stringa (es. <code>s.foo()</code>) è un errore di runtime. Gli helper di path (<code>io.pathJoin</code>, <code>io.isPathUnder</code>, …) sono in <a href="#files">13.8</a>. Gli helper di <code>~/.malda</code> sono in <a href="#env-host">13.5</a>.</p>
+        <h2 id="env-host">13.5 Ambiente e host</h2>
+        <p>How-to e il footgun <code>getEnv</code> / <code>str.trim</code>: <a href="12-input-output.html">12.5 Ambiente e host</a>. Solo host (interprete e transpile C#); JavaScript non legge l'ambiente di processo e non chiama Brave / <code>webFetch</code>. Vedi la <a href="../../docs/spec/backend-capability-matrix.md">matrice delle capacità dei backend</a>.</p>
+        <table class="sigs">
+        <thead>
+        <tr><th>Argomenti</th><th>Ritorno</th><th>Note</th></tr>
+        </thead>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>getAssistantMemory(path?)</code></td></tr>
+        <tr><td>0-1 arguments: (path?)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>getCommandLineArgs()</code></td></tr>
+        <tr><td>0 arguments</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>io.getEnv(x)</code></td></tr>
+        <tr><td>1 argument</td><td>string, or null when the variable is not set</td><td>unlike io.input (which returns empty string at EOF), missing variables yield null — prefer io.getEnvOr or str.trimText before string sinks</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>io.getEnvOr(name, default?)</code></td></tr>
+        <tr><td>1-2 arguments: (name, default?)</td><td>string (never null)</td><td>never null; missing variables yield default (empty string when omitted) — preferred before str.trim</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>getHostPlatform()</code></td></tr>
+        <tr><td>0 arguments</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>getMaldaConfig()</code></td></tr>
+        <tr><td>0 arguments</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>getMaldaHome()</code></td></tr>
+        <tr><td>0 arguments</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>getProgramDirectory()</code></td></tr>
+        <tr><td>0 arguments</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>getSkillNames()</code></td></tr>
+        <tr><td>0 arguments</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>io.hasEnv(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>httpAuthToken</code></td></tr>
+        <tr><td>request and optional options object</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>httpBearerToken(request)</code></td></tr>
+        <tr><td>1 argument: (request)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>httpCookieToken</code></td></tr>
+        <tr><td>request, cookieName, optional cookieSecret</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>loadSkill(name)</code></td></tr>
+        <tr><td>1 argument: (name)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>loadSkillsFromDir(skillsPath?)</code></td></tr>
+        <tr><td>0-1 arguments: (skillsPath?)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>webFetch(urlOrToken, pathOrMaxBytes?, maxBytes?, timeoutMs?)</code></td></tr>
+        <tr><td>1-4 arguments: (urlOrToken, pathOrMaxBytes?, maxBytes?, timeoutMs?)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>webSearch(query, apiKey?)</code></td></tr>
+        <tr><td>at least 1 string argument: (query, apiKey?)</td><td>—</td><td></td></tr>
+        </tbody>
+        </table>
+        <h3>13.5.1 Informazioni sull'host</h3>
+        <p>I built-in senza argomenti descrivono la macchina e l'invocazione sotto cui gira il programma. Passare un qualsiasi argomento solleva un errore.</p>
+        <pre><code>var host = getHostPlatform();
+print(host.os);              // Operating system identifier
+print(host.arch);            // Process architecture
+print(host.pathSeparator);   // "\" on Windows, "/" elsewhere
+print(host.description);     // Full OS description string
+
+var args = getCommandLineArgs();
+// Arguments passed to the program, excluding the program name itself
+if (args.length > 0) {
+    print("first argument: " + args[0]);
+}
+
+// Folder of the .malda script (interpreter) or of the compiled .exe (transpile)
+var programDir = getProgramDirectory();
+var modelPath = io.pathJoin(programDir, "bge-m3-Q4_K_M.gguf");</code></pre>
+        <p><code>getHostPlatform()</code> restituisce un oggetto con i quattro campi mostrati sopra. <code>getCommandLineArgs()</code> restituisce un array di stringhe ed è il modo per leggere gli argomenti CLI da un programma MALDA, sia in esecuzioni interpretate sia transpile. <code>getProgramDirectory()</code> restituisce la directory assoluta del file sorgente <code>.malda</code> in esecuzione sotto l'interprete, oppure <code>AppContext.BaseDirectory</code> (la cartella che contiene l'eseguibile compilato) dopo <code>malda compile</code>.</p>
+        <h3>13.5.2 Ricerca web (Brave Search API)</h3>
+        <p><code>webSearch(query, apiKey?)</code> — Esegue una ricerca web usando la Brave Search API. <code>query</code> è la stringa di ricerca. <code>apiKey</code> è opzionale; se omessa, la chiave viene presa (in ordine) dall'argomento <code>apiKey</code>, dalla variabile d'ambiente <code>BRAVE_SEARCH_API_KEY</code> o da <code>tools.web.search.apiKey</code> in <code>~/.malda/config.json</code> (vedi <a href="34-personal-assistant.html">Assistente personale e CLI</a>). Restituisce un oggetto: <code>{ ok: true, results: [{ title, url, description }, ...], moreResultsAvailable: bool }</code> in caso di successo, oppure <code>{ ok: false, error: "message" }</code> in caso di fallimento.</p>
+        <pre><code>var r = webSearch("MALDA programming language");           // Uses BRAVE_SEARCH_API_KEY or config
+var r2 = webSearch("weather London", "your-brave-api-key"); // Explicit key
+if (r.ok) { for (var i = 0; i &lt; r.results.length; i++) print(r.results[i].title); }</code></pre>
+        <h3>13.5.3 Helper per token di autenticazione HTTP</h3>
+        <p>Questi helper estraggono token da oggetti simili a request usati dagli handler di <code>HttpServer</code>.</p>
+        <pre><code>var bearer = httpBearerToken(req); // Reads Authorization: Bearer &lt;token&gt;
+var cookie = httpCookieToken(req, "app_session", "cookie-secret"); // Signed cookie token
+
+var token = httpAuthToken(req, {
+  "allowBearer": true,
+  "allowCookie": true,
+  "allowBody": true,
+  "cookieName": "app_session",
+  "cookieSecret": "cookie-secret",
+  "bodyKey": "auth"
+});</code></pre>
+        <ul>
+            <li><code>httpBearerToken(request)</code> - restituisce la stringa del token bearer o la stringa vuota.</li>
+            <li><code>httpCookieToken(request, cookieName, cookieSecret?)</code> - restituisce il token del cookie decodificato (o il valore del cookie sicuro verificato quando è fornito il secret), altrimenti la stringa vuota.</li>
+            <li><code>httpAuthToken(request, options?)</code> - prova bearer/cookie/body in ordine e restituisce il primo token non vuoto.</li>
+        </ul>
+        <p>Collega questi helper agli handler con <code>req.auth</code> — vedi <a href="#jwt-security">13.25</a> e <a href="29-rest-api.html#req-auth">29.6.2</a>.</p>
+        <h3 id="web-fetch">13.5.4 webFetch(url, maxBytes?, timeoutMs?)</h3>
+        <p>Catalogo delle firme per recuperare un URL <code>http://</code> o <code>https://</code> sullo stesso percorso host di <code>httpGet</code>. How-to, limiti e forma del risultato: <a href="12-input-output.html#web-fetch">12.9 Recupero di URL</a>. Chiamate REST tipizzate: <a href="30-rest-web-client.html">30. Client REST Web</a>. La factory per agenti è <code>createWebFetchTool</code>.</p>
+        <h2 id="arrays">13.6 Funzioni di utilità sugli array</h2>
+        <p><code>math.sum</code> / <code>math.average</code> / <code>math.min</code> / <code>math.max</code> sono in <a href="#math">13.3</a> e funzionano anche come metodi di array. Le righe sotto sono gli helper solo-array. Interprete, transpile C# e JavaScript li eseguono tutti.</p>
+        <pre><code data-run="true" data-expect="5, 4, 3, 2, 1\ntrue">print(str.join(reverse([1, 2, 3, 4, 5]), ", "));
+print(includes([1, 2, 3], 3));</code></pre>
+        <table class="sigs">
+        <thead>
+        <tr><th>Argomenti</th><th>Ritorno</th><th>Note</th></tr>
+        </thead>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>str.includes(target, value)</code></td></tr>
+        <tr><td>2 argomenti: (string | array, value)</td><td>—</td><td>Ricerca sottostringa su stringhe, presenza elemento su array</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>str.join(array, separator?)</code></td></tr>
+        <tr><td>1-2 arguments: (array, separator?)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>reverse(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>sort(array, compareFn?)</code></td></tr>
+        <tr><td>1-2 arguments: (array, compareFn?)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>toCsv(rows, columns?, options?)</code></td></tr>
+        <tr><td>1-3 arguments: (rows, columns?, options?)</td><td>—</td><td></td></tr>
+        </tbody>
+        </table>
+        <h3>13.6.1 Helper di esportazione CSV</h3>
+        <pre><code>var rows = [
+  {"name": "Alice", "score": 95},
+  {"name": "Bob", "score": 88}
+];
+
+var csv1 = toCsv(rows, ["name", "score"]); // With explicit column order
+var csv2 = toCsv(rows);                     // Infer columns from first row
+var csv3 = toCsv(rows, ["name", "score"], {
+  "delimiter": ";",
+  "includeHeader": true,
+  "quoteAll": false,
+  "newline": "\n"
+});</code></pre>
+        <p><code>toCsv(rows, columns?, options?)</code> converte un array di righe in testo CSV. Esegue l'escape delle virgolette e racchiude le celle quando serve (delimitatore/newline/virgolette). Utile per report e endpoint di esportazione dati.</p>
+        <h2 id="json">13.7 Funzioni JSON</h2>
+        <p>Catalogo degli helper JSON / schema. <code>toJSON</code>, <code>parseJSON</code>, <code>validate</code> e <code>asVariant</code> girano su interprete, transpile C# e JavaScript. <code>evalPrompt</code> è solo host (prompt). Vedi la <a href="../../docs/spec/backend-capability-matrix.md">matrice delle capacità dei backend</a>.</p>
+        <table class="sigs">
+        <thead>
+        <tr><th>Argomenti</th><th>Ritorno</th><th>Note</th></tr>
+        </thead>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>asVariant(typeName, value)</code></td></tr>
+        <tr><td>2 arguments: (typeName, value)</td><td>variant</td><td>throws if typeName is not a sum type or the tagged JSON is invalid; already-a-variant is idempotent; validate() does not coerce</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>evalPrompt(prompt, fixture, typeName?)</code></td></tr>
+        <tr><td>2-3 arguments: (prompt, fixture, typeName?)</td><td>{ ok, data } | { ok: false, error }</td><td>no LLM; same extract/validate/coerce path as await; {ok,data} or {ok:false,error}; data is a variant for sum types; instance.eval(fixture) is the same helper</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>parseJson(value, schemaRef) and optional options object. For a plain JSON reader use parseJSON(text)</code></td></tr>
+        <tr><td>2 arguments (value, schemaRef) and optional options object. For a plain JSON reader use parseJSON(text)</td><td>—</td><td>schema-validating parser for LLM output, NOT a plain JSON reader</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>parseJSON(the JSON string). For schema-validated LLM JSON use parseJson(value, schemaRef)</code></td></tr>
+        <tr><td>1 argument (the JSON string). For schema-validated LLM JSON use parseJson(value, schemaRef)</td><td>—</td><td>plain JSON text to a value; note that parseJson with a lowercase s is a different built-in</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>toJSON(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>validate(schema, value)</code></td></tr>
+        <tr><td>2 arguments: (schema, value)</td><td>—</td><td></td></tr>
+        </tbody>
+        </table>
+        <pre><code>var jsonStr = toJSON(obj);  // Convert object to JSON string
+var obj = parseJSON('{"name":"Alice","age":30}');  // Parse JSON string to object</code></pre>
+        <p><code>toJSON</code> scrive dict, array e i <strong>campi di istanza pubblici</strong> di una classe (incluso un costruttore primario). I metodi e i campi <code>private</code> vengono omessi. Un ciclo solleva un'eccezione. <code>parseJSON</code> restituisce sempre un dict — non ricostruisce la classe. Crea una nuova istanza se ti servono di nuovo i metodi.</p>
+        <pre><code data-run="true" data-expect="3\n4">class Point(x, y);
+var d = parseJSON(toJSON(new Point(3, 4)));
+print(d.x);
+print(d.y);</code></pre>
+        <p><code>parseJSON</code> analizza JSON arbitrario in valori MALDA. <code>parseJson(jsonString, schemaName)</code> analizza JSON e lo valida rispetto a una dichiarazione <code>schema</code> registrata, sollevando un'eccezione in caso di mancata corrispondenza.</p>
+        <pre><code>schema Answer {
+    text: string;
+    sources: string[];
+}
+
+var parsed = parseJson('{"text":"ok","sources":["a.md"]}', "Answer");
+print(parsed.text);           // ok
+print(parsed.sources[0]);       // a.md</code></pre>
+        <p>I tipi di campo array usano la sintassi <code>type[]</code> (es. <code>string[]</code>, <code>int[]</code> o <code>OtherSchema[]</code>). I tipi di campo possono anche nominare un altro <code>schema</code> dichiarato (le forme oggetto nidificate vengono espanse per la validazione e i prompt tipizzati) o un <strong>sum type</strong> dichiarato (JSON <code>oneOf</code> con tag). I campi opzionali aggiungono <code>?</code> dopo il tipo. Nomi di tipo di campo sconosciuti e riferimenti ciclici allo schema sollevano un errore quando lo schema viene risolto.</p>
+
+        <h3 id="validate">13.7.1 validate(schema, value)</h3>
+        <p>Controlla un valore che hai già rispetto a uno schema, senza analizzare JSON. A differenza di <code>parseJson</code>, un fallimento di validazione <strong>non</strong> è un'eccezione: il risultato è sempre un oggetto che riporta l'esito.</p>
+        <ul>
+            <li>In caso di successo: <code>{ ok: true, data: value }</code></li>
+            <li>In caso di fallimento: <code>{ ok: false, error: "message" }</code></li>
+        </ul>
+        <p>Il primo argomento è il <strong>nome</strong> di uno <code>schema</code> o <strong>sum type</strong> registrato, oppure un oggetto schema in linea. Un nome sconosciuto solleva <em>Unknown schema 'Name'</em>. In caso di successo, <code>data</code> è il valore originale — un dict con tag resta un dict (non viene coercizzato a variant). Usa <code>asVariant("Intent", dict)</code> o <code>await prompt … -&gt; Intent</code> quando ti serve un variant per <code>match</code>. La factory per agenti è <code>createValidateJsonTool</code> (nessuna directory di lavoro; sicuro in parallelo); restituisce lo stesso oggetto <code>{ ok, data }</code> / <code>{ ok: false, error }</code>.</p>
+        <pre><code data-run="true" data-expect="ok">schema Answer {
+    text: string;
+    sources: string[];
+}
+
+var candidate = dict { "text": "ok", "sources": ["a.md"] };
+
+var checked = validate("Answer", candidate);
+if (checked.ok) {
+    print(checked.data.text);      // ok
+} else {
+    print("invalid: " + checked.error);
+}</code></pre>
+        <pre><code data-run="true" data-expect="Buy">type Intent = Search(query) | Buy(sku, qty);
+var tagged = dict { "tag": "Buy", "sku": "SKU-9", "qty": 2 };
+var checkedIntent = validate("Intent", tagged);
+if (checkedIntent.ok) {
+    print(checkedIntent.data.tag);
+}</code></pre>
+        <pre><code data-run="true" data-expect="false">type Intent = Search(query: string) | Buy(sku: string, qty: int);
+var tagged = dict { "tag": "Buy", "sku": "SKU-9", "qty": "x" };
+var checkedTyped = validate("Intent", tagged);
+print(checkedTyped.ok);</code></pre>
+        <div class="info-box">
+            <strong>Da non confondere con:</strong> <code>memory.validate()</code> su un'istanza <a href="20-graph-memory.html">GraphMemory</a>, che controlla l'integrità del grafo piuttosto che uno schema. Condividono il nome ma non sono correlati.
+        </div>
+
+        <h3 id="asVariant">13.7.1.1 asVariant(typeName, value)</h3>
+        <p>Trasforma un dict tagged in una <strong>variante</strong> di sum type così <code>match</code> può associare i costruttori. <code>validate("Intent", dict)</code> non lo fa mai. Una variante già costruita viene restituita così com'è se il tag appartiene al tipo. Un mismatch (nome sconosciuto, schema oggetto, tag errato, payload tipizzato che fallisce lo JSON Schema) <strong>solleva un'eccezione</strong> — a differenza di <code>validate</code>.</p>
+        <pre><code data-run="true" data-expect="buy SKU-9 x 2">type Intent = Search(query: string) | Buy(sku: string, qty: int) | Help();
+var tagged = dict { "tag": "Buy", "sku": "SKU-9", "qty": 2 };
+var checked = validate("Intent", tagged);
+var label = match asVariant("Intent", checked.data) {
+    case Search(q): "search " + q;
+    case Buy(sku, qty): "buy " + sku + " x " + qty;
+    case Help(): "help";
+};
+print(label);</code></pre>
+        <p>Vedi <code>Examples/Basics/as_variant.malda</code> e <code>docs/llm/few-shot/25_as_variant.malda</code>.</p>
+
+        <h3 id="evalPrompt">13.7.1.2 evalPrompt(prompt, fixture, typeName?)</h3>
+        <p>Harness offline su un <code>PromptInstance</code>: fixture in, valore coercizzato out. <strong>Non</strong> chiama un LLM, non consuma <code>@budget</code> e non esegue il round gather. La fixture è un dict/oggetto oppure una stringa JSON in forma LLM (fence markdown e un <code>{ … }</code> circostante si estraggono come con <code>await</code>). La forma del risultato è quella di <code>validate</code>:</p>
+        <ul>
+            <li>In caso di successo: <code>{ ok: true, data }</code> — <code>data</code> è ciò che avrebbe restituito <code>await prompt … -&gt; Type</code> (oggetto per uno schema, <strong>variant</strong> per un sum type, valore programma per <code>program(Api)</code>).</li>
+            <li>In caso di fallimento extract / parse / schema: <code>{ ok: false, error }</code>. Nessun ciclo di repair.</li>
+        </ul>
+        <p>Il tipo arriva da <code>-&gt; Type</code> dichiarato sull’istanza (<code>instance.returnType</code>), anche per i prompt Mode C con <code>gather:</code> che non hanno ancora <code>response_format</code>. <code>typeName</code> opzionale sovrascrive. <code>instance.eval(fixture, typeName?)</code> è lo stesso helper. Compatibile con la pipe: <code>p |&gt; evalPrompt(fixture)</code>.</p>
+        <pre><code data-run="true" data-expect="Ada">schema Card {
+    name: string;
+}
+
+prompt extract(raw) -> Card {
+    user: raw;
+}
+
+var p = extract("Ada Lovelace");
+var checked = evalPrompt(p, dict { "name": "Ada" });
+if (checked.ok) {
+    print(checked.data.name);
+}</code></pre>
+        <pre><code data-run="true" data-expect="buy SKU-9 x 2">type Intent = Search(query: string) | Buy(sku: string, qty: int) | Help();
+prompt parseUtterance(text) -> Intent {
+    user: text;
+}
+var checked = evalPrompt(parseUtterance("buy"), dict { "tag": "Buy", "sku": "SKU-9", "qty": 2 });
+var label = match checked.data {
+    case Search(q): "search " + q;
+    case Buy(sku, qty): "buy " + sku + " x " + qty;
+    case Help(): "help";
+};
+print(label);</code></pre>
+        <p>Vedi <code>Examples/Prompts/eval_prompt.malda</code> e <code>docs/llm/few-shot/27_eval_prompt.malda</code>.</p>
+
+        <h3 id="ai-pipeline">13.7.2 Funzioni per pipeline AI</h3>
+        <p>How-to, pipe lavorate e tabella delle firme: <a href="10-prompts.html#ai-pipeline">10.9.1 Helper di pipeline AI</a>. Indice vettoriale + <code>asRetriever</code>: <a href="16-vectordb.html">16. VectorDB</a>. Fixture offline: <a href="#evalPrompt">13.7.1.2 evalPrompt</a>.</p>
+        <p>Nomi in catalogo: <code>loadDocuments</code>, <code>splitDocuments</code>, <code>indexInto</code>, <code>formatRetrievedDocs</code>, <code>composePipe</code>, <code>parallelRun</code>, <code>mergeRetrievedDocs</code>, <code>withExamples</code>, <code>evalPrompt</code>, <code>runPrompt</code>, <code>parseJson</code>.</p>
+        <h2 id="files">13.8 Funzioni del file system</h2>
+        <p>How-to, stili di fallimento, intervalli di righe, token di capability e note sui backend: <a href="12-input-output.html">12. Input/Output</a>. Questa sezione è il catalogo delle firme. L'I/O su file è solo host (interprete e transpile C#); JavaScript ha <code>io.print</code> / <code>io.input</code> / JSON, non i file su disco. Vedi la <a href="../../docs/spec/backend-capability-matrix.md">matrice delle capacità dei backend</a>.</p>
+        <table class="sigs">
+        <thead>
+        <tr><th>Argomenti</th><th>Ritorno</th><th>Note</th></tr>
+        </thead>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>io.copyFile(src, dest)</code></td></tr>
+        <tr><td>2 arguments: (src, dest)</td><td>boolean</td><td>binary-safe overwrite; returns false on I/O failure; rejects embed: src and dest; does not create parent directories</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>io.deleteFile(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>editFile(string, array)</code></td></tr>
+        <tr><td>(string, array)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>io.embeddedFolderRoot(alias)</code></td></tr>
+        <tr><td>1 argument: (alias)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>io.ensureDir(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>extractDocxText(path)</code></td></tr>
+        <tr><td>1 argument: (path)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>extractPdfText(path, password?)</code></td></tr>
+        <tr><td>1-2 arguments: (path, password?)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>io.getDirectoryName(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>io.getFileName(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>io.glob(pattern, dirPath?, ...)</code></td></tr>
+        <tr><td>at least 1 argument: (pattern, dirPath?, ...)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>io.grep(pattern, filePath, ...)</code></td></tr>
+        <tr><td>at least 2 arguments: (pattern, filePath, ...)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>io.hasDirectory(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>io.hasEmbeddedFolder(alias)</code></td></tr>
+        <tr><td>1 argument: (alias)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>io.hasFile(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>insertAtLine(filePath, lineNumber, content, ...)</code></td></tr>
+        <tr><td>at least 3 arguments: (filePath, lineNumber, content, ...)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>io.isPathUnder(root, path)</code></td></tr>
+        <tr><td>2 arguments: (root, path)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>io.listDirectory(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>io.pathExists(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>io.pathGetExtension(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>io.pathJoin</code></td></tr>
+        <tr><td>at least 1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>io.pathNormalize(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>io.readFile(string, int?, int?)</code></td></tr>
+        <tr><td>(string, int?, int?)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>io.readFileBase64(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>io.readTextFileLines(x)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>io.replaceInFile(string, string, string, int?)</code></td></tr>
+        <tr><td>(string, string, string, int?)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>io.writeFile(a, b)</code></td></tr>
+        <tr><td>2 arguments</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>io.writeFileBase64(path, base64Content)</code></td></tr>
+        <tr><td>(path, base64Content)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>io.writePng(path, width, height, pixels)</code></td></tr>
+        <tr><td>(path, width, height, pixels)</td><td>—</td><td></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>io.readPng(path)</code></td></tr>
+        <tr><td>1 argument</td><td>—</td><td></td></tr>
+        </tbody>
+        </table>
+        <h3>13.8.0 Cartelle embedded (<code>embed:</code>)</h3>
+        <p>Compila con <code>malda compile … --embed-folder &lt;dir[=alias]&gt;</code> per impacchettare una directory nell'eseguibile come risorse dell'assembly. A runtime, leggi quei file con lo scheme virtuale <code>embed:&lt;alias&gt;/&lt;relative&gt;</code> — nulla viene estratto su disco. Le scritture (<code>writeFile</code>, <code>ensureDir</code>, …) rifiutano i path <code>embed:</code>.</p>
+        <pre><code>if (io.hasEmbeddedFolder("secondbrain")) {
+    var root = io.embeddedFolderRoot("secondbrain");   // "embed:secondbrain"
+    var catalog = io.readFile(io.pathJoin(root, "brain.json"));
+    var entries = io.listDirectory(root);
+}</code></pre>
+        <p><code>hasEmbeddedFolder(alias)</code> restituisce se quell'alias è stato embedded. <code>embeddedFolderRoot(alias)</code> restituisce <code>embed:&lt;alias&gt;</code>, oppure <code>null</code> quando l'alias manca. I tool degli agenti come <code>createReadFileTool</code>, <code>createGrepTool</code> e <code>createListDirectoryTool</code> accettano una working directory <code>embed:&lt;alias&gt;</code>.</p>
+        <pre><code>replaceInFile("file.txt", "old", "new", 3);               // Replace text in file (single replacement)
+var edits = [{"oldText": "old1", "newText": "new1"}, {"oldText": "old2", "newText": "new2"}];
+var result = editFile("file.txt", edits);                 // Apply multiple edits to file</code></pre>
+
+        <h3>13.8.1 Linee, binario, eliminazione e testo PDF</h3>
+        <table class="sigs">
+            <thead>
+                <tr><th>Restituisce</th><th>Comportamento</th></tr>
+            </thead>
+                <tbody>
+                <tr class="sig"><td colspan="2"><code>pdf.extractText(path, password?)</code></td></tr>
+                <tr><td>string</td><td>Estrae il testo da un PDF usando PdfPig (<code>ContentOrderTextExtractor</code>). <code>password</code> opzionale per i file cifrati. Solleva un'eccezione quando il path manca o il PDF non può essere aperto. Solo testo digitale &mdash; i PDF scansionati/immagine richiedono OCR altrove. Preferisci la forma namespaced; il nome CallBuiltIn è <code>extractPdfText</code>.</td></tr>
+                </tbody>
+                <tbody>
+                <tr class="sig"><td colspan="2"><code>doc.extractText(path)</code></td></tr>
+                <tr><td>string</td><td>Estrae il testo dei paragrafi del corpo da un Word <code>.docx</code> usando l'Open XML SDK. Solleva un'eccezione quando il path manca, il file non è <code>.docx</code> o il package non può essere aperto. Il <code>.doc</code> binario legacy non è supportato. Preferisci la forma namespaced; il nome CallBuiltIn è <code>extractDocxText</code>.</td></tr>
+                </tbody>
+                <tbody>
+                <tr class="sig"><td colspan="2"><code>readTextFileLines(path)</code></td></tr>
+                <tr><td>array di stringhe, oppure <code>null</code></td><td>Legge il file come UTF-8 e lo divide in righe. Restituisce <code>null</code> quando il file manca o non può essere letto.</td></tr>
+                </tbody>
+                <tbody>
+                <tr class="sig"><td colspan="2"><code>deleteFile(path)</code></td></tr>
+                <tr><td>boolean</td><td>Elimina il file. Restituisce <code>true</code> quando il file è stato eliminato <em>o era già assente</em>; <code>false</code> su un path vuoto o un fallimento I/O.</td></tr>
+                </tbody>
+                <tbody>
+                <tr class="sig"><td colspan="2"><code>copyFile(src, dest)</code></td></tr>
+                <tr><td>boolean</td><td>Copia il file come byte (sovrascrive <code>dest</code>). Restituisce <code>false</code> in caso di fallimento I/O. Rifiuta origine e destinazione <code>embed:</code>. Non crea le cartelle padre. Preferisci <code>io.copyFile</code>.</td></tr>
+                </tbody>
+                <tbody>
+                <tr class="sig"><td colspan="2"><code>insertAtLine(path, lineNumber, content, insertAfter?)</code></td></tr>
+                <tr><td>boolean</td><td>Inserisce <code>content</code> (che può coprire più righe) a una riga con indice a base 1. Restituisce <code>false</code> se il file non esiste.</td></tr>
+                </tbody>
+                <tbody>
+                <tr class="sig"><td colspan="2"><code>readFileBase64(path)</code></td></tr>
+                <tr><td>string, oppure <code>null</code></td><td>Legge il file come byte e restituisce base64. Restituisce <code>null</code> quando il file manca.</td></tr>
+                </tbody>
+                <tbody>
+                <tr class="sig"><td colspan="2"><code>writeFileBase64(path, base64Content)</code></td></tr>
+                <tr><td>boolean</td><td>Decodifica il base64 e scrive i byte. Restituisce <code>false</code> quando l'input non è base64 valido o la scrittura fallisce.</td></tr>
+                </tbody>
+                <tbody>
+                <tr class="sig"><td colspan="2"><code>io.writePng(path, width, height, pixels)</code></td></tr>
+                <tr><td>boolean</td><td>Scrive un PNG RGBA a 8 bit. <code>pixels</code> è un array piatto di lunghezza <code>width * height * 4</code> (R, G, B, A). I canali sono arrotondati all'intero più vicino e bloccati tra 0 e 255. Restituisce <code>false</code> su fallimento I/O. Rifiuta i path <code>embed:</code>. Lancia se la dimensione non è positiva, se l'immagine supera i 16 megapixel, se la lunghezza dell'array non coincide, o se un canale non è un numero.</td></tr>
+                </tbody>
+                <tbody>
+                <tr class="sig"><td colspan="2"><code>io.readPng(path)</code></td></tr>
+                <tr><td>oggetto, oppure <code>null</code></td><td>Legge un PNG a 8 bit non interlacciato (scala di grigi, grigio+alfa, RGB o RGBA) e restituisce <code>{ width, height, pixels }</code> con un array RGBA piatto. Restituisce <code>null</code> se il file manca o non è un PNG decodificabile di quel tipo. Le immagini indicizzate, a 16 bit e interlacciate restituiscono <code>null</code>.</td></tr>
+                </tbody>
+        </table>
+        <pre><code>var lines = readTextFileLines("notes.txt");
+if (lines != null) {
+    print("line count: " + lines.length);
+}
+
+insertAtLine("notes.txt", 1, "# Header");        // Insert before line 1
+insertAtLine("notes.txt", 3, "appended", true);  // Insert after line 3
+
+var encoded = readFileBase64("logo.png");
+writeFileBase64("logo-copy.png", encoded);
+
+var px = [255, 0, 0, 255];
+io.writePng("pixel.png", 1, 1, px);
+var image = io.readPng("pixel.png");
+
+deleteFile("scratch.txt");
+
+var pdfText = pdf.extractText("manual.pdf");
+// var unlocked = pdf.extractText("secret.pdf", "password");
+var docText = doc.extractText("brief.docx");</code></pre>
+        <p>Per <code>insertAtLine</code>, un <code>lineNumber</code> di <code>0</code> o inferiore inserisce all'inizio del file, e un valore oltre l'ultima riga accoda in fondo. <code>insertAfter</code> ha default <code>false</code>, cioè il contenuto viene inserito <em>prima</em> della riga data.</p>
+        <div class="warning-box">
+            <strong>Stile di fallimento:</strong> <code>readTextFileLines</code>, <code>deleteFile</code>, <code>insertAtLine</code>, gli helper base64 e <code>io.readPng</code> / <code>io.writePng</code> segnalano i fallimenti ordinari tramite il valore di ritorno (<code>false</code> o <code>null</code>) anziché sollevando un'eccezione. Sollevano un errore solo se chiamati con il numero sbagliato di argomenti o con tipi di argomenti sbagliati (<code>io.writePng</code> lancia anche quando il buffer di pixel non coincide con <code>width</code> e <code>height</code>). Controlla il risultato invece di affidarti a <code>try</code>/<code>catch</code>. <code>pdf.extractText</code> e <code>doc.extractText</code> sollevano un'eccezione su file mancanti e fallimenti di analisi.
+        </div>
+        <p><code>insertAtLine</code> è solo interprete: non è disponibile negli eseguibili transpile. Gli altri helper sui file, <code>io.writePng</code> / <code>io.readPng</code>, <code>pdf.extractText</code> / <code>extractPdfText</code> e <code>doc.extractText</code> / <code>extractDocxText</code> sono supportati dal transpiler C#. Il backend JavaScript non implementa <code>io.writePng</code> né <code>io.readPng</code>.</p>
+
+        <h3>13.8.2 Ricerca nei file: glob e grep</h3>
+        <p><code>glob</code> trova i path per pattern e <code>grep</code> cerca nel contenuto dei file. Entrambi prendono prima un argomento obbligatorio e poi una serie di argomenti opzionali posizionali.</p>
+        <pre><code>glob(pattern, dirPath?, maxResults?, includeDirectories?, excludeDirs?, workingDirectory?)</code></pre>
+        <ul>
+            <li><code>dirPath</code> ha default <code>"."</code>, <code>maxResults</code> <code>200</code> (limitato a 500), <code>includeDirectories</code> <code>false</code> e i due argomenti stringa rimanenti <code>""</code>.</li>
+            <li>In caso di successo restituisce un oggetto <code>{ items, count, truncated }</code>, dove ogni item è <code>{ name, type, path }</code> e <code>truncated</code> indica se il risultato ha raggiunto <code>maxResults</code>.</li>
+            <li><code>glob</code> e <code>grep</code> ricorsivi non seguono junction di directory né link simbolici. Il link stesso può comunque comparire in un <code>listDirectory</code> di un solo livello.</li>
+        </ul>
+        <pre><code>var found = glob("**/*.malda", "Examples");
+print(found.count);
+print(found.truncated);
+
+var first = found.items[0];
+print(first.path + " (" + first.type + ")");</code></pre>
+        <pre><code>grep(pattern, filePath, useRegex?, caseInsensitive?, includeLineNumbers?, contextLines?, countOnly?, recursive?, workingDirectory?)</code></pre>
+        <ul>
+            <li>Default: <code>useRegex</code> <code>false</code>, <code>caseInsensitive</code> <code>false</code>, <code>includeLineNumbers</code> <code>true</code>, <code>contextLines</code> <code>3</code>, <code>countOnly</code> <code>false</code>, <code>recursive</code> <code>true</code>.</li>
+            <li>Di norma restituisce un array di match con forma <code>{ filePath, content, lineNumber, contextBefore, contextAfter }</code>. Con <code>countOnly</code> impostato restituisce invece <code>{ count, filesSearched }</code>.</li>
+            <li>I file che non possono essere letti vengono saltati in silenzio.</li>
+        </ul>
+        <pre><code>var matches = grep("function ", "Examples");
+for (var m in matches) {
+    print(m.filePath + ":" + m.lineNumber + " " + m.content);
+}
+
+var summary = grep("TODO", "Examples", false, true, true, 0, true);
+print(summary.count + " hits in " + summary.filesSearched + " files");</code></pre>
+        <div class="warning-box">
+            <strong>Gli errori sono restituiti come stringhe:</strong> quando il path non esiste, o un'espressione regolare non è valida, <code>glob</code> e <code>grep</code> restituiscono un <em>messaggio</em> di errore invece del risultato normale. Proteggi con <code>typeOf(result) == "string"</code> prima di trattare il valore come una collezione.
+        </div>
+        <pre><code>var result = grep("needle", "does-not-exist");
+if (typeOf(result) == "string") {
+    print("search failed: " + result);
+}</code></pre>
+
+        <h2 id="git">13.9 Funzioni Git</h2>
+        <pre><code>var status = gitStatus(".");                         // Get repository status
+gitAdd(".", ".");                                     // Stage files
+gitCommit(".", "Fix bug");                            // Create commit
+var commits = gitLog(".", 10);                        // Get last 10 commits
+var diff = gitDiff(".", null, false);                 // Get unstaged diff
+var branches = gitBranch(".", "list");                // List all branches
+gitBranch(".", "create", "feature-x");                // Create new branch
+// Note: Branch deletion is disabled for safety
+gitCheckout(".", "main", false);                      // Switch to branch
+gitPush(".", "origin", "main");                       // Push to remote
+gitPull(".", "origin", "main");                       // Pull from remote</code></pre>
+        <h2 id="commands">13.10 Funzioni di esecuzione comandi</h2>
+        <pre><code>// Execute shell commands
+        var result = runCommand("dotnet", ["build"], ".", 30000);  // Run dotnet build with 30s timeout
+        // Returns: {exitCode: 0, stdout: "...", stderr: ""}
+
+        var result = runCommand("npm", ["test"]);                  // Run npm test (no timeout)
+        var result = runCommand("python", ["script.py"], "./scripts");  // Run with custom working directory
+
+        // Result object structure:
+        // - exitCode (integer): Process exit code (0 typically indicates success)
+        // - stdout (string): Standard output from the command
+        // - stderr (string): Standard error output from the command</code></pre>
+        <h2 id="malda-execution">13.11 Funzioni di esecuzione MALDA</h2>
+        <pre><code>        // Execute MALDA code from file or string
+        var result = runMALDA("example.malda");                    // Execute from file
+        var result = runMALDA("print('Hello');");               // Execute from string
+        var result = runMALDA("example.malda", "input data");      // Execute with stdin input
+
+        // Result object structure:
+        // - success (boolean): true if execution completed without errors
+        // - output (string): Standard output from the program
+        // - error (string): Parse error message if any, empty string otherwise
+        // - runtimeError (string, optional): Runtime error message if any
+
+        // Compile a .malda program to an executable (optional embed folder = CLI --embed-folder)
+        var packed = compileMALDA("app.malda", "dist/app.exe", "transpile", "secondbrain");
+        // embedFolder may be "path" or "path=alias"; result: { success, outputPath, error, errors }
+        // mode is interpreter (default), transpile (C#), or js (browser). game.*/dom.*/three.* need js.
+        var gameJs = compileMALDA("game.malda", "game.js", "js");</code></pre>
+        <h3>13.11.1 getSymbols(sourceOrFilePath)</h3>
+        <p>Analizza codice MALDA ed estrae informazioni strutturate sui simboli (classi, funzioni, actor, prompt) con numeri di riga e firme. Accetta un argomento stringa: un path a un file <code>.malda</code> oppure codice sorgente MALDA. Se la stringa sembra un path di file (contiene separatori di path o termina con <code>.malda</code>) e il file esiste, il file viene letto e il suo contenuto analizzato; altrimenti l'argomento è trattato come codice sorgente. Il path traversal (<code>..</code>, <code>~</code>) è rifiutato. Restituisce un oggetto con <code>classes</code>, <code>functions</code>, <code>actors</code>, <code>prompts</code>, <code>imports</code> e <code>parseErrors</code> (tutti array). Ogni class/actor ha <code>name</code>, <code>line</code>, <code>column</code>, <code>members</code>; ogni funzione ha <code>name</code>, <code>line</code>, <code>column</code>, <code>parameters</code>, <code>signature</code>; ogni prompt ha <code>name</code>, <code>line</code>, <code>column</code>, <code>parameters</code>, <code>returnType?</code>, <code>signature</code>. Ogni import ha <code>file?</code>, <code>resolvedPath?</code>, <code>package?</code>, <code>alias?</code>; i moduli non risolti non sono segnalati qui (usa <code>checkMalda</code>, il cui warning <code>malda-import</code> nomina il path mancante). Gli errori di parse hanno <code>line</code>, <code>column</code>, <code>message</code>.</p>
+        <pre><code>var sym = getSymbols("Examples/OOP/classes_objects.malda");   // From file
+var sym2 = getSymbols("function f() { } class C { }");        // From source
+// sym.classes, sym.functions, sym.actors, sym.prompts, sym.imports, sym.parseErrors</code></pre>
+        <h3>13.11.2 getParseErrors(sourceOrFilePath)</h3>
+        <p>Analizza codice MALDA e restituisce solo gli errori di parse (nessuna esecuzione). Accetta lo stesso argomento di <code>getSymbols</code>: path di file o stringa sorgente. La risoluzione del path e i controlli di sicurezza sono gli stessi. Restituisce <code>{ parseErrors: [{ line, column, message }, ...] }</code>. Usala per validare la sintassi senza eseguire o compilare.</p>
+        <pre><code>var errs = getParseErrors("var x = ;");   // Invalid: empty rhs
+// errs.parseErrors is non-empty with line, column, message
+var ok = getParseErrors("var x = 1;");   // Valid: parseErrors is []</code></pre>
+        <h3>13.11.3 checkMalda(sourceOrFilePath, typeMode?, workingDir?)</h3>
+        <p>Diagnostica codice MALDA con le stesse diagnostiche LanguageService di <code>malda check --json</code> (parser, tipi, nomi schema/sum-type, interpolazione). Non esegue il programma. Accetta un path di file o sorgente inline (stessa euristica di <code>getParseErrors</code>). <code>typeMode</code> opzionale: <code>default</code> (IDE: i mismatch di tipo sono errori), <code>strict</code> (suite CLI completa) o <code>lenient</code> (mismatch di tipo come warning). Restituisce <code>{ ok, executed: false, file, errorCount, warningCount, infoCount, error?, diagnostics }</code>. Ogni diagnostica ha <code>severity</code>, <code>code</code>, <code>message</code>, <code>file?</code>, <code>line</code>, <code>column</code> (1-based), <code>length</code>, <code>hint?</code>, <code>suggestedFix?</code>. La factory per agenti è <code>createCheckMaldaTool</code>.</p>
+        <pre><code>var report = checkMalda("var x = 1;");
+print(report.ok);          // true
+var typed = checkMalda("var n: int = \"abc\";", "lenient");
+print(typed.ok);           // true (mismatch is a warning)</code></pre>
+        <div class="info-box">
+            <strong>Sicurezza dell'esecuzione dei comandi:</strong> La funzione <code>runCommand</code> include controlli di sicurezza completi:
+            <ul>
+                <li>I comandi pericolosi sono bloccati (es. <code>rm</code>, <code>del</code>, <code>format</code>, <code>shutdown</code>, <code>powershell</code>, <code>cmd</code>, ecc.)</li>
+                <li>La working directory è validata e normalizzata per prevenire il path traversal</li>
+                <li>Timeout massimo di 1 ora (3.600.000 ms) per evitare attese indefinite</li>
+                <li>I path dei comandi sono validati per i path assoluti</li>
+                <li>I tentativi di path traversal (<code>..</code>, <code>~</code>) sono rilevati e bloccati</li>
+            </ul>
+        </div>
+        <h2 id="spectre">13.12 Integrazione Spectre.Console</h2>
+        <p>MALDA espone un oggetto globale <code>AnsiConsole</code> che incapsula la libreria .NET <code>Spectre.Console</code> e fornisce output di console ricco:</p>
+        <pre><code>// Markup (colors, bold, links, etc.)
+AnsiConsole.markupLine("[green]Hello[/] [bold red]Spectre.Console[/]!");   // Appends a newline
+AnsiConsole.markup("[dim]no newline, [/]");                                // Stays on the same line
+AnsiConsole.markupLine("[cyan]rest of the line[/]");
+
+// Tables
+var rows = [
+    {"Name": "Alice", "Score": 95},
+    {"Name": "Bob", "Score": 88}
+];
+AnsiConsole.table(rows, "Scores");
+
+// Panels (body and title accept markup)
+AnsiConsole.panel("[bold]Important[/] message", "Info", "rounded");
+
+// Trees
+var treeData = {
+    "root": "Project",
+    "children": [
+        {"label": "src"},
+        {"label": "tests"}
+    ]
+};
+AnsiConsole.tree("Project", treeData);
+
+// Status
+AnsiConsole.status("Processing...", () => {
+    // Long-running work here
+});
+
+// Prompt (configuration object)
+AnsiConsole.prompt({
+    "type": "text",
+    "message": "Enter your name"
+});
+
+// Progress - New callback-based syntax (recommended)
+AnsiConsole.progress((ctx) => {
+    ctx.addTask("Loading World Map", 100);
+    
+    while (!ctx.isFinished()) {
+        ctx.increment("Loading World Map", 1.5);
+        sleep(50);
+    }
+});
+
+// Progress - Object-based syntax (legacy)
+AnsiConsole.progress({
+    "tasks": [
+        {"name": "Task 1", "maxValue": 100}
+    ],
+    "action": (progressObj) => {
+        var current = 0;
+        while (current &lt; 100) {
+            current = current + 10;
+            // Update progress by setting the value
+            progressObj["Task 1"] = current;
+            sleep(50);
+        }
+    }
+});</code></pre>
+        <div class="info-box">
+            <strong>Markup e fine riga:</strong>
+            <ul>
+                <li><code>AnsiConsole.markupLine(text)</code> scrive il testo e accoda un newline. È la chiamata giusta per una riga di output autonoma.</li>
+                <li><code>AnsiConsole.markup(text)</code> scrive il testo <em>senza</em> newline finale, così le chiamate consecutive restano sulla stessa riga. Usala per comporre una riga da più frammenti stilizzati, poi chiudi la riga con <code>markupLine</code>.</li>
+                <li>Entrambe analizzano i tag di markup come <code>[bold]</code>, <code>[green]</code> e <code>[/]</code>. Per stampare una parentesi quadra letterale, raddoppiala: <code>[[</code> e <code>]]</code>.</li>
+                <li><code>AnsiConsole.panel(body, title?, border?)</code> analizza il markup sia nel body sia nel title. Il contenuto che non è markup valido — JSON arbitrario, codice o testo di errore con parentesi quadre — viene reso letteralmente invece di sollevare un errore.</li>
+            </ul>
+        </div>
+        <div class="info-box">
+            <strong>API Progress:</strong>
+            <ul>
+                <li><strong>Sintassi a callback:</strong> Passa una funzione che riceve un oggetto context con i metodi:
+                    <ul>
+                        <li><code>ctx.addTask(name, maxValue)</code> - Aggiunge un task di progresso</li>
+                        <li><code>ctx.increment(taskName, value)</code> - Incrementa il progresso di un task del valore dato</li>
+                        <li><code>ctx.isFinished()</code> - Controlla se tutti i task sono finiti</li>
+                    </ul>
+                </li>
+                <li><strong>Sintassi a oggetto:</strong> Passa un oggetto con un array <code>tasks</code> e un callback <code>action</code>. Il callback riceve un oggetto progresso in cui puoi leggere e aggiornare i valori impostando le proprietà: <code>progressObj["Task Name"] = value</code></li>
+            </ul>
+        </div>
+        <div class="info-box">
+            <strong>Dove Spectre.Console fa il rendering:</strong>
+            <ul>
+                <li><strong>Interprete da riga di comando:</strong> Quando esegui <code>malda</code> in un terminale reale, MALDA configura UTF-8 e abilita le sequenze di escape ANSI sulle console Windows supportate, così il markup Spectre.Console viene reso con colori e stile completi.</li>
+                <li><strong>Eseguibili transpile:</strong> Gli eseguibili C# generati abilitano le sequenze di escape ANSI all'avvio su Windows, così le chiamate <code>AnsiConsole.*</code> vengono rese correttamente nei terminali compatibili.</li>
+                <li><strong>Desktop IDE:</strong> Il pannello di output dell'IDE è testo semplice. Al primo uso di <code>AnsiConsole</code>, MALDA apre automaticamente una finestra di console separata e instrada l'output sia al pannello IDE (testo semplice) sia alla console (rendering ricco Spectre.Console).</li>
+            </ul>
+        </div>
+        <h2 id="datetime">13.13 Funzioni data e ora</h2>
+        <pre><code>var timestamp = now();                       // Get current timestamp in milliseconds (Unix epoch)
+var formatted = formatDate(timestamp, "yyyy-MM-dd HH:mm:ss");  // Format timestamp (default: "yyyy-MM-dd HH:mm:ss")
+var parsed = parseDate("2026-01-26 10:30:00");  // Parse date string to timestamp
+var tomorrow = addDays(timestamp, 1);         // Add days to timestamp
+var inHours = addHours(timestamp, 2);        // Add hours to timestamp</code></pre>
+        <div class="info-box">
+            <strong>Formato data/ora:</strong>
+            <ul>
+                <li>I timestamp sono in millisecondi dall'epoca Unix (1 gennaio 1970 UTC)</li>
+                <li><code>formatDate</code> usa le stringhe di formato data .NET standard (es. "yyyy-MM-dd", "HH:mm:ss", "dd/MM/yyyy")</li>
+                <li><code>parseDate</code> accetta formati data comuni e li converte in timestamp</li>
+            </ul>
+        </div>
+        <h2 id="random">13.14 Funzioni per numeri casuali</h2>
+        <pre><code>var rand = math.random();                    // Random float between 0.0 and 1.0
+var randInt = math.randomInt(1, 10);         // Random integer, 1 and 10 both included
+var randFloat = math.randomFloat(0.0, 100.0); // Random float between 0.0 and 100.0
+
+math.seed(7);                                // Pin the sequence for reproducible runs
+var pinned = math.randomInt(1, 100);         // Always 39 after seed(7)</code></pre>
+        <div class="info-box">
+            <strong>Casualità riproducibile:</strong>
+            <ul>
+                <li><code>randomInt(min, max)</code> include <em>entrambi</em> gli estremi, a differenza degli intervalli semiaperti comuni in altri linguaggi.</li>
+                <li><code>math.seed(n)</code> reimposta il generatore condiviso dietro <code>random</code>, <code>randomInt</code>, <code>randomFloat</code>, <code>randn</code>, <code>randomChoiceWeighted</code> e <code>anneal</code>. Imposta il seed in cima a un programma per rendere un'esecuzione deterministica, che è ciò che rende testabile un programma casuale.</li>
+                <li>Le forme piatte <code>randomInt(1, 10)</code> e <code>Math.randomInt(1, 10)</code> continuano a funzionare, ma il language server le segnala entrambe come alias deprecati. Preferisci <code>math.</code>, come descritto in <a href="#stdlib-namespaces">13.2 Namespace della stdlib e alias piatti</a>.</li>
+            </ul>
+        </div>
+        <h2 id="type-check">13.15 Funzioni di controllo del tipo</h2>
+        <pre><code>var isNum = isNumber(42);                    // Check if value is a number (integer or float)
+var isStr = isString("hello");               // Check if value is a string
+var isArr = isArray([1, 2, 3]);              // Check if value is an array
+var isObj = isObject({name: "Alice"});       // Check if value is an object
+var type = typeOf(42);                       // Canonical tag ("int", "string", "dict", "object", "variant", "task", "null", ...)
+var isInt = isTag(42, "int");                 // true; isTag also accepts legacy names like "integer" during deprecation</code></pre>
+        <h2 id="encoding">13.16 Funzioni di encoding e decoding</h2>
+        <pre><code>var encoded = base64Encode("Hello World");    // Base64 encode string
+var decoded = base64Decode(encoded);         // Base64 decode string
+var urlEncoded = urlEncode("Hello World");   // URL encode string (returns "Hello%20World")
+var urlDecoded = urlDecode(urlEncoded);      // URL decode string</code></pre>
+        <h2 id="hash">13.17 Funzioni hash</h2>
+        <pre><code>var md5Hash = md5("Hello World");             // Calculate MD5 hash (returns hex string)
+var sha256Hash = sha256("Hello World");      // Calculate SHA-256 hash (returns hex string)</code></pre>
+        <div class="info-box">
+            <strong>Funzioni hash:</strong>
+            <ul>
+                <li>Sia <code>md5</code> sia <code>sha256</code> restituiscono stringhe esadecimali in minuscolo</li>
+                <li>MD5 produce stringhe hex di 32 caratteri</li>
+                <li>SHA-256 produce stringhe hex di 64 caratteri</li>
+            </ul>
+        </div>
+        <p>Hash di password, JWT, CSRF e cookie firmati non sono helper di digest — vedi <a href="#jwt-security">13.25</a>.</p>
+        <h2 id="range">13.18 Generazione di range</h2>
+        <pre><code>var range1 = range(5);                        // Generate [0, 1, 2, 3, 4]
+var range2 = range(1, 10);                   // Generate [1, 2, 3, 4, 5, 6, 7, 8, 9]
+var range3 = range(0, 10, 2);                // Generate [0, 2, 4, 6, 8] (step of 2)
+var range4 = range(10, 0, -1);               // Generate [10, 9, 8, 7, 6, 5, 4, 3, 2, 1] (negative step)</code></pre>
+        <h2 id="error-handling">13.19 Funzioni di gestione errori</h2>
+        <pre><code>exit(0);                                      // Exit program with exit code 0 (success)
+exit(1);                                      // Exit program with exit code 1 (error)
+error("Something went wrong");                // Throw runtime error with message
+assert(x > 0, "x must be positive");          // Assert condition is true, throw error if false
+assert(isValid, "Validation failed");        // Assert without custom message</code></pre>
+        <div class="info-box">
+            <strong>Gestione degli errori:</strong>
+            <ul>
+                <li><code>exit(code)</code> termina immediatamente il programma con il codice di uscita specificato (0 = successo, non zero = errore)</li>
+                <li><code>error(message)</code> solleva un errore a runtime che può essere catturato dai meccanismi di gestione errori</li>
+                <li><code>assert(condition, message?)</code> è utile per debug e validazione - solleva un errore se la condizione è falsa</li>
+                <li><code>assertEq(actual, expected, message?)</code> verifica l'uguaglianza strutturale profonda (primitivi, array, dict, variant) e solleva un errore con confronto expected/got se differiscono</li>
+                <li><code>assertNeq(actual, unexpected, message?)</code> solleva un errore quando <code>actual</code> è strutturalmente uguale a <code>unexpected</code></li>
+                <li><code>assertThrows(fn, expectedSubstring?, message?)</code> invoca <code>fn()</code>, fallisce se non lancia un'eccezione (o se il messaggio non contiene <code>expectedSubstring</code>) e restituisce il messaggio catturato</li>
+            </ul>
+        </div>
+        <h3 id="result-option">13.19.1 <code>result</code> e <code>option</code></h3>
+        <p>Preferisci questi moduli quando una funzione deve segnalare successo o assenza senza sollevare eccezioni. Restituiscono <strong>variant</strong> con tag <code>Ok</code>/<code>Err</code> e <code>Some</code>/<code>None</code> — la stessa forma di una dichiarazione <code>type Result = Ok(value) | Err(message)</code>, ma non devi dichiarare il tipo. I nomi dei moduli sono in minuscolo (<code>result</code>, <code>option</code>); un <code>type Result</code> dichiarato dall'utente è un nome diverso.</p>
+        <p>Usa <code>try</code>/<code>catch</code> per i fallimenti inattesi (vedi <a href="08-control-structures.html">8. Strutture di controllo</a>). Usa <code>result</code>/<code>option</code> per gli esiti attesi nel valore di ritorno.</p>
+        <pre><code data-run="true" data-expect="12\ntrue\nhi\ntrue">function parseAge(raw) {
+    var n = toIntOrNull(raw);
+    if (n == null) {
+        return result.err("not an int");
+    }
+    return result.ok(n);
+}
+
+print(result.unwrapOr(parseAge("12"), 0));
+print(result.isErr(parseAge("x")));
+
+var present = option.some("hi");
+var missing = option.none();
+print(option.unwrapOr(present, "no"));
+print(option.isNone(missing));</code></pre>
+        <ul>
+            <li><code>result.ok(value)</code> / <code>result.err(value)</code> — costruisce un variant <code>Ok</code> o <code>Err</code></li>
+            <li><code>result.isOk(r)</code> / <code>result.isErr(r)</code> — test sul tag</li>
+            <li><code>result.unwrapOr(r, fallback)</code> — payload di <code>Ok</code>, altrimenti <code>fallback</code></li>
+            <li><code>result.map(r, fn)</code> — applica <code>fn</code> a un payload <code>Ok</code>; lascia <code>Err</code> invariato</li>
+            <li><code>result.andThen(r, fn)</code> — se <code>Ok</code>, chiama <code>fn(payload)</code> e restituisce quel Result; se <code>Err</code>, non chiama <code>fn</code>. <code>fn</code> deve restituire <code>Ok</code>/<code>Err</code> (usa <code>map</code> per trasformare un payload nudo)</li>
+            <li><code>option.some(value)</code> / <code>option.none()</code> — costruisce un variant <code>Some</code> o <code>None</code></li>
+            <li><code>option.isSome(o)</code> / <code>option.isNone(o)</code> / <code>option.unwrapOr(o, fallback)</code> / <code>option.map(o, fn)</code> / <code>option.andThen(o, fn)</code> — lo stesso schema per i valori opzionali</li>
+        </ul>
+        <pre><code data-run="true" data-expect="24\ntrue">function parseAge(raw) {
+    var n = toIntOrNull(raw);
+    if (n == null) {
+        return result.err("not an int");
+    }
+    return result.ok(n);
+}
+function doubleAge(n) {
+    return result.ok(n * 2);
+}
+print(result.unwrapOr(parseAge("12") |> result.andThen(doubleAge), 0));
+print(result.isErr(parseAge("x") |> result.andThen(doubleAge)));</code></pre>
+        <p>Non trattare i type hint (<code>var n: int = …</code>) come validazione a runtime. Per i payload a forma JSON usa <code>schema</code> e <a href="#validate"><code>validate()</code></a>. Tutorial: <a href="../../docs/tutorials/errors-and-validation.md">errori, Result/Option e validate dello schema</a>.</p>
+        <h3 id="grounded-values">13.19.2 <code>grounded.wrap</code></h3>
+        <p>Le citazioni di retrieval (GraphMemory, file, tool) non sono un kind di valore visibile a <code>match</code>. Avvolgi un payload così la provenienza è un dict che puoi leggere:</p>
+        <pre><code data-run="true" data-expect="the sky is blue\ntrue\nwiki">var g = grounded.wrap("the sky is blue", [
+    { "source": "wiki", "id": "p1", "span": "12-40" }
+]);
+print(g.value);
+print(g.sourced);
+print(g.citations[0].source);</code></pre>
+        <ul>
+            <li><code>grounded.wrap(value, citations?)</code> — restituisce <code>{ value, citations, sourced }</code>. <code>sourced</code> è true quando l'elenco delle citazioni è non vuoto dopo la normalizzazione.</li>
+            <li>Ogni citazione è <code>{ source, id?, span? }</code>. Una citazione stringa diventa <code>{ source }</code>. Non esiste un alias piatto <code>grounded()</code>.</li>
+            <li>ASK opt-in di GraphMemory: <code>memory.ask(query, maxResults?, options?)</code> (oppure <code>query(..., { grounded: true })</code>) avvolge gli hit con citazioni da <code>filePath</code> / <code>source</code> / <code>nodeId</code>. <code>query()</code> semplice restituisce ancora un array. Vedi <a href="20-graph-memory.html">20. GraphMemory</a> §20.3.15.</li>
+        </ul>
+        <h3 id="capability-tokens">13.19.3 <code>cap.fileRead</code></h3>
+        <p>Questa sottosezione è il catalogo delle firme. Se non hai ancora usato i token, parti dal how-to in <a href="12-input-output.html#capability-tokens">12.6 Token di capability</a> — perché esistono, l'analogia della chiave, <code>cap.confine</code> e il pattern host-mint per i tool.</p>
+        <p>Un token è un oggetto host sigillato con <code>kind</code> e <code>path</code> (e <code>name</code> per un tool MCP). JSON e object literal non possono rigenerarne uno. <code>@effects("io")</code> nomina solo l'effetto; non lega un path, un URL, un tool o un argv.</p>
+        <pre><code data-run="true" data-expect="fileRead\ntrue\ntrue">var notes = cap.fileRead("notes.md");
+print(notes.kind);
+print(cap.is(notes, "fileRead"));
+var forged = false;
+try {
+    cap.read({ "kind": "fileRead", "path": "notes.md" });
+} catch (e) {
+    forged = true;
+}
+print(forged);</code></pre>
+        <ul>
+            <li><code>cap.fileRead(path)</code> / <code>cap.fileWrite(path)</code> / <code>cap.dirList(path)</code> / <code>cap.httpGet(origin)</code> / <code>cap.mcpCall(server, tool?)</code> / <code>cap.shell(prefix)</code> — emette un token. Non esiste un alias piatto <code>cap()</code>.</li>
+            <li><code>cap.read(token, startLine?, endLine?)</code> / <code>cap.write(token, content)</code> / <code>cap.list(token)</code> / <code>cap.fetch(token, urlOrPath?, maxBytes?, timeoutMs?)</code> / <code>cap.invoke(token, server, args?)</code> / <code>cap.run(token, extraArgs?, workingDir?, timeout?)</code> — consuma solo un kind <strong>corrispondente</strong>. Stringhe e dict <code>{ kind, path }</code> sollevano un'eccezione. Origin / tool / <code>..</code> / extra assoluti sbagliati lanciano prima di HTTP, MCP o dell'avvio del processo.</li>
+            <li><code>cap.is(value, kind?)</code> — true solo per un token reale. Ometti <code>kind</code> per accettare qualsiasi kind di token.</li>
+            <li><code>cap.confine(token, relative)</code> — stesso kind, path / prefisso URL / tool MCP / prefisso argv più stretto; i valori fuori dal padre sollevano un'eccezione.</li>
+            <li><code>io.readFile</code> / <code>io.writeFile</code> / <code>io.listDirectory</code> / <code>webFetch</code> / <code>callTool</code> / <code>runCommand</code> accettano anche un token corrispondente. Le stringhe ordinarie continuano a funzionare per il codice che non è un tool. <code>createWebFetchTool(httpCap?)</code> / <code>createRunCommandTool(workingDir?, shellCap?)</code> legano un token così URL / comandi del modello restano sotto di esso.</li>
+            <li>Marca gli handler che emettono o consumano token con <code>@effects("cap")</code> (o elenca sia <code>"io"</code> sia <code>"cap"</code>). JavaScript può emettere / <code>is</code> / <code>confine</code>; il consume è solo host.</li>
+            <li>Non passare un token attraverso JSON LLM. Emetti la root del workspace sull'host e usa <code>cap.confine</code> su un path / URL / tool / extra argv relativo dagli argomenti del tool. Scaffold: <code>malda new agent</code>.</li>
+            <li>Esempi: <code>Examples/Tools/capability_tokens.malda</code>, <code>Examples/Tools/capability_http_mcp_shell.malda</code>.</li>
+        </ul>
+        <h3 id="expect">13.19.4 <code>expect</code></h3>
+        <p>Lancia come <code>assert</code> quando la condizione è falsa. Si usa nei <code>case</code> di <code>suite</code>; <code>malda eval</code> esegue quei case. <code>validate</code> continua a tornare <code>{ ok, error }</code>. Vedi <a href="24-agentic-runs.html">24.1</a>.</p>
+        <pre><code>expect(checked.ok);
+expect(n > 0, "n must be positive");</code></pre>
+        <h3 id="stream">13.19.5 <code>stream</code></h3>
+        <p>Produce un array di chunk <code>{ text }</code>, oppure parziali schema-aware se si passa un nome di schema registrato. LlamaCpp è bufferizzato, non token live. Itera con <code>for await</code>. Vedi <a href="24-agentic-runs.html">24.8</a>.</p>
+        <pre><code>var chunks = stream("hello world from malda");</code></pre>
+        <h3 id="race-firstok">13.19.6 <code>race</code> / <code>firstOk</code></h3>
+        <p><code>race</code> è il primo ramo completato. <code>firstOk</code> è il primo ramo che non è una variante <code>Timeout</code>. <code>all</code> aspetta ogni ramo e mette <code>AgentError.Upstream</code> negli slot falliti. Vedi <a href="24-agentic-runs.html">24.4</a>.</p>
+        <pre><code>race(taskA, taskB);
+firstOk(taskA, taskB);</code></pre>
+        <h3 id="trace-journal">13.19.7 <code>trace.span</code> / <code>trace.journal</code> / <code>trace.lastUsage</code></h3>
+        <p>Journal di run in-process: eventi prompt, tool, cap, hop e step di workflow. <code>.usage</code> su un risultato di prompt è metadata (la chiave propria vince). Vedi <a href="24-agentic-runs.html">24.3</a>.</p>
+        <pre><code>trace.span("name", () => { });
+var events = trace.journal();
+var spend = trace.lastUsage();</code></pre>
+        <h3 id="agent-error">13.19.8 <code>AgentError</code></h3>
+        <p>Sum type built-in attaccato come <code>agentError</code> accanto alla stringa <code>error</code>. I throw restano throw. Mismatch di <code>validate</code> → <code>SchemaMismatch</code>. Vedi <a href="24-agentic-runs.html">24.7</a>.</p>
+        <pre><code>AgentError = Refused(reason) | Unparsable(raw, attempts) | SchemaMismatch(schema, error)
+           | BudgetExceeded(kind, limit) | ToolDenied(tool, reason) | Timeout(ms)
+           | Upstream(status, body)</code></pre>
+        <h2 id="task-planning">13.20 Pianificazione strutturata dei task</h2>
+        <p id="agent-teams"><code>decomposeTask</code>, <code>executePlan</code>, <code>createSubmitPlanTool</code>, <code>createUpdatePlanTool</code> e <code>createMarkStepTool</code> vivono in <a href="19-agent-orchestration.html">19. Orchestrazione di agenti</a> (§ 19.13). <code>agents.define</code> / <code>agents.team</code> collegano spec di ruolo a un grafo diretto; <code>executePlan(plan, team)</code> rispetta <code>step.role</code> e gli hop dichiarati, dirama gli hop <code>reject</code> sul verdetto <code>approved</code> del predecessore e accetta <code>plan.think: false</code> per restare offline — vedi <a href="19-agent-orchestration.html#declarative-agent-teams">§ 19.17</a>. <code>team.handoff</code> / <code>team.review</code> / <code>team.reject</code> / <code>team.consult</code> sono hop tipizzati e restano solo validazione se <code>think</code> non è true. <code>runProgram</code> esegue un valore chiuso <code>api</code> / <code>program(ApiName)</code> senza ulteriori chiamate LLM — vedi <a href="10-prompts.html">10. Prompt</a> (§ 10.8 API chiuse e programmi deterministici).</p>
+        <h2 id="tool-creation">13.21 Funzioni di creazione tool</h2>
+        <p>Le factory di tool per agenti (<code>createReadFileTool</code>, <code>createWriteFileTool</code>, <code>createReplaceInFileTool</code>, <code>createEditFileTool</code>, <code>createInsertAtLineTool</code>, <code>createGrepTool</code>, <code>createListDirectoryTool</code>, <code>createAskUserTool</code>, <code>createWebSearchTool</code>, <code>createWebFetchTool</code>, <code>createGitStatusTool</code>, <code>createGitAddTool</code>, <code>createGitCommitTool</code>, <code>createGitLogTool</code>, <code>createGitDiffTool</code>, <code>createGitBranchTool</code>, <code>createGitCheckoutTool</code>, <code>createGitPushTool</code>, <code>createGitPullTool</code>, <code>createRunCommandTool</code>, <code>createRunMALDATool</code>, <code>createCompileMALDATool</code>, <code>createGetSymbolsTool</code>, <code>createGetParseErrorsTool</code>, <code>createCheckMaldaTool</code>, <code>createValidateJsonTool</code>, <code>createTestMaldaTool</code>, <code>createSubmitPlanTool</code>, <code>createUpdatePlanTool</code>, <code>createMarkStepTool</code>, <code>createGlobTool</code>, <code>createCreateMcpAgentScriptTool</code>, <code>createDeleteFileTool</code>, <code>createCopyFileTool</code>, <code>createEnsureDirTool</code>) vivono in <a href="19-agent-orchestration.html">19. Orchestrazione di agenti</a> (§ 19.6). <code>createNativeCallback</code> incapsula una funzione MALDA come delegate .NET — vedi <a href="32-dotnet-interop.html">32. Interop .NET</a>.</p>
+        <h2 id="workflow-ops">13.22 Operazioni dei workflow durevoli</h2>
+        <p>Gli helper di runtime, query e controllo (<code>startWorkflow</code>, <code>getWorkflowStatus</code>, <code>getWorkflow</code>, <code>getWorkflowSteps</code>, <code>getWorkflowEvents</code>, <code>getWorkflowMetrics</code>, <code>listWorkflows</code>, <code>listWorkflowDeadLetters</code>, <code>requeueDeadLetter</code>, <code>runWorkflowInstance</code>) vivono in <a href="23-durable-workflows.html">23. Workflow durevoli</a>.</p>
+        <h2 id="agent-logging">13.23 Logging del runtime degli agenti</h2>
+        <p>Gli helper diagnostici (<code>enableAgentVerboseLogging</code>, <code>setAgentVerbosePhase</code>, <code>setAgentStatusBanner</code>) vivono in <a href="19-agent-orchestration.html">19. Orchestrazione di agenti</a> (§ 19.5). Influenzano solo la presentazione e non cambiano mai il risultato di un agente.</p>
+        <h2 id="web-ui-fns">13.24 Funzioni Web UI</h2>
+        <p>Gli helper dei componenti server (<code>renderTemplate</code>, <code>componentFragment</code>, <code>componentLiveEmit</code>, <code>componentState*</code>, <code>onAgentProgress</code>, <code>clearAgentProgress</code>, <code>cancelThink</code>) e i controlli <code>ui.*</code> vivono in <a href="26-web-ui.html">26. Componenti server Web UI</a>. Parti da <a href="25-web-ui-hub.html">25. Panoramica Web UI</a> se stai scegliendo un modello UI.</p>
+        <h2 id="jwt-security">13.25 Password, JWT e autenticazione della richiesta</h2>
+        <p>How-to delle firme HTTP: <a href="29-rest-api.html#jwt-security">29.16 Helper per password, JWT e cookie</a>. Principale della richiesta: <a href="29-rest-api.html#req-auth">29.6.2 req.auth</a>. Primer: <a href="29-rest-api.html#concept-password">hash delle password</a>, <a href="29-rest-api.html#concept-jwt">JWT</a>, <a href="29-rest-api.html#concept-csrf">CSRF</a>.</p>
+        <p>Nomi in catalogo: <code>hashPassword</code>, <code>verifyPassword</code>, <code>createJwt</code>, <code>verifyJwt</code>, <code>generateCsrfToken</code>, <code>verifyCsrfToken</code>, <code>csrfField</code>, <code>createSecureCookie</code>, <code>readSecureCookie</code>, <code>httpBearerToken</code>, <code>httpCookieToken</code>, <code>httpAuthToken</code>, <code>bindForm</code>, <code>formErrors</code>, <code>pageLayout</code>. Superficie handler: <code>req.auth.authenticateBearerJwt</code>, <code>authenticateCookieJwt</code>, <code>requireRole</code>, <code>requirePermission</code>, <code>setVerifiedSub</code>.</p>
+        <h2 id="background-jobs">13.26 Job in background</h2>
+        <p>Coda SQLite leggera (<code>enqueueJob</code>, <code>claimJob</code>, <code>completeJob</code>, <code>failJob</code>, <code>getJob</code>, <code>listJobs</code>) — non è un <code>workflow</code> durevole. How-to: <a href="23-durable-workflows.html#background-jobs">23.11 Coda di job leggera</a>.</p>
+        <h2 id="optional-pack-builtins">13.27 Pacchetti opzionali (non nel core)</h2>
+        <p>Il <code>BuiltInRegistry</code> del core elenca solo i simboli open-source del core. I built-in di dominio possono essere distribuiti in pack separati; caricali con <code>loadNativeModule(...)</code> e distribuisci gli assembly richiesti accanto all'app. Il core non registra automaticamente i globali dei pack.</p>
+        <div class="see-also">
+            <h3>Vedi anche</h3>
+            <ul>
+                <li><a href="38-appendix.html#optional-packs">Appendice — Pacchetti opzionali</a></li>
+                <li><a href="12-input-output.html">Input/Output</a> — console, file, path, ambiente, I/O dell'host; preferisci <code>io.*</code></li>
+                <li><a href="12-input-output.html#capability-tokens">12.6 Token di capability</a> — how-to per <code>cap.*</code> (questo capitolo è il catalogo)</li>
+                <li><a href="10-prompts.html#ai-pipeline">10.9.1 Helper di pipeline AI</a> — <code>loadDocuments</code>, <code>runPrompt</code>, <code>composePipe</code></li>
+                <li><a href="12-input-output.html#web-fetch">12.9 Recupero di URL</a> — <code>webFetch</code></li>
+                <li><a href="26-web-ui.html">Componenti server Web UI</a> — UI server-side e API dei componenti</li>
+                <li><a href="19-agent-orchestration.html">Orchestrazione di agenti</a> — Tool, piani di task e logging degli agenti</li>
+                <li><a href="23-durable-workflows.html#background-jobs">23.11 Coda di job leggera</a> — <code>enqueueJob</code> e compagni</li>
+                <li><a href="24-agentic-runs.html">24. Esecuzioni agentiche</a> — <code>expect</code>, <code>stream</code>, <code>race</code> / <code>firstOk</code>, <code>trace.*</code>, <code>AgentError</code></li>
+                <li><a href="29-rest-api.html#jwt-security">29.16 Helper per password, JWT e cookie</a></li>
+            </ul>
+        </div>
+        <div class="nav-footer">
+            <a href="12-input-output.html">← Precedente: 12. Input/Output</a>
+            <a href="14-neural-nets.html">Successivo: 14. Reti neurali→</a>
+        </div>
+
+        <footer>
+            <p>Copyright (c) 2026 Andrea Maldini. Licensed under the <a href="https://opensource.org/license/mit">MIT License</a> or the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>, a tua scelta.</p>
+        </footer>
+    </main>
+    <script src="../malda-highlight.js"></script>
+    <script src="../navigation.js"></script>
+</body>
+</html>

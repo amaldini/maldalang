@@ -1,0 +1,422 @@
+﻿{
+    "examples":  [
+                     {
+                         "name":  "AI-Generated HTML Form",
+                         "description":  "Generate HTML forms using AI and serve them via HttpServer",
+                         "file":  "ai_generated_html_form.malda",
+                         "track":  "showcase",
+                         "difficulty":  "advanced",
+                         "minutes":  18,
+                         "concepts":  [
+                                          "AI-generated UI",
+                                          "HttpServer",
+                                          "HTML generation"
+                                      ],
+                         "prerequisites":  [
+                                               "Web/rest_api_server.malda"
+                                           ],
+                         "learningGoal":  "Show MALDA\u0027s higher-level AI-assisted web app capability after the learner already understands core runtime ideas.",
+                         "expectedOutput":  "Serves an AI-generated HTML form through MALDA\u0027s web runtime."
+                     },
+                     {
+                         "name":  "REST API Server",
+                         "description":  "Create REST API endpoints using decorators",
+                         "file":  "rest_api_server.malda",
+                         "track":  "ai-builder",
+                         "difficulty":  "intermediate",
+                         "minutes":  15,
+                         "concepts":  [
+                                          "@GET",
+                                          "@POST",
+                                          "server",
+                                          "routing"
+                                      ],
+                         "prerequisites":  [
+                                               "Prompts/prompt_with_agent.malda"
+                                           ],
+                         "learningGoal":  "Move from scripts to server capabilities using MALDA\u0027s built-in REST features.",
+                         "expectedOutput":  "Starts a REST server with MALDA-defined endpoints.",
+                         "next":  "Web/http_client_json.malda",
+                         "documentationPath":  "/?lesson=build-ai-apps#lesson-build-ai-apps",
+                         "documentationTitle":  "Build AI Apps"
+                     },
+                     {
+                         "name":  "HTTP Client JSON",
+                         "description":  "httpGet/httpPost against a local RestServer echo endpoint",
+                         "file":  "http_client_json.malda",
+                         "track":  "ai-builder",
+                         "difficulty":  "intermediate",
+                         "minutes":  12,
+                         "concepts":  [
+                                          "httpGet",
+                                          "httpPost",
+                                          "toJSON",
+                                          "RestServer"
+                                      ],
+                         "prerequisites":  [
+                                               "Web/rest_api_server.malda"
+                                           ],
+                         "learningGoal":  "Call HTTP APIs from MALDA using the outbound client helpers against a loopback echo server.",
+                         "expectedOutput":  "Starts a short-lived echo server, prints GET/POST JSON responses, then stops.",
+                         "next":  "Web/rest_bearer_jwt.malda",
+                         "documentationPath":  "/?lesson=build-ai-apps#lesson-build-ai-apps",
+                         "documentationTitle":  "REST Client"
+                     },
+                     {
+                         "name":  "REST Bearer JWT",
+                         "description":  "RestServer login issuing JWT plus authenticateBearerJwt middleware",
+                         "file":  "rest_bearer_jwt.malda",
+                         "track":  "ai-builder",
+                         "difficulty":  "intermediate",
+                         "minutes":  16,
+                         "requires":  [
+                                          "network"
+                                      ],
+                         "concepts":  [
+                                          "createJwt",
+                                          "authenticateBearerJwt",
+                                          "requireRole",
+                                          "RestServer middleware"
+                                      ],
+                         "prerequisites":  [
+                                               "Web/http_client_json.malda"
+                                           ],
+                         "learningGoal":  "Protect REST routes with Bearer JWT after learning cookie-based HttpServer auth.",
+                         "expectedOutput":  "Serves login/profile/admin routes on port 8081 and prints curl examples.",
+                         "next":  "Web/ui_controls_showcase_minimal.malda",
+                         "documentationPath":  "/?lesson=build-ai-apps#lesson-build-ai-apps",
+                         "documentationTitle":  "Web Auth"
+                     },
+                     {
+                         "name":  "HttpServer with Static and Dynamic Pages",
+                         "description":  "Serve static HTML files from web/ folder and dynamic pages using @PAGE decorator",
+                         "file":  "http_server_example.malda",
+                         "track":  "ai-builder",
+                         "difficulty":  "intermediate",
+                         "minutes":  14,
+                         "concepts":  [
+                                          "HttpServer",
+                                          "@PAGE",
+                                          "dynamic pages",
+                                          "static files"
+                                      ],
+                         "prerequisites":  [
+                                               "Web/rest_api_server.malda"
+                                           ],
+                         "learningGoal":  "Move from API endpoints into MALDA\u0027s built-in page-serving model.",
+                         "expectedOutput":  "Serves static and dynamic pages from a MALDA application.",
+                         "next":  "Web/redirect_example.malda",
+                         "documentationPath":  "/?lesson=build-ai-apps#lesson-build-ai-apps",
+                         "documentationTitle":  "Web Server"
+                     },
+                     {
+                         "name":  "Multi-page Application with Redirects",
+                         "description":  "Demonstrates RedirectTo() function with login flow, protected pages, and navigation between multiple pages",
+                         "file":  "redirect_example.malda",
+                         "track":  "ai-builder",
+                         "difficulty":  "intermediate",
+                         "minutes":  16,
+                         "concepts":  [
+                                          "RedirectTo",
+                                          "navigation",
+                                          "multi-page flow",
+                                          "auth-like flow"
+                                      ],
+                         "prerequisites":  [
+                                               "Web/http_server_example.malda"
+                                           ],
+                         "learningGoal":  "Teach navigation flow and page-to-page control in a more app-shaped example.",
+                         "expectedOutput":  "Runs a multi-page flow with redirects and protected pages.",
+                         "next":  "Web/auth_cookie_login.malda",
+                         "documentationPath":  "/?lesson=build-ai-apps#lesson-build-ai-apps",
+                         "documentationTitle":  "Web Navigation"
+                     },
+                     {
+                         "name":  "Cookie JWT Login",
+                         "description":  "HttpServer login with hashPassword, createJwt, signed session cookie, and req.auth.authenticateCookieJwt",
+                         "file":  "auth_cookie_login.malda",
+                         "track":  "ai-builder",
+                         "difficulty":  "intermediate",
+                         "minutes":  18,
+                         "requires":  [
+                                          "network"
+                                      ],
+                         "concepts":  [
+                                          "hashPassword",
+                                          "createJwt",
+                                          "createSecureCookie",
+                                          "req.auth",
+                                          "HttpServer middleware",
+                                          "enableSession"
+                                      ],
+                         "prerequisites":  [
+                                               "Web/redirect_example.malda"
+                                           ],
+                         "learningGoal":  "Replace demo plaintext login with production-shaped password hashing and JWT cookie auth on HttpServer.",
+                         "expectedOutput":  "Serves a login form; successful sign-in sets a signed JWT cookie and opens a protected dashboard.",
+                         "next":  "Web/form_validate_flash.malda",
+                         "documentationPath":  "/?lesson=build-ai-apps#lesson-build-ai-apps",
+                         "documentationTitle":  "Web Auth"
+                     },
+                     {
+                         "name":  "Form Validate Flash",
+                         "description":  "CSRF-safe form with bindForm, schema validate, and session flash errors",
+                         "file":  "form_validate_flash.malda",
+                         "track":  "ai-builder",
+                         "difficulty":  "intermediate",
+                         "minutes":  12,
+                         "requires":  [
+                                          "network"
+                                      ],
+                         "concepts":  [
+                                          "enableCsrf",
+                                          "bindForm",
+                                          "validate",
+                                          "schema",
+                                          "session flash",
+                                          "pageLayout"
+                                      ],
+                         "prerequisites":  [
+                                               "Web/auth_cookie_login.malda"
+                                           ],
+                         "learningGoal":  "Combine CSRF cookie matching, form binding, schema validate, and flash redirects on HttpServer.",
+                         "expectedOutput":  "Serves a contact form on port 8082; invalid submit flashes an error; valid submit shows a thank-you page.",
+                         "next":  "Web/rest_bearer_jwt.malda",
+                         "documentationPath":  "/docs/tutorials/fullstack-sessions-auth.md",
+                         "documentationTitle":  "Fullstack sessions auth"
+                     },
+                     {
+                         "name":  "Job Queue Basic",
+                         "description":  "enqueueJob / claimJob / completeJob / listJobs against ./.malda/jobs.db",
+                         "file":  "job_queue_basic.malda",
+                         "track":  "ai-builder",
+                         "difficulty":  "intermediate",
+                         "minutes":  8,
+                         "requires":  [
+                                          "offline"
+                                      ],
+                         "concepts":  [
+                                          "enqueueJob",
+                                          "claimJob",
+                                          "completeJob",
+                                          "listJobs"
+                                      ],
+                         "prerequisites":  [
+                                               "Web/auth_cookie_login.malda"
+                                           ],
+                         "learningGoal":  "Use the lightweight SQLite job queue separately from durable workflows.",
+                         "expectedOutput":  "Enqueues mail jobs, claims and completes them, prints succeeded rows.",
+                         "next":  "Workflows/simple_step.malda",
+                         "documentationPath":  "/docs/tutorials/fullstack-sessions-auth.md",
+                         "documentationTitle":  "Fullstack sessions auth"
+                     },
+                     {
+                         "name":  "UI State Lifecycle",
+                         "description":  "Peek vs get-or-create, pin for process-lifetime data, and safe ui.state defaults (offline)",
+                         "file":  "ui_state_lifecycle.malda",
+                         "track":  "showcase",
+                         "difficulty":  "intermediate",
+                         "minutes":  8,
+                         "concepts":  [
+                                          "ui.state",
+                                          "ui.getState",
+                                          "ui.pinState",
+                                          "TTL/LRU"
+                                      ],
+                         "prerequisites":  [
+                                               "Web/ui_event_loop.malda"
+                                           ],
+                         "learningGoal":  "Avoid poison defaults after TTL/LRU eviction; pin shared server meta.",
+                         "expectedOutput":  "Prints peek, pinned product name, items length, and incremented count.",
+                         "documentationPath":  "/docs/ui-framework.md",
+                         "documentationTitle":  "UI state model"
+                     },
+                     {
+                         "name":  "UI Workbench (local mode)",
+                         "description":  "Desktop-style ui.* app: menus, shortcuts, split panes, tree, canvas, property grid, command palette; runs on the UI host or compiled to JavaScript with no host",
+                         "file":  "ui_workbench.malda",
+                         "track":  "showcase",
+                         "difficulty":  "intermediate",
+                         "minutes":  15,
+                         "concepts":  [
+                                          "ui.run",
+                                          "ui.splitPane",
+                                          "ui.canvas",
+                                          "ui.propertyGrid",
+                                          "ui.commandPalette",
+                                          "local mode"
+                                      ],
+                         "prerequisites":  [
+                                               "Web/ui_event_loop.malda"
+                                           ],
+                         "learningGoal":  "Build one ui.* program that runs server-driven and in the browser with no host.",
+                         "expectedOutput":  "Opens a shape editor: click the canvas to add shapes, edit them in the property grid, Ctrl+K for commands.",
+                         "documentationPath":  "/ReferenceManual/26-web-ui.html#local-mode",
+                         "documentationTitle":  "Local mode"
+                     },
+                     {
+                         "name":  "UI Controls Showcase",
+                         "description":  "Comprehensive server-side UI example covering the full ui.* control catalog",
+                         "file":  "ui_controls_showcase.malda"
+                     },
+                     {
+                         "name":  "UI Controls Showcase (Minimal)",
+                         "description":  "Compact all-controls tour for quick onboarding and copy/paste",
+                         "file":  "ui_controls_showcase_minimal.malda",
+                         "track":  "showcase",
+                         "difficulty":  "intermediate",
+                         "minutes":  15,
+                         "concepts":  [
+                                          "ui.*",
+                                          "server-driven UI",
+                                          "full-stack"
+                                      ],
+                         "prerequisites":  [
+                                               "Web/rest_api_server.malda"
+                                           ],
+                         "learningGoal":  "See how MALDA scales from language basics into full-stack UI delivery.",
+                         "expectedOutput":  "Renders a compact UI showcase in the browser.",
+                         "next":  "Web/ui_form_workflow.malda",
+                         "documentationPath":  "/?lesson=fullstack-demo#lesson-fullstack-demo",
+                         "documentationTitle":  "Full-Stack Demo",
+                         "featured":  true
+                     },
+                     {
+                         "name":  "Text Adventure FSM",
+                         "description":  "Story-driven web adventure with rooms, puzzles, and match-based state transitions",
+                         "file":  "ui_text_adventure_fsm.malda"
+                     },
+                     {
+                         "name":  "Graph Labyrinth",
+                         "description":  "Generate a 50x50 maze, solve it with graph.bfs(), and serve the page from HttpServer",
+                         "file":  "maze.malda",
+                         "track":  "showcase",
+                         "difficulty":  "intermediate",
+                         "minutes":  18,
+                         "requires":  [
+                                          "network"
+                                      ],
+                         "concepts":  [
+                                          "HttpServer",
+                                          "@PAGE",
+                                          "graph",
+                                          "bfs",
+                                          "ui.pinState"
+                                      ],
+                         "prerequisites":  [
+                                               "Web/http_server_example.malda",
+                                               "Graphs/graph_pathfinding.malda"
+                                           ],
+                         "learningGoal":  "See maze generation and MALDA graph BFS together in a served interactive page.",
+                         "expectedOutput":  "Starts HttpServer on port 8092; open http://localhost:8092/ for the maze. New Maze regenerates on the server."
+                     },
+                     {
+                         "name":  "JS Browser DOM Hello",
+                         "description":  "Compile to JavaScript and update the browser DOM with MALDA dom.* helpers",
+                         "file":  "js/hello_dom.malda",
+                         "track":  "showcase",
+                         "difficulty":  "intermediate",
+                         "minutes":  12,
+                         "concepts":  [
+                                          "JavaScript target",
+                                          "dom.*",
+                                          "browser"
+                                      ],
+                         "prerequisites":  [
+                                               "Basics/functions.malda"
+                                           ],
+                         "learningGoal":  "Show that MALDA can move from local learning into browser delivery.",
+                         "expectedOutput":  "Updates DOM content in a browser page.",
+                         "next":  "Web/js/counter.malda",
+                         "documentationPath":  "/?lesson=browser-track#lesson-browser-track",
+                         "documentationTitle":  "Browser Track",
+                         "featured":  true
+                     },
+                     {
+                         "name":  "JS Browser Counter",
+                         "description":  "Button click counter example using MALDA dom.* helpers compiled to JavaScript",
+                         "file":  "js/counter.malda",
+                         "track":  "student",
+                         "difficulty":  "intermediate",
+                         "minutes":  12,
+                         "concepts":  [
+                                          "events",
+                                          "DOM updates",
+                                          "browser state"
+                                      ],
+                         "prerequisites":  [
+                                               "Web/js/hello_dom.malda"
+                                           ],
+                         "learningGoal":  "Teach interactive browser state with a tiny event-driven example.",
+                         "expectedOutput":  "Renders a clickable counter in the browser.",
+                         "next":  "Web/js/actors_counter.malda",
+                         "documentationPath":  "/?lesson=browser-track#lesson-browser-track",
+                         "documentationTitle":  "Browser Track",
+                         "featured":  true
+                     },
+                     {
+                         "name":  "JS Actors Counter",
+                         "description":  "Browser-local actor example with spawn/send/reply callback, timeout handling, and DOM updates",
+                         "file":  "js/actors_counter.malda",
+                         "track":  "showcase",
+                         "difficulty":  "advanced",
+                         "minutes":  16,
+                         "concepts":  [
+                                          "actors",
+                                          "browser runtime",
+                                          "callbacks",
+                                          "DOM updates"
+                                      ],
+                         "prerequisites":  [
+                                               "Web/js/counter.malda"
+                                           ],
+                         "learningGoal":  "Show that MALDA\u0027s concurrency model can also appear in browser-delivered experiences.",
+                         "expectedOutput":  "Runs a browser counter driven by local actor messages.",
+                         "next":  "Web/js/notes_editor.malda",
+                         "documentationPath":  "/?lesson=browser-track#lesson-browser-track",
+                         "documentationTitle":  "Browser Track"
+                     },
+                     {
+                         "name":  "JS Notes Editor",
+                         "description":  "Open a text file, edit it, save it back (or download), drop files on the editor, and keep a draft across reloads with io.store*",
+                         "file":  "js/notes_editor.malda",
+                         "track":  "showcase",
+                         "difficulty":  "intermediate",
+                         "minutes":  12,
+                         "concepts":  [
+                                          "io.store*",
+                                          "file picker",
+                                          "drag and drop",
+                                          "browser storage"
+                                      ],
+                         "prerequisites":  [
+                                               "Web/js/counter.malda"
+                                           ],
+                         "learningGoal":  "Read and write the user's files from the browser and keep state across reloads.",
+                         "expectedOutput":  "Shows a text editor whose draft survives a reload; Open and Save use the browser's file dialogs.",
+                         "next":  "Games/game_bounce.malda",
+                         "documentationPath":  "/?lesson=browser-track#lesson-browser-track",
+                         "documentationTitle":  "Browser Track"
+                     },
+                     {
+                         "name":  "JS HTML Template Hello",
+                         "description":  "Template mode example (.malda.html) with interpolation and embedded MALDA blocks for browser rendering",
+                         "file":  "js/hello_template.malda.html",
+                         "track":  "ai-builder",
+                         "difficulty":  "intermediate",
+                         "minutes":  12,
+                         "concepts":  [
+                                          "template mode",
+                                          "interpolation",
+                                          "browser rendering"
+                                      ],
+                         "prerequisites":  [
+                                               "Web/js/hello_dom.malda"
+                                           ],
+                         "learningGoal":  "Show the template-style side of MALDA\u0027s browser target after the learner understands basic DOM output.",
+                         "expectedOutput":  "Renders a simple template-driven browser output.",
+                         "documentationPath":  "/?lesson=browser-track#lesson-browser-track",
+                         "documentationTitle":  "Browser Track"
+                     }
+                 ]
+}

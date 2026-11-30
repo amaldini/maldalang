@@ -1,0 +1,4696 @@
+// secondbrain_ask_ui_lib.malda - shared ASK web UI for secondbrain*.malda
+//
+// Included by the host program. Host must define:
+//   ASK_HTTP_PORT, ASK_HTTP_HOST, ASK_HTTPS, ASK_CERT_PATH, ASK_CERT_PASSWORD,
+//   ASK_SESSION_ID, ASK_STORE  (vars)
+//   PRODUCT_NAME                             (display name, OR path/embed: to a utf-8 text file)
+//   ASK_TITLE_SUFFIX                         (optional; default ""; used when refreshing title from file)
+//   ASK_PAGE_TITLE, ASK_POWERED_BY, ASK_POWERED_BY_URL  (header branding)
+//   ASK_LOGO  (optional logo left of title: "", file path, embed:..., http(s):, or data:)
+//   ASK_LOGO_RIGHT  (optional logo right of title — same path forms as ASK_LOGO)
+//   ASK_LOGO_RIGHT_HEIGHT  (optional; CSS height in px, default 48 — number, "64"/"64px",
+//                           OR path/embed: to a utf-8 text file like PRODUCT_NAME)
+//   askHttpServer                            (var, initially null)
+//   runAskTurn(question) -> { question, answer, sources, error }
+//              Hosts read askGetAskMode() ("ask"|"generate") and may set
+//              generated=true + filename on successful document turns.
+//   UI_LANG                                  (existing)
+//
+// Brain branding (disk or embed root), auto-loaded when hosts call askApply*FromBrain:
+//   product_name.txt — first non-empty line
+//   logo_right_height.txt — first non-empty line (px; overrides ASK_LOGO_RIGHT_HEIGHT)
+//   logo.png / .svg / .jpg / .jpeg / .webp / .gif / .ico — if ASK_LOGO is empty
+//   logo_right.png / .svg / .jpg / .jpeg / .webp / .gif / .ico — if ASK_LOGO_RIGHT is empty
+//
+// HttpServer isolates each request: brain/catalog live in shared ui.state
+// (ASK_SESSION_ID), pinned so TTL/LRU cannot drop process-lifetime meta.
+// Per-browser conversations use scope askConvScope() from query/body/cookie
+// `c` (malda_ask_c). Ask / Clear use @ACTION +
+// componentFragment("ask-panel", ...) so the HttpServer AJAX helper patches
+// only #ask-panel. POST /ask flushes that pending fragment immediately
+// (`res.fragment`) so the browser is not blocked on the LLM; the finished
+// panel is pushed on SSE event `ask-panel`. Live progress uses @LIVE +
+// per-conversation channel ask-{c}. Stop on the live dock POSTs `/ask/stop`
+// (same conversation + cookie JWT) which calls `cancelThink` so the LLM
+// aborts; that is not the console `pendingStop` server shutdown.
+//
+// Shared reads use ui.getState (peek). Do not ui.state(..., {}) / null on
+// session/catalog — that get-or-create path poisons the store after a miss.
+//
+// Theme: query `theme=light|dark` (header toggle). Persisted in cookie
+// malda_ask_theme (browser-wide, survives conversations); also mirrored in
+// ui.state for the active scope. Default light. CSS: html[data-theme=...].
+//
+// Cookie JWT auth is on by default for ASK. Disable with --no-auth (or
+// MALDA_ASK_AUTH=0). Login: /login  Logout: /logout  Register: /register.
+// Bootstrap credentials: MALDA_ASK_USER / MALDA_ASK_PASSWORD (or HASH).
+// Multi-user store: users.json under the brain folder (writable), else
+// .malda/ask_users.json. Open registration: --allow-register.
+// Per-user history scope: u:{sub}:{convId}. Admin: /admin/users, /admin/upload.
+// Health: GET /health. Audit: ask_audit.jsonl. Feedback: /feedback + ask_feedback.jsonl.
+// Generate document: composer Ask/Generate toggle; download GET /generate/download
+//   ?c=&turn=&fmt=md|html (cookie JWT, same history scope).
+// Host must define runAskTurn(question) and runAskUpdateFromUpload(body).
+
+// HTTPS defaults (hosts may override after include, or via --https CLI apply).
+var ASK_HTTPS = false;
+var ASK_CERT_PATH = "";
+var ASK_CERT_PASSWORD = "";
+
+var ASK_CONV_COOKIE = "malda_ask_c";
+var ASK_THEME_COOKIE = "malda_ask_theme";
+var ASK_CONV_CURRENT = "";
+var ASK_THEME_CURRENT = "";
+var ASK_HISTORY_CURRENT = "";
+var ASK_CURRENT_SUB = "";
+var ASK_CURRENT_ROLE = "";
+var ASK_CURRENT_IS_ADMIN = false;
+var ASK_AUTH_COOKIE = "malda_ask_session";
+var ASK_AUTH_ENABLED = true;
+var ASK_ALLOW_REGISTER = false;
+var ASK_SHOW_EXAMPLES = true;
+var ASK_AUTH_USER = "admin";
+var ASK_AUTH_PASSWORD_HASH = "";
+var ASK_AUTH_USING_DEFAULT_PASSWORD = false;
+var ASK_USERS_PATH = "";
+var ASK_USERS_FILE_NAME = "users.json";
+var ASK_AUDIT_PATH = "";
+var ASK_FEEDBACK_PATH = "";
+var ASK_SERVICE_VERSION = "0.4.0";
+var ASK_MIN_RETRIEVAL_SCORE = 0.15;
+var ASK_MIN_LEXICAL_SCORE = 1.0;
+var askAuthJwtSecret = "";
+var askAuthCookieSecret = "";
+var askAuthSessionSecret = "";
+var ASK_SHARED_STORE_CONFIGURED = false;
+
+function askAsText(value) {
+    return str.text(value);
+}
+
+// CLI: --port 8080 | -p 8080 | --port=8080 (also works on packed ASK .exe).
+//      --host 0.0.0.0 | --host=* | --host=localhost
+//      --https --cert path.pfx [--cert-password pwd]
+// Scans getCommandLineArgs(); when run via `malda script.malda ...` the script
+// path is present in args and is ignored. Invalid / missing values keep defaultPort.
+function askParsePortNumber(raw) {
+    var s = str.trim(askAsText(raw));
+    if (s == "") {
+        return null;
+    }
+    var n = toIntOrNull(s);
+    if (n == null) {
+        return null;
+    }
+    if (n < 1 or n > 65535) {
+        return null;
+    }
+    return n;
+}
+
+function askNormalizeHttpHost(raw) {
+    var s = str.trim(askAsText(raw));
+    if (s == "") {
+        return "";
+    }
+    if (s == "*" or str.lower(s) == "all") {
+        return "0.0.0.0";
+    }
+    return s;
+}
+
+function askParseHttpPortFromArgs(args, defaultPort) {
+    var fallback = defaultPort;
+    if (args == null) {
+        return { "ok": true, "changed": false, "port": fallback, "raw": "" };
+    }
+    var i = 0;
+    while (i < args.length) {
+        var a = str.trim(askAsText(args[i]));
+        if (a == "--port" or a == "-p") {
+            if (i + 1 >= args.length) {
+                return { "ok": false, "changed": false, "port": fallback, "raw": "" };
+            }
+            var next = askAsText(args[i + 1]);
+            var n = askParsePortNumber(next);
+            if (n == null) {
+                return { "ok": false, "changed": false, "port": fallback, "raw": next };
+            }
+            return { "ok": true, "changed": true, "port": n, "raw": next };
+        }
+        if (str.startsWith(a, "--port=")) {
+            var eq = str.substring(a, 7, str.length(a) - 7);
+            var nEq = askParsePortNumber(eq);
+            if (nEq == null) {
+                return { "ok": false, "changed": false, "port": fallback, "raw": eq };
+            }
+            return { "ok": true, "changed": true, "port": nEq, "raw": eq };
+        }
+        if (str.startsWith(a, "-p=") and str.length(a) > 3) {
+            var eqP = str.substring(a, 3, str.length(a) - 3);
+            var nP = askParsePortNumber(eqP);
+            if (nP == null) {
+                return { "ok": false, "changed": false, "port": fallback, "raw": eqP };
+            }
+            return { "ok": true, "changed": true, "port": nP, "raw": eqP };
+        }
+        i = i + 1;
+    }
+    return { "ok": true, "changed": false, "port": fallback, "raw": "" };
+}
+
+function askParseHttpHostFromArgs(args, defaultHost) {
+    var fallback = askNormalizeHttpHost(defaultHost);
+    if (fallback == "") {
+        fallback = "localhost";
+    }
+    if (args == null) {
+        return { "ok": true, "changed": false, "host": fallback, "raw": "" };
+    }
+    var i = 0;
+    while (i < args.length) {
+        var a = str.trim(askAsText(args[i]));
+        if (a == "--host") {
+            if (i + 1 >= args.length) {
+                return { "ok": false, "changed": false, "host": fallback, "raw": "" };
+            }
+            var next = askNormalizeHttpHost(args[i + 1]);
+            if (next == "") {
+                return { "ok": false, "changed": false, "host": fallback, "raw": askAsText(args[i + 1]) };
+            }
+            return { "ok": true, "changed": true, "host": next, "raw": next };
+        }
+        if (str.startsWith(a, "--host=")) {
+            var rawEq = "";
+            if (str.length(a) > 7) {
+                rawEq = str.substring(a, 7, str.length(a) - 7);
+            }
+            var eq = askNormalizeHttpHost(rawEq);
+            if (eq == "") {
+                return { "ok": false, "changed": false, "host": fallback, "raw": rawEq };
+            }
+            return { "ok": true, "changed": true, "host": eq, "raw": eq };
+        }
+        i = i + 1;
+    }
+    return { "ok": true, "changed": false, "host": fallback, "raw": "" };
+}
+
+function applyAskHttpPortFromCli() {
+    var parsed = askParseHttpPortFromArgs(getCommandLineArgs(), ASK_HTTP_PORT);
+    if (parsed.ok != true) {
+        AnsiConsole.markupLine("[yellow]" + askT(
+            "Invalid --port / -p value; keeping ",
+            "Valore --port / -p non valido; resta ") +
+            string(ASK_HTTP_PORT) +
+            askT(".", ".") + "[/]");
+        return ASK_HTTP_PORT;
+    }
+    if (parsed.changed == true) {
+        ASK_HTTP_PORT = parsed.port;
+        AnsiConsole.markupLine("[dim]" + askT(
+            "ASK HTTP port from CLI: ",
+            "Porta HTTP ASK da riga di comando: ") +
+            string(ASK_HTTP_PORT) + "[/]");
+    }
+    return ASK_HTTP_PORT;
+}
+
+function applyAskHttpHostFromCli() {
+    var parsed = askParseHttpHostFromArgs(getCommandLineArgs(), ASK_HTTP_HOST);
+    if (parsed.ok != true) {
+        AnsiConsole.markupLine("[yellow]" + askT(
+            "Invalid --host value; keeping ",
+            "Valore --host non valido; resta ") +
+            ASK_HTTP_HOST +
+            askT(".", ".") + "[/]");
+        return ASK_HTTP_HOST;
+    }
+    if (parsed.changed == true) {
+        ASK_HTTP_HOST = parsed.host;
+        AnsiConsole.markupLine("[dim]" + askT(
+            "ASK HTTP host from CLI: ",
+            "Host HTTP ASK da riga di comando: ") +
+            ASK_HTTP_HOST + "[/]");
+    }
+    return ASK_HTTP_HOST;
+}
+
+function askParseHttpsFromArgs(args) {
+    var result = {
+        "ok": true,
+        "https": false,
+        "cert": "",
+        "certPassword": "",
+        "error": ""
+    };
+    if (args == null) {
+        return result;
+    }
+    var i = 0;
+    while (i < args.length) {
+        var a = str.trim(askAsText(args[i]));
+        if (a == "--https") {
+            result.https = true;
+            i = i + 1;
+            continue;
+        }
+        if (a == "--cert") {
+            if (i + 1 >= args.length or str.trim(askAsText(args[i + 1])) == "") {
+                result.ok = false;
+                result.error = "Missing value for --cert.";
+                return result;
+            }
+            result.cert = str.trim(askAsText(args[i + 1]));
+            i = i + 2;
+            continue;
+        }
+        if (str.startsWith(a, "--cert=")) {
+            var rawCert = "";
+            if (str.length(a) > 7) {
+                rawCert = str.substring(a, 7, str.length(a) - 7);
+            }
+            if (str.trim(rawCert) == "") {
+                result.ok = false;
+                result.error = "Missing value for --cert.";
+                return result;
+            }
+            result.cert = str.trim(rawCert);
+            i = i + 1;
+            continue;
+        }
+        if (a == "--cert-password") {
+            if (i + 1 >= args.length) {
+                result.ok = false;
+                result.error = "Missing value for --cert-password.";
+                return result;
+            }
+            result.certPassword = askAsText(args[i + 1]);
+            i = i + 2;
+            continue;
+        }
+        if (str.startsWith(a, "--cert-password=")) {
+            var rawPwd = "";
+            if (str.length(a) > 16) {
+                rawPwd = str.substring(a, 16, str.length(a) - 16);
+            }
+            result.certPassword = rawPwd;
+            i = i + 1;
+            continue;
+        }
+        i = i + 1;
+    }
+    if (result.https == true and str.trim(result.cert) == "") {
+        result.ok = false;
+        result.error = "--https requires --cert <path>.";
+    }
+    return result;
+}
+
+function applyAskHttpsFromCli() {
+    var parsed = askParseHttpsFromArgs(getCommandLineArgs());
+    if (parsed.ok != true) {
+        AnsiConsole.markupLine("[red]" + askAsText(parsed.error) + "[/]");
+        return false;
+    }
+    if (parsed.https == true) {
+        ASK_HTTPS = true;
+        ASK_CERT_PATH = str.trim(askAsText(parsed.cert));
+        ASK_CERT_PASSWORD = askAsText(parsed.certPassword);
+        if (ASK_CERT_PASSWORD == "") {
+            var envPwd = askEnvText("MALDA_HTTP_CERT_PASSWORD");
+            if (envPwd != "") {
+                ASK_CERT_PASSWORD = envPwd;
+            }
+        }
+        AnsiConsole.markupLine("[dim]" + askT(
+            "ASK HTTPS from CLI; cert: ",
+            "ASK HTTPS da riga di comando; cert: ") +
+            ASK_CERT_PATH + "[/]");
+    }
+    return true;
+}
+
+function askCookieSecureFlag() {
+    return ASK_HTTPS == true;
+}
+
+// Console "Open:" URL for the ASK server (loopback vs all-interfaces).
+function askFormatOpenUrl() {
+    var scheme = "http";
+    if (ASK_HTTPS == true) {
+        scheme = "https";
+    }
+    var host = askNormalizeHttpHost(ASK_HTTP_HOST);
+    if (host == "") {
+        host = "localhost";
+    }
+    if (host == "0.0.0.0") {
+        return scheme + "://0.0.0.0:" + string(ASK_HTTP_PORT) + "/";
+    }
+    return scheme + "://" + host + ":" + string(ASK_HTTP_PORT) + "/";
+}
+
+function askPrintOpenUrlHint() {
+    AnsiConsole.markupLine(askT("Open:", "Apri:") + " [bold blue]" + askFormatOpenUrl() + "[/]");
+    var host = askNormalizeHttpHost(ASK_HTTP_HOST);
+    if (host == "0.0.0.0") {
+        AnsiConsole.markupLine("[dim]" + askT(
+            "Listening on all interfaces — use this machine's LAN IP from other devices.",
+            "In ascolto su tutte le interfacce — usa l'IP LAN di questa macchina dagli altri dispositivi.") + "[/]");
+    }
+    if (ASK_HTTPS == true) {
+        AnsiConsole.markupLine("[dim]" + askT(
+            "HTTPS enabled (self-signed certs need a browser exception).",
+            "HTTPS attivo (i certificati self-signed richiedono un'eccezione nel browser).") + "[/]");
+    }
+}
+
+// ---------------------------------------------------------------- ASK auth (cookie JWT + users.json)
+
+function askEnvText(name) {
+    var key = str.trimText(name);
+    if (key == "") {
+        return "";
+    }
+    return str.trim(io.getEnvOr(key));
+}
+
+function askEnvBoolOverride(name) {
+    var raw = str.lower(askEnvText(name));
+    if (raw == "") {
+        return null;
+    }
+    if (raw == "0" or raw == "false" or raw == "off" or raw == "no") {
+        return false;
+    }
+    if (raw == "1" or raw == "true" or raw == "on" or raw == "yes") {
+        return true;
+    }
+    return null;
+}
+
+function askParseBoolFlagFromArgs(args, onFlag, offFlag) {
+    // Last matching flag wins. Returns true / false / null (unset).
+    if (args == null) {
+        return null;
+    }
+    var flag = null;
+    var i = 0;
+    while (i < args.length) {
+        var a = str.trim(askAsText(args[i]));
+        if (a == onFlag) {
+            flag = true;
+        } else if (a == offFlag) {
+            flag = false;
+        }
+        i = i + 1;
+    }
+    return flag;
+}
+
+// Resolve ASK_AUTH_ENABLED + ASK_ALLOW_REGISTER + ASK_SHOW_EXAMPLES from env,
+// CLI args, then cli opts.
+function askApplyAuthFromCli(cli) {
+    var enabled = true;
+    var envAuth = askEnvBoolOverride("MALDA_ASK_AUTH");
+    if (envAuth != null) {
+        enabled = envAuth;
+    }
+    var argAuth = askParseBoolFlagFromArgs(getCommandLineArgs(), "--auth", "--no-auth");
+    if (argAuth != null) {
+        enabled = argAuth;
+    }
+    if (cli != null and cli.auth != null) {
+        enabled = cli.auth == true;
+    }
+    ASK_AUTH_ENABLED = enabled == true;
+
+    var allowReg = false;
+    var envReg = askEnvBoolOverride("MALDA_ASK_ALLOW_REGISTER");
+    if (envReg != null) {
+        allowReg = envReg;
+    }
+    var argReg = askParseBoolFlagFromArgs(
+        getCommandLineArgs(), "--allow-register", "--no-register");
+    if (argReg != null) {
+        allowReg = argReg;
+    }
+    if (cli != null and cli.allowRegister != null) {
+        allowReg = cli.allowRegister == true;
+    }
+    ASK_ALLOW_REGISTER = allowReg == true and ASK_AUTH_ENABLED;
+
+    var showExamples = true;
+    var envExamples = askEnvBoolOverride("MALDA_ASK_EXAMPLES");
+    if (envExamples != null) {
+        showExamples = envExamples;
+    }
+    var argExamples = askParseBoolFlagFromArgs(
+        getCommandLineArgs(), "--examples", "--no-examples");
+    if (argExamples != null) {
+        showExamples = argExamples;
+    }
+    if (cli != null and cli.showExamples != null) {
+        showExamples = cli.showExamples == true;
+    }
+    ASK_SHOW_EXAMPLES = showExamples == true;
+    return ASK_AUTH_ENABLED;
+}
+
+// Prefer brainDir/users.json when writable; else .malda/ask_users.json (embed-safe).
+function askSetAuthUsersRoot(brainDir) {
+    var root = str.trim(askAsText(brainDir));
+    if (root != "" and not str.startsWith(root, "embed:") and io.hasDirectory(root)) {
+        ASK_USERS_PATH = io.pathJoin(root, ASK_USERS_FILE_NAME);
+        ASK_AUDIT_PATH = io.pathJoin(root, "ask_audit.jsonl");
+        ASK_FEEDBACK_PATH = io.pathJoin(root, "ask_feedback.jsonl");
+        return ASK_USERS_PATH;
+    }
+    try {
+        io.ensureDir(".malda");
+    } catch (dirErr) {
+    }
+    ASK_USERS_PATH = io.pathJoin(".malda", "ask_users.json");
+    ASK_AUDIT_PATH = io.pathJoin(".malda", "ask_audit.jsonl");
+    ASK_FEEDBACK_PATH = io.pathJoin(".malda", "ask_feedback.jsonl");
+    return ASK_USERS_PATH;
+}
+
+function askAppendJsonl(path, obj) {
+    var p = str.trim(askAsText(path));
+    if (p == "" or obj == null) {
+        return false;
+    }
+    try {
+        var parent = io.getDirectoryName(p);
+        if (parent != null and str.trim(askAsText(parent)) != "") {
+            io.ensureDir(parent);
+        }
+        var line = toJSON(obj) + "\n";
+        var prev = "";
+        if (io.hasFile(p)) {
+            prev = askAsText(io.readFile(p));
+        }
+        io.writeFile(p, prev + line);
+        return true;
+    } catch (logErr) {
+        return false;
+    }
+}
+
+function askAudit(action, req, meta) {
+    var sub = ASK_CURRENT_SUB;
+    var role = ASK_CURRENT_ROLE;
+    if (req != null and req.auth != null) {
+        try {
+            if (req.auth.verified == true) {
+                sub = str.trim(askAsText(req.auth.sub));
+                role = str.trim(askAsText(req.auth.claim("role", "")));
+            }
+        } catch (aErr) {
+        }
+    }
+    var m = meta;
+    if (m == null) {
+        m = {};
+    }
+    askAppendJsonl(ASK_AUDIT_PATH, {
+        "ts": string(now()),
+        "sub": sub,
+        "role": role,
+        "conv": askConvScope(),
+        "action": askAsText(action),
+        "meta": m
+    });
+}
+
+function askUsersPath() {
+    if (str.trim(ASK_USERS_PATH) != "") {
+        return ASK_USERS_PATH;
+    }
+    return askSetAuthUsersRoot("");
+}
+
+function askEmptyUsersStore() {
+    return { "users": [] };
+}
+
+function askLoadUsersStore() {
+    var path = askUsersPath();
+    if (path == "" or not io.hasFile(path)) {
+        return askEmptyUsersStore();
+    }
+    try {
+        var parsed = parseJSON(io.readFile(path));
+        if (parsed == null or parsed.users == null) {
+            return askEmptyUsersStore();
+        }
+        return parsed;
+    } catch (loadErr) {
+        return askEmptyUsersStore();
+    }
+}
+
+function askSaveUsersStore(store) {
+    var path = askUsersPath();
+    if (path == "") {
+        return false;
+    }
+    var payload = store;
+    if (payload == null) {
+        payload = askEmptyUsersStore();
+    }
+    if (payload.users == null) {
+        payload.users = [];
+    }
+    try {
+        var parent = io.getDirectoryName(path);
+        if (parent != null and str.trim(askAsText(parent)) != "") {
+            io.ensureDir(parent);
+        }
+        io.writeFile(path, toJSON(payload));
+        return true;
+    } catch (saveErr) {
+        return false;
+    }
+}
+
+function askUsersCount() {
+    var store = askLoadUsersStore();
+    if (store == null or store.users == null) {
+        return 0;
+    }
+    return store.users.length;
+}
+
+function askNormalizeUsername(raw) {
+    return str.trim(askAsText(raw));
+}
+
+function askIsValidUsername(raw) {
+    var name = askNormalizeUsername(raw);
+    // 128 allows typical email-as-username (letters, digits, _ - . @).
+    if (str.length(name) < 3 or str.length(name) > 128) {
+        return false;
+    }
+    var allowed = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.@";
+    var i = 0;
+    while (i < str.length(name)) {
+        var ch = str.substring(name, i, 1);
+        if (str.indexOf(allowed, ch) < 0) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+function askFindStoredUser(username) {
+    var want = str.lower(askNormalizeUsername(username));
+    if (want == "") {
+        return null;
+    }
+    var store = askLoadUsersStore();
+    if (store == null or store.users == null) {
+        return null;
+    }
+    foreach (var u in store.users) {
+        if (u == null) {
+            continue;
+        }
+        if (str.lower(askNormalizeUsername(u.username)) == want) {
+            return u;
+        }
+    }
+    return null;
+}
+
+function askVerifyLogin(username, password) {
+    var name = askNormalizeUsername(username);
+    var pass = askAsText(password);
+    if (name == "" or pass == "") {
+        return { "ok": false, "username": "", "role": "" };
+    }
+    var stored = askFindStoredUser(name);
+    if (stored != null) {
+        if (stored.enabled == false) {
+            return { "ok": false, "username": "", "role": "", "disabled": true };
+        }
+        if (verifyPassword(pass, askAsText(stored.passwordHash))) {
+            var role = str.trim(askAsText(stored.role));
+            if (role == "") {
+                role = "ask";
+            }
+            return {
+                "ok": true,
+                "username": askNormalizeUsername(stored.username),
+                "role": role
+            };
+        }
+        return { "ok": false, "username": "", "role": "" };
+    }
+    // Bootstrap env user (always available, even when users.json has others).
+    if (str.lower(name) == str.lower(ASK_AUTH_USER) and
+            verifyPassword(pass, ASK_AUTH_PASSWORD_HASH)) {
+        return { "ok": true, "username": ASK_AUTH_USER, "role": "admin" };
+    }
+    return { "ok": false, "username": "", "role": "" };
+}
+
+function askRegisterUser(username, password) {
+    var name = askNormalizeUsername(username);
+    var pass = askAsText(password);
+    if (not askIsValidUsername(name)) {
+        return {
+            "ok": false,
+            "error": askT(
+                "Username must be 3–128 characters: letters, digits, _ - . @ (email ok).",
+                "Username: 3–128 caratteri (lettere, cifre, _ - . @; email ok).")
+        };
+    }
+    if (str.length(pass) < 6) {
+        return {
+            "ok": false,
+            "error": askT(
+                "Password must be at least 6 characters.",
+                "La password deve avere almeno 6 caratteri.")
+        };
+    }
+    if (askFindStoredUser(name) != null) {
+        return {
+            "ok": false,
+            "error": askT("That username is already taken.", "Username gia' in uso.")
+        };
+    }
+    if (str.lower(name) == str.lower(ASK_AUTH_USER)) {
+        return {
+            "ok": false,
+            "error": askT(
+                "That username is reserved for the bootstrap admin.",
+                "Username riservato all'admin di bootstrap.")
+        };
+    }
+    var store = askLoadUsersStore();
+    if (store.users == null) {
+        store.users = [];
+    }
+    store.users.append({
+        "username": name,
+        "passwordHash": hashPassword(pass),
+        "role": "ask",
+        "enabled": true,
+        "createdAt": string(now())
+    });
+    if (not askSaveUsersStore(store)) {
+        return {
+            "ok": false,
+            "error": askT(
+                "Could not save users file (is the brain folder writable?).",
+                "Impossibile salvare users.json (cartella brain scrivibile?).")
+        };
+    }
+    return { "ok": true, "error": "" };
+}
+
+function askListUsers() {
+    var store = askLoadUsersStore();
+    var out = [];
+    if (store == null or store.users == null) {
+        return out;
+    }
+    foreach (var u in store.users) {
+        if (u == null) {
+            continue;
+        }
+        var role = str.trim(askAsText(u.role));
+        if (role == "") {
+            role = "ask";
+        }
+        var enabled = true;
+        if (u.enabled == false) {
+            enabled = false;
+        }
+        out.append({
+            "username": askNormalizeUsername(u.username),
+            "role": role,
+            "enabled": enabled,
+            "createdAt": askAsText(u.createdAt)
+        });
+    }
+    return out;
+}
+
+function askCountEnabledAdmins(store) {
+    var n = 0;
+    if (store == null or store.users == null) {
+        return 0;
+    }
+    foreach (var u in store.users) {
+        if (u == null) {
+            continue;
+        }
+        if (u.enabled == false) {
+            continue;
+        }
+        if (str.trim(askAsText(u.role)) == "admin") {
+            n = n + 1;
+        }
+    }
+    return n;
+}
+
+function askSetUserRole(username, role) {
+    var name = askNormalizeUsername(username);
+    var r = str.lower(str.trim(askAsText(role)));
+    if (r != "ask" and r != "admin") {
+        return { "ok": false, "error": askT("Invalid role.", "Ruolo non valido.") };
+    }
+    var store = askLoadUsersStore();
+    var u = askFindStoredUser(name);
+    if (u == null) {
+        return { "ok": false, "error": askT("User not found.", "Utente non trovato.") };
+    }
+    var prev = str.trim(askAsText(u.role));
+    if (prev == "") {
+        prev = "ask";
+    }
+    if (prev == "admin" and r != "admin" and askCountEnabledAdmins(store) <= 1) {
+        return {
+            "ok": false,
+            "error": askT("Cannot demote the last admin.", "Non puoi declassare l'ultimo admin.")
+        };
+    }
+    foreach (var row in store.users) {
+        if (row != null and str.lower(askNormalizeUsername(row.username)) == str.lower(name)) {
+            row.role = r;
+        }
+    }
+    if (not askSaveUsersStore(store)) {
+        return { "ok": false, "error": askT("Save failed.", "Salvataggio fallito.") };
+    }
+    return { "ok": true, "error": "" };
+}
+
+function askSetUserEnabled(username, enabled) {
+    var name = askNormalizeUsername(username);
+    var store = askLoadUsersStore();
+    var u = askFindStoredUser(name);
+    if (u == null) {
+        return { "ok": false, "error": askT("User not found.", "Utente non trovato.") };
+    }
+    var role = str.trim(askAsText(u.role));
+    if (role == "") {
+        role = "ask";
+    }
+    if (enabled != true and role == "admin" and askCountEnabledAdmins(store) <= 1) {
+        return {
+            "ok": false,
+            "error": askT("Cannot disable the last admin.", "Non puoi disabilitare l'ultimo admin.")
+        };
+    }
+    foreach (var row in store.users) {
+        if (row != null and str.lower(askNormalizeUsername(row.username)) == str.lower(name)) {
+            row.enabled = enabled == true;
+        }
+    }
+    if (not askSaveUsersStore(store)) {
+        return { "ok": false, "error": askT("Save failed.", "Salvataggio fallito.") };
+    }
+    return { "ok": true, "error": "" };
+}
+
+function askResetUserPassword(username, newPassword) {
+    var name = askNormalizeUsername(username);
+    var pass = askAsText(newPassword);
+    if (str.length(pass) < 6) {
+        return {
+            "ok": false,
+            "error": askT(
+                "Password must be at least 6 characters.",
+                "La password deve avere almeno 6 caratteri.")
+        };
+    }
+    var store = askLoadUsersStore();
+    if (askFindStoredUser(name) == null) {
+        return { "ok": false, "error": askT("User not found.", "Utente non trovato.") };
+    }
+    foreach (var row in store.users) {
+        if (row != null and str.lower(askNormalizeUsername(row.username)) == str.lower(name)) {
+            row.passwordHash = hashPassword(pass);
+        }
+    }
+    if (not askSaveUsersStore(store)) {
+        return { "ok": false, "error": askT("Save failed.", "Salvataggio fallito.") };
+    }
+    return { "ok": true, "error": "" };
+}
+
+function askDeleteUser(username) {
+    var name = askNormalizeUsername(username);
+    var store = askLoadUsersStore();
+    var u = askFindStoredUser(name);
+    if (u == null) {
+        return { "ok": false, "error": askT("User not found.", "Utente non trovato.") };
+    }
+    var role = str.trim(askAsText(u.role));
+    if (role == "") {
+        role = "ask";
+    }
+    if (role == "admin" and askCountEnabledAdmins(store) <= 1 and u.enabled != false) {
+        return {
+            "ok": false,
+            "error": askT("Cannot delete the last admin.", "Non puoi eliminare l'ultimo admin.")
+        };
+    }
+    var next = [];
+    foreach (var row in store.users) {
+        if (row == null) {
+            continue;
+        }
+        if (str.lower(askNormalizeUsername(row.username)) == str.lower(name)) {
+            continue;
+        }
+        next.append(row);
+    }
+    store.users = next;
+    if (not askSaveUsersStore(store)) {
+        return { "ok": false, "error": askT("Save failed.", "Salvataggio fallito.") };
+    }
+    return { "ok": true, "error": "" };
+}
+
+function askIssueSessionCookie(res, username, role) {
+    var token = createJwt({
+        "sub": username,
+        "role": role
+    }, askAuthJwtSecret, {
+        "expiresInSeconds": 86400,
+        "issuer": "secondbrain-ask",
+        "audience": "secondbrain-ask"
+    });
+    var setCookie = createSecureCookie(ASK_AUTH_COOKIE, token, askAuthCookieSecret, {
+        "maxAge": 86400,
+        "sameSite": "Lax",
+        "httpOnly": true,
+        "secure": askCookieSecureFlag(),
+        "path": "/"
+    });
+    res.header("Set-Cookie", setCookie);
+}
+
+function askLoadAuthCredentials() {
+    askAuthJwtSecret = askEnvText("MALDA_JWT_SECRET");
+    if (askAuthJwtSecret == "") {
+        askAuthJwtSecret = "dev-only-jwt-secret-change-me";
+    }
+    askAuthCookieSecret = askEnvText("MALDA_COOKIE_SECRET");
+    if (askAuthCookieSecret == "") {
+        askAuthCookieSecret = "dev-only-cookie-secret-change-me";
+    }
+    askAuthSessionSecret = askEnvText("MALDA_SESSION_SECRET");
+    if (askAuthSessionSecret == "") {
+        askAuthSessionSecret = "dev-only-session-secret-change-me";
+    }
+
+    var user = askEnvText("MALDA_ASK_USER");
+    if (user == "") {
+        user = "admin";
+    }
+    ASK_AUTH_USER = user;
+
+    var hash = askEnvText("MALDA_ASK_PASSWORD_HASH");
+    ASK_AUTH_USING_DEFAULT_PASSWORD = false;
+    if (hash != "") {
+        ASK_AUTH_PASSWORD_HASH = hash;
+        return;
+    }
+    var password = askEnvText("MALDA_ASK_PASSWORD");
+    if (password == "") {
+        password = "password";
+        ASK_AUTH_USING_DEFAULT_PASSWORD = true;
+    }
+    ASK_AUTH_PASSWORD_HASH = hashPassword(password);
+}
+
+function askPrintAuthStatus() {
+    if (not ASK_AUTH_ENABLED) {
+        AnsiConsole.markupLine("[dim]" + askT(
+            "ASK auth: off (--no-auth or MALDA_ASK_AUTH=0).",
+            "Auth ASK: off (--no-auth o MALDA_ASK_AUTH=0).") + "[/]");
+        return;
+    }
+    var n = askUsersCount();
+    AnsiConsole.markupLine("[dim]" + askT(
+        "ASK auth: on — bootstrap user=",
+        "Auth ASK: on — utente bootstrap=") + ASK_AUTH_USER +
+        askT("; registered=", "; registrati=") + string(n) +
+        askT("; users file=", "; file utenti=") + askUsersPath() + "[/]");
+    if (ASK_ALLOW_REGISTER) {
+        AnsiConsole.markupLine("[dim]" + askT(
+            "Open registration: on (/register).",
+            "Registrazione aperta: on (/register).") + "[/]");
+    } else {
+        AnsiConsole.markupLine("[dim]" + askT(
+            "Open registration: off (use --allow-register).",
+            "Registrazione aperta: off (usa --allow-register).") + "[/]");
+    }
+    if (ASK_AUTH_USING_DEFAULT_PASSWORD) {
+        AnsiConsole.markupLine("[yellow]" + askT(
+            "Bootstrap password is default 'password'. Set MALDA_ASK_PASSWORD (or HASH).",
+            "Password bootstrap di default 'password'. Imposta MALDA_ASK_PASSWORD (o HASH).") + "[/]");
+    }
+}
+
+function askIsLoopbackHttpHost(raw) {
+    var host = str.lower(askNormalizeHttpHost(raw));
+    if (host == "") {
+        return true;
+    }
+    return host == "localhost" or host == "127.0.0.1" or host == "::1" or host == "[::1]";
+}
+
+function askHasDefaultDevSecrets() {
+    return askAuthJwtSecret == "dev-only-jwt-secret-change-me" or
+        askAuthCookieSecret == "dev-only-cookie-secret-change-me" or
+        askAuthSessionSecret == "dev-only-session-secret-change-me";
+}
+
+// True = caller must not listen. Public bind + default password or JWT secrets is refused.
+// --no-auth on a public host warns but still starts.
+function askRefuseInsecurePublicBind() {
+    if (askIsLoopbackHttpHost(ASK_HTTP_HOST)) {
+        return false;
+    }
+    if (not ASK_AUTH_ENABLED) {
+        AnsiConsole.markupLine("[yellow]" + askT(
+            "ASK is bound on a non-loopback host with auth off. Anyone who can reach this port can query the brain.",
+            "ASK e' in ascolto su un host non-loopback senza auth. Chi raggiunge la porta puo' interrogare il brain.") + "[/]");
+        return false;
+    }
+    var defaultPassword = ASK_AUTH_USING_DEFAULT_PASSWORD == true;
+    var defaultSecrets = askHasDefaultDevSecrets();
+    if (not defaultPassword and not defaultSecrets) {
+        return false;
+    }
+    AnsiConsole.markupLine("[red]" + askT(
+        "Refusing to start ASK on a non-loopback host with default credentials.",
+        "Rifiuto di avviare ASK su un host non-loopback con credenziali di default.") + "[/]");
+    if (defaultPassword) {
+        AnsiConsole.markupLine("[red]" + askT(
+            "Set MALDA_ASK_PASSWORD or MALDA_ASK_PASSWORD_HASH (bootstrap is still admin/password).",
+            "Imposta MALDA_ASK_PASSWORD o MALDA_ASK_PASSWORD_HASH (il bootstrap e' ancora admin/password).") + "[/]");
+    }
+    if (defaultSecrets) {
+        AnsiConsole.markupLine("[red]" + askT(
+            "Set MALDA_JWT_SECRET, MALDA_COOKIE_SECRET, and MALDA_SESSION_SECRET.",
+            "Imposta MALDA_JWT_SECRET, MALDA_COOKIE_SECRET e MALDA_SESSION_SECRET.") + "[/]");
+    }
+    return true;
+}
+
+function askRequireAuth(req, res, next) {
+    // authenticateCookieJwt throws WebRuntimeException (401) when the session
+    // cookie is missing/invalid — that must be catchable so we can redirect.
+    try {
+        req.auth.authenticateCookieJwt(ASK_AUTH_COOKIE, askAuthJwtSecret, askAuthCookieSecret);
+        if (req.auth.verified != true) {
+            return res.redirect("/login");
+        }
+        next();
+    } catch (authErr) {
+        return res.redirect("/login");
+    }
+}
+
+// Call after askSetAuthUsersRoot + `new HttpServer(...)`, before `start()`.
+function askConfigureHttpAuth(server) {
+    if (server == null) {
+        return false;
+    }
+    if (not ASK_AUTH_ENABLED) {
+        askPrintAuthStatus();
+        return false;
+    }
+    askLoadAuthCredentials();
+    if (str.trim(ASK_USERS_PATH) == "") {
+        askSetAuthUsersRoot("");
+    }
+    server.enableSession(askAuthSessionSecret);
+    server.use(askRequireAuth, {
+        "except": ["/login", "/logout", "/register", "/health"]
+    });
+    server.setRateLimit(120, 60, "verifiedSubOrIp");
+    askPrintAuthStatus();
+    return true;
+}
+
+function askIsAdminReq(req) {
+    if (req == null or req.auth == null) {
+        return false;
+    }
+    try {
+        return req.auth.verified == true and req.auth.hasRole("admin");
+    } catch (roleErr) {
+        return false;
+    }
+}
+
+// Returns true when admin; otherwise redirects to / and returns false.
+// Admin routes stay closed when ASK auth is disabled (--no-auth).
+function askRequireAdmin(req, res) {
+    if (ASK_AUTH_ENABLED and askIsAdminReq(req)) {
+        return true;
+    }
+    if (res != null) {
+        res.redirect("/");
+    }
+    return false;
+}
+
+function askAuthFormStyles() {
+    return "<style>.login-wrap{max-width:420px;margin:48px auto;padding:0 16px}" +
+        ".login-wrap h1{font-size:1.35rem;margin:0 0 12px}" +
+        ".login-wrap label{display:block;margin:12px 0 4px;font-size:.9rem}" +
+        ".login-wrap input{width:100%;padding:10px;box-sizing:border-box;" +
+        "border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}" +
+        ".login-wrap button{margin-top:16px;width:100%;padding:10px 14px;cursor:pointer}" +
+        ".login-wrap .hint,.login-wrap .alt{opacity:.85;margin-top:14px}" +
+        ".login-wrap .ok{color:var(--accent)}</style>";
+}
+
+function askRenderLoginPage(errorMessage, noticeMessage) {
+    var title = askProductName() + " — " + askT("Sign in", "Accedi");
+    var err = str.trim(askAsText(errorMessage));
+    var notice = str.trim(askAsText(noticeMessage));
+    var errHtml = "";
+    if (err != "") {
+        errHtml = "<p class='flash error'>" + askEscapeHtml(err) + "</p>";
+    }
+    var noticeHtml = "";
+    if (notice != "") {
+        noticeHtml = "<p class='ok'>" + askEscapeHtml(notice) + "</p>";
+    }
+    var hint = "";
+    if (ASK_AUTH_USING_DEFAULT_PASSWORD and askUsersCount() == 0) {
+        hint = "<p class='hint'><small>" + askEscapeHtml(askT(
+            "Bootstrap: admin / password",
+            "Bootstrap: admin / password")) + "</small></p>";
+    }
+    var alt = "";
+    if (ASK_ALLOW_REGISTER) {
+        alt = "<p class='alt'><a href='/register'>" + askEscapeHtml(askT(
+            "Create an account", "Crea un account")) + "</a></p>";
+    }
+    return "<!DOCTYPE html><html lang='" + askGetLang() + "' data-theme='" +
+        askGetTheme() + "'><head>" +
+        "<meta charset='utf-8'>" +
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>" +
+        "<title>" + askEscapeHtml(title) + "</title>" +
+        askPageStyles() + askAuthFormStyles() +
+        "</head><body><main class='login-wrap'>" +
+        "<h1>" + askEscapeHtml(title) + "</h1>" + noticeHtml + errHtml +
+        "<form method='post' action='/login'>" +
+        "<label for='username'>" + askEscapeHtml(askT("Username", "Utente")) + "</label>" +
+        "<input id='username' name='username' autocomplete='username' required>" +
+        "<label for='password'>" + askEscapeHtml(askT("Password", "Password")) + "</label>" +
+        "<input id='password' name='password' type='password' autocomplete='current-password' required>" +
+        "<button type='submit'>" + askEscapeHtml(askT("Sign in", "Accedi")) + "</button>" +
+        "</form>" + hint + alt +
+        "</main></body></html>";
+}
+
+function askRenderRegisterPage(errorMessage) {
+    var title = askProductName() + " — " + askT("Create account", "Crea account");
+    var err = str.trim(askAsText(errorMessage));
+    var errHtml = "";
+    if (err != "") {
+        errHtml = "<p class='flash error'>" + askEscapeHtml(err) + "</p>";
+    }
+    return "<!DOCTYPE html><html lang='" + askGetLang() + "' data-theme='" +
+        askGetTheme() + "'><head>" +
+        "<meta charset='utf-8'>" +
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>" +
+        "<title>" + askEscapeHtml(title) + "</title>" +
+        askPageStyles() + askAuthFormStyles() +
+        "</head><body><main class='login-wrap'>" +
+        "<h1>" + askEscapeHtml(title) + "</h1>" + errHtml +
+        "<form method='post' action='/register'>" +
+        "<label for='username'>" + askEscapeHtml(askT("Username", "Utente")) + "</label>" +
+        "<input id='username' name='username' autocomplete='username' required minlength='3' maxlength='128'>" +
+        "<label for='password'>" + askEscapeHtml(askT("Password", "Password")) + "</label>" +
+        "<input id='password' name='password' type='password' autocomplete='new-password' required minlength='6'>" +
+        "<label for='password2'>" + askEscapeHtml(askT("Confirm password", "Conferma password")) + "</label>" +
+        "<input id='password2' name='password2' type='password' autocomplete='new-password' required minlength='6'>" +
+        "<button type='submit'>" + askEscapeHtml(askT("Register", "Registrati")) + "</button>" +
+        "</form>" +
+        "<p class='alt'><a href='/login'>" + askEscapeHtml(askT(
+            "Back to sign in", "Torna al login")) + "</a></p>" +
+        "</main></body></html>";
+}
+
+@PAGE("/login")
+function askUiLoginPage(queryParams, response, cookies) {
+    if (not ASK_AUTH_ENABLED) {
+        return RedirectTo("/");
+    }
+    if (askAuthJwtSecret == "") {
+        askLoadAuthCredentials();
+    }
+    askLoadThemeFromCookie(cookies);
+    askSetThemeCookie(response, askGetTheme());
+    var err = "";
+    var notice = "";
+    if (queryParams?["error"] != null) {
+        err = askT("Invalid username or password.", "Utente o password non validi.");
+    }
+    if (queryParams?["registered"] != null) {
+        notice = askT(
+            "Account created. Sign in with your new credentials.",
+            "Account creato. Accedi con le nuove credenziali.");
+    }
+    return askRenderLoginPage(err, notice);
+}
+
+@POST("/login")
+function askUiLoginSubmit(req, res, body) {
+    if (not ASK_AUTH_ENABLED) {
+        return res.redirect("/");
+    }
+    if (askAuthJwtSecret == "" or ASK_AUTH_PASSWORD_HASH == "") {
+        askLoadAuthCredentials();
+    }
+    var username = "";
+    var password = "";
+    if (body != null) {
+        username = str.trim(askAsText(body.username));
+        password = askAsText(body.password);
+    }
+    var verified = askVerifyLogin(username, password);
+    if (verified == null or verified.ok != true) {
+        askAudit("login_fail", req, { "username": username });
+        return res.redirect("/login?error=1");
+    }
+    askIssueSessionCookie(res, verified.username, verified.role);
+    askAudit("login", req, { "username": verified.username, "role": verified.role });
+    return res.redirect("/");
+}
+
+@PAGE("/register")
+function askUiRegisterPage(queryParams, response, cookies) {
+    if (not ASK_AUTH_ENABLED or not ASK_ALLOW_REGISTER) {
+        return RedirectTo("/login");
+    }
+    if (askAuthJwtSecret == "") {
+        askLoadAuthCredentials();
+    }
+    askLoadThemeFromCookie(cookies);
+    askSetThemeCookie(response, askGetTheme());
+    return askRenderRegisterPage("");
+}
+
+@POST("/register")
+function askUiRegisterSubmit(req, res, body) {
+    if (not ASK_AUTH_ENABLED or not ASK_ALLOW_REGISTER) {
+        return res.redirect("/login");
+    }
+    if (askAuthJwtSecret == "" or ASK_AUTH_PASSWORD_HASH == "") {
+        askLoadAuthCredentials();
+    }
+    var username = "";
+    var password = "";
+    var password2 = "";
+    if (body != null) {
+        username = str.trim(askAsText(body.username));
+        password = askAsText(body.password);
+        password2 = askAsText(body.password2);
+    }
+    if (password != password2) {
+        return askRenderRegisterPage(askT(
+            "Passwords do not match.",
+            "Le password non coincidono."));
+    }
+    var result = askRegisterUser(username, password);
+    if (result == null or result.ok != true) {
+        var msg = "";
+        if (result != null) {
+            msg = askAsText(result.error);
+        }
+        if (msg == "") {
+            msg = askT("Registration failed.", "Registrazione fallita.");
+        }
+        return askRenderRegisterPage(msg);
+    }
+    askAudit("register", req, { "username": username });
+    return res.redirect("/login?registered=1");
+}
+
+@GET("/logout")
+function askUiLogout(req, res) {
+    if (res != null) {
+        res.clearCookie(ASK_AUTH_COOKIE);
+    }
+    if (req != null and req.session != null) {
+        req.session.clear();
+    }
+    if (not ASK_AUTH_ENABLED) {
+        return res.redirect("/");
+    }
+    return res.redirect("/login");
+}
+
+function askSharedScope() {
+    return ASK_SESSION_ID;
+}
+
+function askConvScope() {
+    var id = str.trim(askAsText(ASK_CONV_CURRENT));
+    if (id == "") {
+        return askSharedScope();
+    }
+    return id;
+}
+
+function askSanitizeScopeUser(sub) {
+    var name = askNormalizeUsername(sub);
+    if (name == "") {
+        return "anon";
+    }
+    // Scope keys: keep username charset only (includes @ for email logins).
+    if (not askIsValidUsername(name)) {
+        var cleaned = "";
+        var allowed = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.@";
+        var i = 0;
+        while (i < str.length(name) and str.length(cleaned) < 128) {
+            var ch = str.substring(name, i, 1);
+            if (str.indexOf(allowed, ch) >= 0) {
+                cleaned = cleaned + ch;
+            }
+            i = i + 1;
+        }
+        if (cleaned == "") {
+            return "user";
+        }
+        return cleaned;
+    }
+    return name;
+}
+
+// Per-user history when auth is on: u:{sub}:{convId}. --no-auth keeps conv-only scope.
+function askHistoryScope(req) {
+    if (ASK_AUTH_ENABLED and req != null and req.auth != null) {
+        try {
+            if (req.auth.verified == true) {
+                var sub = str.trim(askAsText(req.auth.sub));
+                if (sub != "") {
+                    return "u:" + askSanitizeScopeUser(sub) + ":" + askConvScope();
+                }
+            }
+        } catch (scopeErr) {
+        }
+    }
+    return askConvScope();
+}
+
+function askActiveHistoryScope() {
+    var s = str.trim(askAsText(ASK_HISTORY_CURRENT));
+    if (s != "") {
+        return s;
+    }
+    return askConvScope();
+}
+
+function askLiveChannel() {
+    return "ask-" + askActiveHistoryScope();
+}
+
+function askCaptureAuthContext(req) {
+    ASK_CURRENT_SUB = "";
+    ASK_CURRENT_ROLE = "";
+    ASK_CURRENT_IS_ADMIN = false;
+    if (req == null or req.auth == null) {
+        return;
+    }
+    try {
+        if (req.auth.verified == true) {
+            ASK_CURRENT_SUB = str.trim(askAsText(req.auth.sub));
+            ASK_CURRENT_ROLE = str.trim(askAsText(req.auth.claim("role", "ask")));
+            ASK_CURRENT_IS_ADMIN = req.auth.hasRole("admin");
+        }
+    } catch (ctxErr) {
+    }
+}
+
+function askNormalizeConvId(raw) {
+    var id = str.trim(askAsText(raw));
+    if (str.length(id) < 8 or str.length(id) > 64) {
+        return "";
+    }
+    var allowed = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-";
+    var i = 0;
+    while (i < str.length(id)) {
+        var ch = str.substring(id, i, 1);
+        if (str.indexOf(allowed, ch) < 0) {
+            return "";
+        }
+        i = i + 1;
+    }
+    return id;
+}
+
+function askMintConvId() {
+    var hex = "0123456789abcdef";
+    var id = "";
+    var i = 0;
+    while (i < 32) {
+        id = id + str.substring(hex, math.randomInt(0, 15), 1);
+        i = i + 1;
+    }
+    return id;
+}
+
+function askCookieGet(cookies, name) {
+    if (cookies == null) {
+        return "";
+    }
+    var key = str.trim(askAsText(name));
+    if (key == "") {
+        return "";
+    }
+    if (cookies[key] != null) {
+        return askAsText(cookies[key]);
+    }
+    return "";
+}
+
+function askPickConvId(queryParams, body, cookies) {
+    var id = "";
+    if (queryParams != null and queryParams["c"] != null) {
+        id = askNormalizeConvId(queryParams["c"]);
+    }
+    if (id == "" and body != null and body.c != null) {
+        id = askNormalizeConvId(body.c);
+    }
+    if (id == "") {
+        id = askNormalizeConvId(askCookieGet(cookies, ASK_CONV_COOKIE));
+    }
+    if (id == "") {
+        id = askMintConvId();
+    }
+    return id;
+}
+
+function askSetConvCookie(response, id) {
+    if (response == null) {
+        return;
+    }
+    // Secure cookies only when ASK serves HTTPS (otherwise browsers drop them on http://).
+    response.cookie(ASK_CONV_COOKIE, id, {
+        "httpOnly": true,
+        "secure": askCookieSecureFlag(),
+        "sameSite": "Lax",
+        "path": "/",
+        "maxAge": 2592000
+    });
+}
+
+function askNormalizeTheme(raw) {
+    var theme = str.lower(str.trim(askAsText(raw)));
+    if (theme == "dark" or theme == "scuro" or theme == "night") {
+        return "dark";
+    }
+    if (theme == "light" or theme == "chiaro" or theme == "day") {
+        return "light";
+    }
+    return "";
+}
+
+function askSetThemeCookie(response, theme) {
+    if (response == null) {
+        return;
+    }
+    var t = askNormalizeTheme(theme);
+    if (t == "") {
+        return;
+    }
+    // Not httpOnly: preference cookie is not secret; keep readable/writable by UI if needed.
+    response.cookie(ASK_THEME_COOKIE, t, {
+        "httpOnly": false,
+        "secure": askCookieSecureFlag(),
+        "sameSite": "Lax",
+        "path": "/",
+        "maxAge": 31536000
+    });
+}
+
+function askLoadThemeFromCookie(cookies) {
+    var fromCookie = askNormalizeTheme(askCookieGet(cookies, ASK_THEME_COOKIE));
+    // Always refresh request cache (empty clears a prior request's value).
+    ASK_THEME_CURRENT = fromCookie;
+    if (fromCookie != "") {
+        ui.setState(ASK_STORE, "theme", fromCookie, askActiveHistoryScope());
+    }
+    return fromCookie;
+}
+
+function askLoadThemeFromRequest(req) {
+    if (req == null) {
+        return "";
+    }
+    try {
+        return askLoadThemeFromCookie(req.cookies);
+    } catch (themeCookieErr) {
+        return "";
+    }
+}
+
+// Bind conversation id + per-user history scope for this request.
+function askBeginRequest(queryParams, body, cookies, response, req) {
+    var id = askPickConvId(queryParams, body, cookies);
+    ASK_CONV_CURRENT = id;
+    askSetConvCookie(response, id);
+    askCaptureAuthContext(req);
+    ASK_HISTORY_CURRENT = askHistoryScope(req);
+    askLoadThemeFromCookie(cookies);
+    askSetThemeCookie(response, askGetTheme());
+    return id;
+}
+
+function askConvQuery(extra) {
+    var q = "c=" + askConvScope();
+    var more = str.trim(askAsText(extra));
+    if (more != "") {
+        if (str.startsWith(more, "&") or str.startsWith(more, "?")) {
+            more = str.substring(more, 1, str.length(more) - 1);
+        }
+        if (more != "") {
+            q = q + "&" + more;
+        }
+    }
+    return q;
+}
+
+// First non-empty line of a utf-8 text file (disk or embed:). Empty if missing.
+function askReadProductNameFile(path) {
+    var p = str.trim(askAsText(path));
+    if (p == "" or not io.hasFile(p)) {
+        return "";
+    }
+    var text = io.readFile(p);
+    if (text == null) {
+        return "";
+    }
+    var lines = str.split(string(text), "\n");
+    foreach (var line in lines) {
+        // trim() also strips trailing CR from CRLF files.
+        var n = str.trim(askAsText(line));
+        if (n != "") {
+            return n;
+        }
+    }
+    return "";
+}
+
+function askLooksLikeProductNamePath(value) {
+    var n = str.trim(askAsText(value));
+    if (n == "") {
+        return false;
+    }
+    if (str.startsWith(n, "embed:")) {
+        return true;
+    }
+    if (str.endsWith(str.lower(n), ".txt")) {
+        return true;
+    }
+    if (str.indexOf(n, "/") >= 0 or str.indexOf(n, "\\") >= 0) {
+        return true;
+    }
+    return io.hasFile(n);
+}
+
+function askProductNameFromValue(raw) {
+    var n = str.trim(askAsText(raw));
+    if (n == "") {
+        return "";
+    }
+    if (askLooksLikeProductNamePath(n)) {
+        return askReadProductNameFile(n);
+    }
+    return n;
+}
+
+function askTitleSuffix() {
+    return str.trim(askAsText(ASK_TITLE_SUFFIX));
+}
+
+// Host PRODUCT_NAME — literal display name, or path/embed: to a text file (empty => "Second brain").
+function askProductName() {
+    var cached = str.trim(askAsText(ui.state(ASK_STORE, "productName", "", ASK_SESSION_ID)));
+    if (cached != "") {
+        return cached;
+    }
+    var n = askProductNameFromValue(PRODUCT_NAME);
+    if (n == "") {
+        return "Second brain";
+    }
+    return n;
+}
+
+// Load brainDir/product_name.txt when present (disk or embed). Updates PRODUCT_NAME + title.
+function askApplyProductNameFromBrain(brainDir) {
+    var root = str.trim(askAsText(brainDir));
+    var fromBrain = "";
+    if (root != "") {
+        fromBrain = askReadProductNameFile(io.pathJoin(root, "product_name.txt"));
+    }
+    var loaded = fromBrain;
+    if (loaded == "") {
+        loaded = askProductNameFromValue(PRODUCT_NAME);
+    }
+    if (loaded == "") {
+        loaded = "Second brain";
+    }
+    var previous = askProductName();
+    var suffix = askTitleSuffix();
+    var title = str.trim(askAsText(ASK_PAGE_TITLE));
+    // Brain file is branding source of truth; otherwise refresh title only if still default-shaped.
+    var titleFollows = (fromBrain != "" or title == "" or title == previous + suffix);
+    PRODUCT_NAME = loaded;
+    ui.setState(ASK_STORE, "productName", loaded, ASK_SESSION_ID);
+    if (titleFollows) {
+        ASK_PAGE_TITLE = loaded + suffix;
+    }
+    return loaded;
+}
+
+function askEscapeHtml(value) {
+    var s = askAsText(value);
+    s = str.replace(s, "&", "&amp;");
+    s = str.replace(s, "<", "&lt;");
+    s = str.replace(s, ">", "&gt;");
+    s = str.replace(s, "\"", "&quot;");
+    s = str.replace(s, "'", "&#39;");
+    return s;
+}
+
+function askHiddenConvField() {
+    return "<input type='hidden' name='c' value='" + askEscapeHtml(askConvScope()) + "'>";
+}
+
+function askGetLang() {
+    var lang = askAsText(ui.state(ASK_STORE, "lang", "", askActiveHistoryScope()));
+    if (lang == "en" or lang == "it") {
+        return lang;
+    }
+    return UI_LANG;
+}
+
+function askSetLang(raw) {
+    var lang = str.lower(str.trim(askAsText(raw)));
+    if (lang == "it" or lang == "italiano" or lang == "2") {
+        ui.setState(ASK_STORE, "lang", "it", askActiveHistoryScope());
+    } else if (lang == "en" or lang == "english" or lang == "1") {
+        ui.setState(ASK_STORE, "lang", "en", askActiveHistoryScope());
+    }
+}
+
+function askGetTheme() {
+    if (ASK_THEME_CURRENT == "dark" or ASK_THEME_CURRENT == "light") {
+        return ASK_THEME_CURRENT;
+    }
+    var theme = askNormalizeTheme(ui.state(ASK_STORE, "theme", "", askActiveHistoryScope()));
+    if (theme != "") {
+        return theme;
+    }
+    return "light";
+}
+
+function askSetTheme(raw) {
+    var theme = askNormalizeTheme(raw);
+    if (theme == "") {
+        return;
+    }
+    ASK_THEME_CURRENT = theme;
+    ui.setState(ASK_STORE, "theme", theme, askActiveHistoryScope());
+}
+
+function askT(en, it) {
+    if (askGetLang() == "en") {
+        return en;
+    }
+    return it;
+}
+
+function askGetHistory() {
+    var history = ui.state(ASK_STORE, "history", [], askActiveHistoryScope());
+    if (history == null) {
+        return [];
+    }
+    return history;
+}
+
+function askSetHistory(history) {
+    ui.setState(ASK_STORE, "history", history, askActiveHistoryScope());
+}
+
+function askGetFlashError() {
+    return askAsText(ui.state(ASK_STORE, "flashError", "", askActiveHistoryScope()));
+}
+
+function askSetFlashError(message) {
+    ui.setState(ASK_STORE, "flashError", askAsText(message), askActiveHistoryScope());
+}
+
+function askClearHistory() {
+    askSetHistory([]);
+    askSetFlashError("");
+}
+
+// Sticky per conversation (+ user when auth on): default off (faster, no tool loop).
+function askGetToolsEnabled() {
+    return ui.state(ASK_STORE, "toolsEnabled", false, askActiveHistoryScope()) == true;
+}
+
+function askSetToolsEnabled(enabled) {
+    ui.setState(ASK_STORE, "toolsEnabled", enabled == true, askActiveHistoryScope());
+}
+
+function askGetTagFilter() {
+    var tags = ui.state(ASK_STORE, "tagFilter", [], askActiveHistoryScope());
+    if (tags == null) {
+        return [];
+    }
+    return tags;
+}
+
+function askSetTagFilter(tags) {
+    if (tags == null) {
+        tags = [];
+    }
+    ui.setState(ASK_STORE, "tagFilter", tags, askActiveHistoryScope());
+}
+
+function askApplyTagFilterFromBody(body) {
+    var next = [];
+    if (body != null and body.tags != null) {
+        var raw = body.tags;
+        // Form checkboxes often arrive as a string (or as an array when several
+        // share name="tags"). Do not use `.length != null` — strings have length too,
+        // and foreach requires a real array.
+        if (typeOf(raw) == "array") {
+            foreach (var t in raw) {
+                var s = str.trim(askAsText(t));
+                if (s != "") {
+                    next.append(s);
+                }
+            }
+        } else {
+            var one = str.trim(askAsText(raw));
+            if (one != "") {
+                // comma-separated fallback
+                var parts = str.split(one, ",");
+                foreach (var p in parts) {
+                    var s2 = str.trim(askAsText(p));
+                    if (s2 != "") {
+                        next.append(s2);
+                    }
+                }
+            }
+        }
+    }
+    askSetTagFilter(next);
+}
+
+function askWeakRetrievalMessage() {
+    return askT(
+        "I could not find notes relevant enough for this question. Try rephrasing, clearing tag filters, or enable Force answer.",
+        "Non ho trovato note abbastanza rilevanti per questa domanda. Prova a riformulare, togliere i filtri tag, oppure attiva Forza risposta.");
+}
+
+function askGetForceAnswer() {
+    return ui.state(ASK_STORE, "forceAnswer", false, askActiveHistoryScope()) == true;
+}
+
+function askNoteMatchesTagFilter(note, tags) {
+    if (tags == null or tags.length == 0) {
+        return true;
+    }
+    if (note == null) {
+        return false;
+    }
+    var hay = [];
+    if (note.tags != null) {
+        foreach (var t in note.tags) {
+            hay.append(str.lower(str.trim(askAsText(t))));
+        }
+    }
+    var cat = str.lower(str.trim(askAsText(note.category)));
+    if (cat != "") {
+        hay.append(cat);
+    }
+    var topic = str.lower(str.trim(askAsText(note.topic)));
+    if (topic != "") {
+        hay.append(topic);
+    }
+    foreach (var want in tags) {
+        var w = str.lower(str.trim(askAsText(want)));
+        if (w == "") {
+            continue;
+        }
+        var hit = false;
+        foreach (var h in hay) {
+            if (h == w) {
+                hit = true;
+            }
+        }
+        if (hit) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function askSetForceAnswer(enabled) {
+    ui.setState(ASK_STORE, "forceAnswer", enabled == true, askActiveHistoryScope());
+}
+
+function askApplyForceAnswerFromBody(body) {
+    var raw = "";
+    if (body != null and body.forceAnswer != null) {
+        raw = str.lower(str.trim(askAsText(body.forceAnswer)));
+    }
+    askSetForceAnswer(raw == "1" or raw == "on" or raw == "true" or raw == "yes");
+}
+
+function askApplyToolsFromBody(body) {
+    // HTML checkbox: present when checked, absent when unchecked.
+    var raw = "";
+    if (body != null and body.useTools != null) {
+        raw = str.lower(str.trim(askAsText(body.useTools)));
+    }
+    askSetToolsEnabled(raw == "1" or raw == "on" or raw == "true" or raw == "yes");
+}
+
+function askNormalizeAskMode(raw) {
+    var s = str.lower(str.trim(askAsText(raw)));
+    if (s == "generate" or s == "document" or s == "doc") {
+        return "generate";
+    }
+    return "ask";
+}
+
+function askGetAskMode() {
+    return askNormalizeAskMode(ui.state(ASK_STORE, "askMode", "ask", askActiveHistoryScope()));
+}
+
+function askSetAskMode(mode) {
+    ui.setState(ASK_STORE, "askMode", askNormalizeAskMode(mode), askActiveHistoryScope());
+}
+
+function askApplyAskModeFromBody(body) {
+    var raw = "ask";
+    if (body != null and body.askMode != null) {
+        raw = askAsText(body.askMode);
+    }
+    askSetAskMode(raw);
+}
+
+function askFirstMarkdownHeading(markdown) {
+    var lines = str.split(askAsText(markdown), "\n");
+    foreach (var line in lines) {
+        var heading = str.trim(askAsText(line));
+        if (str.startsWith(heading, "# ")) {
+            return str.trim(str.substring(heading, 2, str.length(heading) - 2));
+        }
+    }
+    return "";
+}
+
+function askSanitizeDownloadFilename(raw) {
+    var s = str.lower(str.trim(askAsText(raw)));
+    if (s == "") {
+        return "document";
+    }
+    if (str.endsWith(s, ".html")) {
+        s = str.substring(s, 0, str.length(s) - 5);
+    } else if (str.endsWith(s, ".htm")) {
+        s = str.substring(s, 0, str.length(s) - 4);
+    } else if (str.endsWith(s, ".md")) {
+        s = str.substring(s, 0, str.length(s) - 3);
+    }
+    var allowed = "abcdefghijklmnopqrstuvwxyz0123456789";
+    var out = "";
+    var lastDash = false;
+    var i = 0;
+    while (i < str.length(s) and str.length(out) < 60) {
+        var ch = str.substring(s, i, 1);
+        if (str.indexOf(allowed, ch) >= 0) {
+            out = out + ch;
+            lastDash = false;
+        } else if (not lastDash) {
+            out = out + "-";
+            lastDash = true;
+        }
+        i = i + 1;
+    }
+    while (str.startsWith(out, "-")) {
+        out = str.substring(out, 1, str.length(out) - 1);
+    }
+    while (str.endsWith(out, "-")) {
+        out = str.substring(out, 0, str.length(out) - 1);
+    }
+    if (out == "") {
+        return "document";
+    }
+    return out;
+}
+
+function askSuggestDocumentFilename(question, answer) {
+    var heading = askFirstMarkdownHeading(answer);
+    var base = heading;
+    if (base == "") {
+        base = str.trim(askAsText(question));
+    }
+    return askSanitizeDownloadFilename(base);
+}
+
+function askMarkGeneratedTurn(turn, question) {
+    if (turn == null) {
+        return null;
+    }
+    if (str.trim(askAsText(turn.error)) != "") {
+        return turn;
+    }
+    if (str.trim(askAsText(turn.answer)) == "") {
+        return turn;
+    }
+    if (turn.weakRetrieval == true) {
+        return turn;
+    }
+    turn.generated = true;
+    if (str.trim(askAsText(turn.filename)) == "") {
+        turn.filename = askSuggestDocumentFilename(question, turn.answer);
+    } else {
+        turn.filename = askSanitizeDownloadFilename(turn.filename);
+    }
+    return turn;
+}
+
+function askNormalizeDownloadFormat(raw) {
+    var s = str.lower(str.trim(askAsText(raw)));
+    if (s == "md" or s == "markdown" or s == ".md") {
+        return "md";
+    }
+    if (s == "html" or s == "htm" or s == ".html" or s == ".htm") {
+        return "html";
+    }
+    return "";
+}
+
+function askWrapGeneratedHtml(title, markdown) {
+    var name = askEscapeHtml(askAsText(title));
+    if (name == "") {
+        name = "Document";
+    }
+    var lang = askGetLang();
+    if (lang != "en" and lang != "it") {
+        lang = "en";
+    }
+    var body = markdownToHtml(askAsText(markdown));
+    return "<!DOCTYPE html><html lang='" + lang + "'><head><meta charset='utf-8'>" +
+        "<meta name='viewport' content='width=device-width, initial-scale=1'>" +
+        "<title>" + name + "</title>" +
+        "<style>body{font-family:Georgia,'Times New Roman',serif;max-width:42rem;" +
+        "margin:2rem auto;padding:0 1rem;line-height:1.55;color:#1c2430}" +
+        "h1,h2,h3{font-family:system-ui,sans-serif}table{border-collapse:collapse;width:100%}" +
+        "th,td{border:1px solid #d5dde6;padding:6px 8px;text-align:left}" +
+        "@media print{body{margin:0}}</style></head><body>" + body + "</body></html>";
+}
+
+function askBuildGeneratedDownload(turn, fmt) {
+    var format = askNormalizeDownloadFormat(fmt);
+    if (format == "") {
+        return {
+            "ok": false,
+            "filename": "",
+            "contentType": "",
+            "body": "",
+            "error": "Invalid format."
+        };
+    }
+    if (turn == null or turn.generated != true) {
+        return {
+            "ok": false,
+            "filename": "",
+            "contentType": "",
+            "body": "",
+            "error": "No generated document."
+        };
+    }
+    var markdown = askAsText(turn.answer);
+    if (str.trim(markdown) == "" or str.trim(askAsText(turn.error)) != "") {
+        return {
+            "ok": false,
+            "filename": "",
+            "contentType": "",
+            "body": "",
+            "error": "Empty document."
+        };
+    }
+    var base = askSanitizeDownloadFilename(turn.filename);
+    if (base == "document") {
+        base = askSuggestDocumentFilename(turn.question, markdown);
+    }
+    if (format == "html") {
+        return {
+            "ok": true,
+            "filename": base + ".html",
+            "contentType": "text/html; charset=utf-8",
+            "body": askWrapGeneratedHtml(base, markdown),
+            "error": ""
+        };
+    }
+    return {
+        "ok": true,
+        "filename": base + ".md",
+        "contentType": "text/markdown; charset=utf-8",
+        "body": markdown,
+        "error": ""
+    };
+}
+
+function askAppendTurn(turn) {
+    // Rebuild + setState (do not rely on in-place mutation of ui.state arrays).
+    var history = askGetHistory();
+    var next = [];
+    var i = 0;
+    while (i < history.length) {
+        next.append(history[i]);
+        i = i + 1;
+    }
+    next.append(turn);
+    askSetHistory(next);
+}
+
+function askConfigureSharedStore() {
+    // Conversation scopes create many unpinned entries; keep headroom. Shared
+    // brain meta is also ui.pinState'd so LRU/TTL cannot drop it.
+    if (ASK_SHARED_STORE_CONFIGURED) {
+        return;
+    }
+    componentStateConfigure(4096, 256, 86400000);
+    ASK_SHARED_STORE_CONFIGURED = true;
+}
+
+function askPinSharedStore() {
+    askConfigureSharedStore();
+    ui.pinState(ASK_STORE, ASK_SESSION_ID);
+}
+
+function askGetSession() {
+    var session = ui.getState(ASK_STORE, "session", null, ASK_SESSION_ID);
+    if (session == null) {
+        return {};
+    }
+    return session;
+}
+
+function askSetSession(session) {
+    askPinSharedStore();
+    ui.setState(ASK_STORE, "session", session, ASK_SESSION_ID);
+}
+
+function askGetCatalog() {
+    return ui.getState(ASK_STORE, "catalog", null, ASK_SESSION_ID);
+}
+
+function askSetCatalog(catalog) {
+    askPinSharedStore();
+    ui.setState(ASK_STORE, "catalog", catalog, ASK_SESSION_ID);
+}
+
+function askMetaCount(value) {
+    if (value == null) {
+        return "0";
+    }
+    return string(value);
+}
+
+function askIsChatOnly() {
+    var session = askGetSession();
+    return session != null and session.chatOnly == true;
+}
+
+function askSourceScoreLabel(note) {
+    if (note == null) {
+        return "";
+    }
+    if (note.scoreHint != null and askAsText(note.scoreHint) != "") {
+        return askAsText(note.scoreHint);
+    }
+    if (note.score != null) {
+        return askAsText(note.score);
+    }
+    return "";
+}
+
+function askListHas(items, value) {
+    if (items == null) {
+        return false;
+    }
+    foreach (var item in items) {
+        if (item == value) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function askNormalizeCiteSlug(raw) {
+    var s = str.trim(str.lower(askAsText(raw)));
+    s = str.regexReplace(s, "[^a-z0-9._-]+", "-");
+    s = str.regexReplace(s, "^-+", "");
+    s = str.regexReplace(s, "-+$", "");
+    if (str.length(s) > 128) {
+        s = str.substring(s, 0, 128);
+    }
+    return s;
+}
+
+function askExtractCitedSlugs(markdown) {
+    var slugs = [];
+    var found = str.regexFind(askAsText(markdown), "\\[nota:\\s*([^\\]]+)\\]");
+    foreach (var hit in found) {
+        var raw = "";
+        if (hit.groups != null and hit.groups.length > 1) {
+            raw = hit.groups[1];
+        }
+        var slug = askNormalizeCiteSlug(raw);
+        if (slug != "" and not askListHas(slugs, slug)) {
+            slugs.append(slug);
+        }
+    }
+    return slugs;
+}
+
+function askSourceTitleForSlug(sources, slug) {
+    if (sources == null) {
+        return slug;
+    }
+    foreach (var note in sources) {
+        if (askNormalizeCiteSlug(note.slug) == slug) {
+            var title = str.trim(askAsText(note.title));
+            if (title != "") {
+                return title;
+            }
+        }
+    }
+    return slug;
+}
+
+function askRewriteNoteCitations(markdown, sources) {
+    var text = askAsText(markdown);
+    var found = str.regexFind(text, "\\[nota:\\s*([^\\]]+)\\]");
+    foreach (var hit in found) {
+        var original = askAsText(hit.text);
+        if (original == "") {
+            continue;
+        }
+        var raw = "";
+        if (hit.groups != null and hit.groups.length > 1) {
+            raw = hit.groups[1];
+        }
+        var slug = askNormalizeCiteSlug(raw);
+        if (slug == "") {
+            continue;
+        }
+        var title = askSourceTitleForSlug(sources, slug);
+        var link = "[" + title + "](#src-" + slug + ")";
+        text = str.replace(text, original, link);
+    }
+    return text;
+}
+
+function askAnswerHtmlWithCitations(markdown, sources) {
+    var rewritten = askRewriteNoteCitations(markdown, sources);
+    var html = markdownToHtml(rewritten);
+    html = str.regexReplace(html,
+        "<a href=\"#src-([^\"]+)\">",
+        "<a class=\"note-cite\" href=\"#src-$1\" data-ask-note=\"$1\">");
+    return html;
+}
+
+function askRenderSourcesHtml(sources, citedSlugs) {
+    if (sources == null or sources.length == 0) {
+        if (askIsChatOnly()) {
+            return "<p class='muted'>" + askEscapeHtml(askT(
+                "Direct chat — no " + askProductName() + " notes used.",
+                "Chat diretta — nessuna nota di " + askProductName() + " usata.")) + "</p>";
+        }
+        return "<p class='muted'>" + askEscapeHtml(askT(
+            "No notes retrieved for this question.",
+            "Nessuna nota recuperata per questa domanda.")) + "</p>";
+    }
+    var html = "<div class='sources-chips' role='list'>";
+    foreach (var note in sources) {
+        var slug = askNormalizeCiteSlug(note.slug);
+        var cited = slug != "" and askListHas(citedSlugs, slug);
+        var score = askSourceScoreLabel(note);
+        var scoreHtml = "";
+        if (score != "") {
+            scoreHtml = "<span class='score-pill'>" + askEscapeHtml(score) + "</span>";
+        }
+        var tip = askAsText(note.slug);
+        if (note.source != null and askAsText(note.source) != "") {
+            if (tip != "") {
+                tip = tip + " · ";
+            }
+            tip = tip + askT("source:", "origine:") + " " + askAsText(note.source);
+        }
+        if (cited) {
+            if (tip != "") {
+                tip = tip + " · ";
+            }
+            tip = tip + askT("cited in the answer", "citata nella risposta");
+        }
+        var tipAttr = "";
+        if (tip != "") {
+            tipAttr = " title='" + askEscapeHtml(tip) + "'";
+        }
+        var chipClass = "source-chip";
+        if (cited) {
+            chipClass = chipClass + " cited";
+        }
+        var href = "#src-" + slug;
+        var origHref = askOriginalSourceHref(slug);
+        html = html + "<span class='source-chip-wrap' role='listitem'>";
+        html = html + "<a class='" + chipClass + "' id='src-" +
+            askEscapeHtml(slug) + "' href='" + askEscapeHtml(href) +
+            "' data-ask-note='" + askEscapeHtml(slug) + "'" + tipAttr + ">" +
+            "<div class='source-chip-body'>" +
+            "<div class='source-chip-title'>" + askEscapeHtml(note.title) + "</div>" +
+            "<div class='path'>" + askEscapeHtml(note.path) + "</div>" +
+            "</div>" + scoreHtml + "</a>";
+        if (origHref != "") {
+            html = html + "<a class='source-orig' href='" + askEscapeHtml(origHref) +
+                "' target='_blank' rel='noopener' data-ask-source='1'>" +
+                askEscapeHtml(askT("Original", "Originale")) + "</a>";
+        }
+        html = html + "</span>";
+    }
+    html = html + "</div>";
+    return html;
+}
+
+function askRenderDownloadBarHtml(turn, index) {
+    if (turn == null or turn.generated != true) {
+        return "";
+    }
+    if (str.trim(askAsText(turn.answer)) == "" or str.trim(askAsText(turn.error)) != "") {
+        return "";
+    }
+    var href = "/generate/download?" + askConvQuery("turn=" + string(index));
+    return "<div class='download-bar'>" +
+        "<a href='" + askEscapeHtml(href + "&fmt=md") + "' download>" +
+        askEscapeHtml(askT("Download Markdown", "Scarica Markdown")) + "</a>" +
+        "<a href='" + askEscapeHtml(href + "&fmt=html") + "' download>" +
+        askEscapeHtml(askT("Download HTML", "Scarica HTML")) + "</a>" +
+        "</div>" +
+        "<p class='download-hint'>" +
+        askEscapeHtml(askT(
+            "HTML opens in the browser — use Print to save a PDF.",
+            "L'HTML si apre nel browser: usa Stampa per salvare un PDF.")) +
+        "</p>";
+}
+
+function askRenderModePillsHtml() {
+    var mode = askGetAskMode();
+    var askChecked = "";
+    var genChecked = "";
+    if (mode == "generate") {
+        genChecked = " checked";
+    } else {
+        askChecked = " checked";
+    }
+    return "<div class='mode-pills' role='radiogroup' aria-label='" +
+        askEscapeHtml(askT("Mode", "Modalita'")) + "'>" +
+        "<label class='mode-pill'><input type='radio' name='askMode' value='ask'" +
+        askChecked + "><span>" + askEscapeHtml(askT("Ask", "Chiedi")) +
+        "</span></label>" +
+        "<label class='mode-pill'><input type='radio' name='askMode' value='generate'" +
+        genChecked + "><span>" + askEscapeHtml(askT("Generate document", "Genera documento")) +
+        "</span></label></div>";
+}
+
+function askRenderTurnHtml(turn, index) {
+    var question = askAsText(turn.question);
+    var answer = askAsText(turn.answer);
+    var error = askAsText(turn.error);
+    var pending = turn.pending == true;
+    var sources = turn.sources;
+    if (sources == null) {
+        sources = [];
+    }
+
+    var generated = turn.generated == true;
+    var qLabel = askT("Question", "Domanda");
+    var aLabel = askT("Answer", "Risposta");
+    var pendingMsg = askT(
+        "Generating answer… keep this tab open. Live tool/LLM rounds appear here and above the Ask box.",
+        "Sto generando la risposta… lascia aperta questa scheda. I round LLM/tool compaiono qui e sopra il box Chiedi.");
+    if (generated or (pending and askGetAskMode() == "generate")) {
+        qLabel = askT("Request", "Richiesta");
+        aLabel = askT("Document", "Documento");
+        pendingMsg = askT(
+            "Generating document… keep this tab open. Live tool/LLM rounds appear here and above the composer.",
+            "Sto generando il documento… lascia aperta questa scheda. I round LLM/tool compaiono qui e sopra il composer.");
+    }
+
+    var html = "<article class='turn' id='turn-" + string(index) + "'>";
+    html = html + "<div class='bubble q'><div class='bubble-label'>" +
+        askEscapeHtml(qLabel) + "</div>" +
+        "<p class='question-text'>" + askEscapeHtml(question) + "</p></div>";
+
+    if (pending) {
+        html = html + "<div class='bubble a'><div class='bubble-label'>" +
+            askEscapeHtml(aLabel) + "</div>" +
+            "<p class='pending'>" + askEscapeHtml(pendingMsg) +
+            "</p>" +
+            "<p class='live-status' id='ask-live-status' aria-live='polite'>" +
+            askEscapeHtml(askT("Waiting for the model…", "In attesa del modello…")) +
+            "</p></div>";
+    } else if (error != "") {
+        html = html + "<div class='bubble a error-bubble'><p class='error'>" +
+            askEscapeHtml(error) + "</p></div>";
+    } else {
+        html = html + "<div class='bubble a'><div class='bubble-label'>" +
+            askEscapeHtml(aLabel) + "</div>" +
+            "<div class='answer md'>" + askAnswerHtmlWithCitations(answer, sources) + "</div>" +
+            askRenderDownloadBarHtml(turn, index) +
+            "<div class='sources-block'>" +
+            "<div class='sources-label'>" +
+            askEscapeHtml(askT("Sources", "Fonti")) +
+            " <span class='meta'>(" + string(sources.length) + ")</span></div>" +
+            askRenderSourcesHtml(sources, askExtractCitedSlugs(answer)) + "</div>" +
+            "<div class='feedback-bar'>" +
+            "<form method='post' action='/feedback' class='feedback-form'>" +
+            askHiddenConvField() +
+            "<input type='hidden' name='turnIndex' value='" + string(index) + "'>" +
+            "<button type='submit' name='vote' value='up' class='ghost' title='" +
+            askEscapeHtml(askT("Helpful", "Utile")) + "'>👍</button>" +
+            "<button type='submit' name='vote' value='down' class='ghost' title='" +
+            askEscapeHtml(askT("Not helpful", "Non utile")) + "'>👎</button>" +
+            "</form></div></div>";
+    }
+    html = html + "</article>";
+    return html;
+}
+
+// Normalize a height token ("72", "72px") to a clamped px int string, or "".
+function askNormalizeLogoRightHeightToken(raw) {
+    var s = str.trim(askAsText(raw));
+    if (s == "") {
+        return "";
+    }
+    var lower = str.lower(s);
+    if (str.endsWith(lower, "px")) {
+        s = str.trim(str.substring(s, 0, str.length(s) - 2));
+    }
+    var n = toIntOrNull(s);
+    if (n == null) {
+        return "";
+    }
+    if (n < 8) {
+        n = 8;
+    }
+    if (n > 256) {
+        n = 256;
+    }
+    return string(n);
+}
+
+function askLogoRightHeightFromValue(raw) {
+    var n = str.trim(askAsText(raw));
+    if (n == "") {
+        return "";
+    }
+    if (askLooksLikeProductNamePath(n)) {
+        return askReadProductNameFile(n);
+    }
+    return n;
+}
+
+// Host ASK_LOGO_RIGHT_HEIGHT may be omitted in older harnesses.
+function askLogoRightHeightHostRaw() {
+    try {
+        return ASK_LOGO_RIGHT_HEIGHT;
+    } catch (missing) {
+        return "";
+    }
+}
+
+function askLogoRightHeightHostSet(value) {
+    try {
+        ASK_LOGO_RIGHT_HEIGHT = value;
+        return true;
+    } catch (missing) {
+        return false;
+    }
+}
+
+// Prefer brainDir/logo_right_height.txt (disk or embed). Else host value / path file.
+function askApplyLogoRightHeightFromBrain(brainDir) {
+    var root = str.trim(askAsText(brainDir));
+    var fromBrain = "";
+    if (root != "") {
+        fromBrain = askReadProductNameFile(io.pathJoin(root, "logo_right_height.txt"));
+    }
+    var loaded = fromBrain;
+    if (loaded == "") {
+        loaded = askLogoRightHeightFromValue(askLogoRightHeightHostRaw());
+    }
+    var normalized = askNormalizeLogoRightHeightToken(loaded);
+    if (normalized == "") {
+        return "48";
+    }
+    askLogoRightHeightHostSet(normalized);
+    return normalized;
+}
+
+// CSS height for .logo-right from host ASK_LOGO_RIGHT_HEIGHT (default 48px).
+function askLogoRightHeightCss() {
+    var host = askLogoRightHeightHostRaw();
+    var n = askNormalizeLogoRightHeightToken(askLogoRightHeightFromValue(host));
+    if (n == "") {
+        n = askNormalizeLogoRightHeightToken(host);
+    }
+    if (n == "") {
+        return "48px";
+    }
+    return n + "px";
+}
+
+function askPageStyles() {
+    var logoRightH = askLogoRightHeightCss();
+    return "<style>" +
+        ":root,:root[data-theme=light]{--ink:#1c2430;--muted:#5c6b7a;--line:#d5dde6;--paper:#f7f4ef;" +
+        "--panel:#fffcf8;--surface:#ffffff;--surface-2:#eef2f5;--chip:#f4f7f8;" +
+        "--accent:#0f6a5b;--accent-ink:#083f38;--accent-strong:#083f38;--accent-line:#c5ddd6;--pill:#dceee9;" +
+        "--warn:#8a5a12;--danger:#8b2e2e;--focus:#c9e7e1;--q-bg:#e8f2ef;" +
+        "--sticky-bg:rgba(247,244,239,0.92);--hover:rgba(15,106,91,0.06);" +
+        "--error-bg:#fff5f5;--error-border:#efc4c4;--live-bg:#e8f2ef;" +
+        "--switch-off:#cfd8e0;--switch-off-border:#b8c4d0;--knob:#fff;" +
+        "--shadow:rgba(28,36,48,0.14);--shadow-soft:rgba(28,36,48,0.06);" +
+        "--body-glow:#e7efe9;--body-a:#eef2f5;--body-b:#f7f4ef;--body-c:#f3efe8;" +
+        "--btn-fg:#fff;" +
+        "--ui:system-ui,-apple-system,Segoe UI,sans-serif;" +
+        "--serif:Georgia,'Times New Roman',serif}" +
+        ":root[data-theme=dark]{--ink:#e8eef4;--muted:#9aabba;--line:#2f3b48;--paper:#121820;" +
+        "--panel:#1a222c;--surface:#222b36;--surface-2:#1e2630;--chip:#243038;" +
+        "--accent:#3d9b88;--accent-ink:#a8e0d4;--accent-strong:#2d7a6b;--accent-line:#2f5a50;--pill:#1e3a35;" +
+        "--warn:#e0b060;--danger:#e08080;--focus:#2a5a52;--q-bg:#1e3330;" +
+        "--sticky-bg:rgba(18,24,32,0.92);--hover:rgba(61,155,136,0.14);" +
+        "--error-bg:#3a2222;--error-border:#6a3a3a;--live-bg:#1e3330;" +
+        "--switch-off:#3a4654;--switch-off-border:#4a5664;--knob:#e8eef4;" +
+        "--shadow:rgba(0,0,0,0.4);--shadow-soft:rgba(0,0,0,0.28);" +
+        "--body-glow:#1a2e28;--body-a:#0f141a;--body-b:#121820;--body-c:#151c24;" +
+        "--btn-fg:#061510}" +
+        "*{box-sizing:border-box}" +
+        "html{scroll-behavior:smooth;color-scheme:light}" +
+        "html[data-theme=dark]{color-scheme:dark}" +
+        "body{margin:0;font-family:var(--ui);color:var(--ink);" +
+        "background:radial-gradient(1200px 500px at 10% -10%,var(--body-glow) 0%,transparent 55%)," +
+        "linear-gradient(180deg,var(--body-a),var(--body-b) 40%,var(--body-c));min-height:100vh;" +
+        "overflow-x:clip}" +
+        "main{max-width:760px;width:100%;margin:0 auto;padding:0 18px 48px;" +
+        "padding-left:max(18px,env(safe-area-inset-left));" +
+        "padding-right:max(18px,env(safe-area-inset-right));" +
+        "padding-bottom:max(48px,env(safe-area-inset-bottom))}" +
+        /* Widen for logos on desktop only — fit-content overflows phones. */
+        "@media (min-width:641px){main.has-logo{width:fit-content;min-width:min(760px,100%);max-width:100%}}" +
+        ".sticky-header{position:sticky;top:0;z-index:20;padding:14px 0 10px;" +
+        "margin:0 -18px;padding-left:max(18px,env(safe-area-inset-left));" +
+        "padding-right:max(18px,env(safe-area-inset-right));" +
+        "padding-top:max(14px,env(safe-area-inset-top));" +
+        "background:var(--sticky-bg);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);" +
+        "border-bottom:1px solid var(--line)}" +
+        ".sticky-header-inner{display:flex;justify-content:space-between;gap:16px;" +
+        "align-items:flex-start;flex-wrap:wrap}" +
+        /* Brand grid: left logo shares row 1 with title+right logo (vertical center);
+           powered-by is row 2 under the product name only (not under the left logo).
+           min-width:0 lets the flex/grid row shrink on narrow viewports. */
+        ".brand{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto;" +
+        "column-gap:12px;row-gap:4px;align-items:center;min-width:0;flex:1 1 12rem}" +
+        ".brand.has-left-logo{grid-template-columns:auto minmax(0,1fr)}" +
+        ".brand .logo{grid-column:1;grid-row:1;align-self:center}" +
+        ".brand .brand-title-row{grid-column:1;grid-row:1;min-width:0}" +
+        ".brand.has-left-logo .brand-title-row{grid-column:2;grid-row:1}" +
+        ".brand .powered-by{grid-column:1;grid-row:2;align-self:start;margin:0}" +
+        ".brand.has-left-logo .powered-by{grid-column:2;grid-row:2}" +
+        ".logo{height:48px;max-width:min(40vw,220px);width:auto;object-fit:contain;" +
+        "flex-shrink:0;display:block}" +
+        ".logo-right{height:" + logoRightH + ";max-width:min(40vw,220px);width:auto;" +
+        "object-fit:contain;flex-shrink:0;display:block}" +
+        ".brand-title-row{display:flex;align-items:center;gap:12px;min-width:0;flex-wrap:wrap}" +
+        ".brand-title-row h1{min-width:0;flex:1 1 8rem}" +
+        "h1{font-family:var(--serif);font-size:clamp(1.15rem,4.2vw,1.55rem);font-weight:700;margin:0;" +
+        "letter-spacing:-0.02em;line-height:1.2;color:var(--ink);" +
+        "overflow-wrap:anywhere;word-break:break-word}" +
+        ".powered-by{font-size:0.75rem;line-height:1.35;color:var(--muted);" +
+        "max-width:42rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
+        ".powered-by a{color:var(--muted);text-decoration:none;border-bottom:1px solid transparent}" +
+        ".powered-by a:hover{color:var(--accent-ink);border-bottom-color:var(--accent)}" +
+        ".header-actions{display:flex;flex-direction:column;align-items:flex-end;gap:8px;padding-top:2px;" +
+        "flex:0 1 auto;min-width:0}" +
+        ".lang{display:flex;gap:6px;align-items:center}" +
+        ".lang a{color:var(--muted);text-decoration:none;font-size:0.82rem;font-weight:600;" +
+        "padding:5px 10px;border-radius:7px;border:1px solid transparent;letter-spacing:0.02em}" +
+        ".lang a:hover{color:var(--accent-ink);background:var(--hover)}" +
+        ".lang a.active{color:var(--accent-ink);background:var(--q-bg);border-color:var(--accent-line);" +
+        "box-shadow:inset 0 -2px 0 var(--accent)}" +
+        ".new-conv{font-size:0.78rem;font-weight:600;color:var(--accent-ink);text-decoration:none;" +
+        "border-bottom:1px solid transparent}" +
+        ".new-conv:hover{border-bottom-color:var(--accent)}" +
+        ".feedback-bar{margin-top:10px}.feedback-form{display:flex;gap:8px}" +
+        ".feedback-form button{font-size:1rem;padding:4px 10px}" +
+        ".tag-picker{position:relative;margin:8px 0 2px;z-index:16}" +
+        ".tag-picker>summary{list-style:none;cursor:pointer;display:flex;align-items:center;" +
+        "justify-content:space-between;gap:10px;padding:8px 12px;border:1px solid var(--line);" +
+        "border-radius:9px;background:var(--surface);font-size:0.82rem;color:var(--ink);user-select:none}" +
+        ".tag-picker>summary::-webkit-details-marker{display:none}" +
+        ".tag-picker>summary::marker{content:''}" +
+        ".tag-picker>summary:hover{border-color:var(--accent-line);background:var(--q-bg)}" +
+        ".tag-picker[open]>summary{border-color:var(--accent-line);background:var(--q-bg);" +
+        "box-shadow:inset 0 -2px 0 var(--accent)}" +
+        ".tag-picker-label{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
+        ".tag-picker-label strong{font-weight:650;color:var(--accent-ink)}" +
+        ".tag-picker-label .muted{color:var(--muted);font-weight:500}" +
+        ".tag-picker-chevron{flex:0 0 auto;color:var(--muted);font-size:0.75rem;line-height:1}" +
+        ".tag-picker-panel{position:absolute;left:0;right:0;bottom:calc(100% + 6px);" +
+        "max-height:min(38vh,220px);overflow:auto;display:flex;flex-wrap:wrap;gap:8px;" +
+        "padding:10px 12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;" +
+        "box-shadow:0 10px 28px var(--shadow);z-index:20}" +
+        ".tag-picker-panel label{font-size:0.78rem;color:var(--muted);display:flex;gap:5px;" +
+        "align-items:center;padding:3px 2px;max-width:100%}" +
+        ".tag-picker-panel label span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
+        ".tag-picker-empty{font-size:0.78rem;color:var(--muted);margin:0}" +
+        ".admin-table{width:100%;border-collapse:collapse;font-size:0.9rem}" +
+        ".admin-table th,.admin-table td{border-bottom:1px solid var(--line);padding:8px;text-align:left}" +
+        ".admin-wrap{max-width:900px;margin:24px auto;padding:0 16px;" +
+        "padding-left:max(16px,env(safe-area-inset-left));" +
+        "padding-right:max(16px,env(safe-area-inset-right));overflow-x:auto}" +
+        ".admin-actions form{display:inline}" +
+        ".meta-bar{font-size:0.82rem;color:var(--muted);display:flex;flex-wrap:wrap;gap:6px 0;" +
+        "align-items:baseline;padding:10px 2px 0;margin:4px 0 0;border:none;background:transparent;" +
+        "overflow-wrap:anywhere;word-break:break-word}" +
+        ".meta-bar strong{color:var(--ink);font-weight:600}" +
+        ".meta-bar .dot{margin:0 8px;opacity:0.55}" +
+        ".meta-bar .meta-sub{width:100%;margin:2px 0 0;font-size:0.78rem}" +
+        ".panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;" +
+        "padding:14px 16px;margin:14px 0 0}" +
+        ".thread{display:flex;flex-direction:column;gap:22px;margin-top:20px}" +
+        ".turn{display:flex;flex-direction:column;gap:12px}" +
+        ".bubble{border:1px solid var(--line);border-radius:12px;padding:14px 16px}" +
+        ".bubble.q{background:var(--q-bg);border-color:var(--accent-line);border-left:3px solid var(--accent)}" +
+        ".bubble.a{background:var(--panel)}" +
+        ".bubble-label{font-size:0.7rem;text-transform:uppercase;letter-spacing:0.06em;" +
+        "color:var(--muted);margin:0 0 8px;font-weight:600}" +
+        ".question-text{margin:0;line-height:1.45;font-size:1.02rem;font-weight:500;" +
+        "overflow-wrap:anywhere;word-break:break-word}" +
+        ".answer{font-family:var(--serif);line-height:1.6;margin:0;font-size:1.02rem;" +
+        "overflow-wrap:anywhere;word-break:break-word}" +
+        ".answer.md p{margin:0 0 0.75em}" +
+        ".answer.md p:last-child{margin-bottom:0}" +
+        ".answer.md h3{font-size:1.05rem;margin:1em 0 0.45em}" +
+        ".answer.md strong{font-weight:700}" +
+        ".answer.md code{font-family:ui-monospace,Consolas,monospace;font-size:0.88em;" +
+        "background:var(--surface-2);padding:0.12em 0.4em;border-radius:4px;" +
+        "overflow-wrap:anywhere;word-break:break-word}" +
+        ".answer.md pre{overflow-x:auto;max-width:100%;padding:10px 12px;border-radius:8px;" +
+        "background:var(--surface-2);-webkit-overflow-scrolling:touch}" +
+        ".answer.md pre code{padding:0;background:transparent}" +
+        ".answer.md{overflow-x:auto;-webkit-overflow-scrolling:touch}" +
+        ".answer.md table{border-collapse:collapse;width:max-content;min-width:100%;" +
+        "margin:0.6em 0 0.2em;font-family:var(--ui);font-size:0.9rem}" +
+        ".answer.md th,.answer.md td{border:1px solid var(--line);padding:6px 8px;text-align:left}" +
+        ".answer.md th{background:var(--surface-2);font-weight:600}" +
+        ".answer.md ul,.answer.md ol{margin:0.4em 0 0.8em;padding-left:1.3em}" +
+        ".sources-block{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}" +
+        ".sources-label{font-size:0.72rem;text-transform:uppercase;letter-spacing:0.06em;" +
+        "color:var(--muted);font-weight:600;margin:0 0 10px}" +
+        ".sources-chips{display:flex;flex-wrap:wrap;gap:8px}.source-chip-wrap{display:flex;flex-direction:column;gap:4px;flex:1 1 200px;min-width:min(100%,200px);max-width:100%}" +
+        ".source-chip{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;" +
+        "flex:1 1 auto;min-width:0;max-width:100%;" +
+        "background:var(--chip);border:1px solid var(--line);border-radius:10px;padding:10px 12px;" +
+        "text-decoration:none;color:inherit;cursor:pointer}" +
+        ".source-chip:hover{border-color:var(--accent);background:var(--hover)}" +
+        ".source-chip.cited{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}.source-orig{font-size:0.75rem;color:var(--accent-ink);text-decoration:underline;text-underline-offset:2px;padding:0 4px}.source-orig:hover{color:var(--accent)}" +
+        "a.note-cite{color:var(--accent-ink);font-weight:600;text-decoration:underline;" +
+        "text-underline-offset:2px;cursor:pointer}" +
+        "a.note-cite:hover{color:var(--accent)}" +
+        "#ask-note-dialog[hidden]{display:none!important}" +
+        "#ask-note-dialog{position:fixed;inset:0;z-index:80;display:flex;align-items:center;" +
+        "justify-content:center;padding:16px}" +
+        ".note-dialog-backdrop{position:absolute;inset:0;background:rgba(12,16,22,.45)}" +
+        ".note-dialog{position:relative;z-index:1;max-width:min(42rem,100%);max-height:min(80vh,40rem);" +
+        "overflow:auto;background:var(--panel);color:var(--ink);border:1px solid var(--line);" +
+        "border-radius:12px;padding:16px 18px;box-shadow:0 12px 40px var(--shadow-soft)}" +
+        ".note-dialog h2{margin:0 2.5rem 8px 0;font-size:1.05rem}" +
+        ".note-dialog .path{margin:0 0 8px}.note-dialog .note-orig{margin:0 0 12px}" +
+        ".note-dialog-body{white-space:pre-wrap;font-family:var(--serif);line-height:1.55;" +
+        "font-size:0.95rem;margin:0}" +
+        ".note-dialog-close{position:absolute;top:10px;right:10px}" +
+        ".source-chip-body{min-width:0;flex:1}" +
+        ".source-chip-title{font-size:0.88rem;font-weight:600;line-height:1.3;margin:0 0 4px;" +
+        "color:var(--ink)}" +
+        ".score-pill{flex:0 0 auto;font-size:0.72rem;font-weight:700;font-variant-numeric:tabular-nums;" +
+        "color:var(--accent-ink);background:var(--pill);border:1px solid var(--accent-line);" +
+        "border-radius:999px;padding:3px 8px;white-space:nowrap;max-width:9rem;" +
+        "overflow:hidden;text-overflow:ellipsis}" +
+        ".slug,.path,.meta,.muted{color:var(--muted)}" +
+        ".slug{font-family:ui-monospace,Consolas,monospace;font-size:0.85rem}" +
+        ".path{font-family:ui-monospace,Consolas,monospace;font-size:0.75rem;word-break:break-all}" +
+        "label{display:block;font-size:0.82rem;margin:0 0 8px;color:var(--muted);font-weight:500}" +
+        "label.tool-toggle{display:inline-flex;align-items:center;gap:10px;margin:0;" +
+        "font-size:0.88rem;color:var(--ink);cursor:pointer;line-height:1.3;font-weight:500;" +
+        "user-select:none}" +
+        "label.tool-toggle input{position:absolute;opacity:0;width:1px;height:1px;overflow:hidden}" +
+        "label.tool-toggle .switch{width:36px;height:20px;border-radius:999px;background:var(--switch-off);" +
+        "border:1px solid var(--switch-off-border);position:relative;flex:0 0 auto;transition:background .15s ease}" +
+        "label.tool-toggle .switch::after{content:'';position:absolute;top:1px;left:1px;" +
+        "width:16px;height:16px;border-radius:50%;background:var(--knob);" +
+        "box-shadow:0 1px 2px var(--shadow-soft);transition:transform .15s ease}" +
+        "label.tool-toggle input:checked+.switch{background:var(--accent);border-color:var(--accent)}" +
+        "label.tool-toggle input:checked+.switch::after{transform:translateX(16px)}" +
+        "label.tool-toggle input:focus-visible+.switch{outline:2px solid var(--focus);outline-offset:2px}" +
+        "textarea{width:100%;min-height:88px;resize:vertical;padding:12px 14px;border-radius:8px;" +
+        "border:1px solid var(--line);background:var(--surface);color:var(--ink);font:1rem/1.45 var(--ui)}" +
+        "textarea:focus{outline:2px solid var(--focus);border-color:var(--accent)}" +
+        ".composer-bar{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:12px}" +
+        ".composer-bar .actions{display:flex;gap:10px;flex-wrap:wrap;margin-left:auto}" +
+        ".composer-bar .actions button:not(.ghost){order:2}" +
+        ".composer-bar .actions .ghost{order:1}" +
+        "button,.ghost{font-family:var(--ui);border-radius:8px;padding:10px 14px;" +
+        "border:1px solid var(--accent);cursor:pointer;font-size:0.92rem;font-weight:600}" +
+        "button{background:var(--accent);color:var(--btn-fg)}" +
+        "button:hover{background:var(--accent-strong);color:var(--btn-fg)}" +
+        ".ghost{background:transparent;color:var(--accent-ink);text-decoration:none;display:inline-block}" +
+        ".ghost:hover{background:var(--hover)}" +
+        ".error{color:var(--danger);margin:0}" +
+        ".error-bubble{background:var(--error-bg);border-color:var(--error-border)}" +
+        ".pending{color:var(--warn);margin:0;font-style:italic;font-family:var(--ui)}" +
+        ".live-status,.live-dock{font-size:0.88rem;margin:8px 0 0;" +
+        "color:var(--accent-ink);background:var(--live-bg);border:1px solid var(--accent-line);border-radius:8px;" +
+        "padding:8px 12px;overflow-wrap:anywhere;display:flex;flex-wrap:wrap;align-items:center;gap:6px}" +
+        /* Home holds the dock outside #ask-panel so fragment replace cannot destroy it.
+           While live it is position:fixed above the sticky composer (see syncLiveDockPosition). */
+        "#ask-live-home:empty{display:none}" +
+        ".live-dock[hidden]{display:none!important}" +
+        ".live-dock-draft{margin:8px 0 0;max-height:12rem;overflow:auto;white-space:pre-wrap;" +
+        "font-family:var(--serif);font-size:0.88rem;line-height:1.45}" +
+        ".live-dock-draft[hidden]{display:none!important}" +
+        ".live-dock.is-floating{position:fixed;left:max(12px,env(safe-area-inset-left));" +
+        "right:max(12px,env(safe-area-inset-right));z-index:28;margin:0;" +
+        "box-shadow:0 8px 24px var(--shadow);max-height:min(30vh,9rem);overflow:auto;" +
+        "-webkit-overflow-scrolling:touch}" +
+        ".live-dock .live-round{font-weight:600;margin-right:6px;white-space:nowrap}" +
+        ".live-dock .live-timer,.live-status .live-timer{font-variant-numeric:tabular-nums;" +
+        "font-weight:600;color:var(--muted);margin-right:6px;white-space:nowrap}" +
+        ".live-dock .live-dock-body{font-variant-numeric:tabular-nums;flex:1;min-width:0}" +
+        ".live-dock-stop{margin-left:auto;flex:0 0 auto;font-size:0.8rem;font-weight:600;" +
+        "color:var(--danger);background:transparent;border:1px solid var(--error-border);" +
+        "border-radius:8px;padding:4px 10px;cursor:pointer}" +
+        ".live-dock-stop:hover{background:var(--error-bg)}" +
+        ".live-dock-stop:disabled{opacity:0.6;cursor:default}" +
+        ".live-status{display:block}" +
+        ".empty-state{background:var(--panel);border:1px solid var(--line);border-radius:12px;" +
+        "padding:22px 20px;margin:0}" +
+        ".empty-lead{margin:0 0 14px;color:var(--ink);font-size:1rem;line-height:1.45;font-weight:500}" +
+        ".empty-hint{margin:0 0 14px;color:var(--muted);font-size:0.9rem;line-height:1.4}" +
+        ".examples{display:flex;flex-wrap:wrap;gap:8px}" +
+        ".example{font-family:var(--ui);font-size:0.86rem;font-weight:500;color:var(--accent-ink);" +
+        "background:var(--surface);border:1px solid var(--accent-line);border-radius:999px;padding:8px 12px;cursor:pointer;" +
+        "text-align:left;line-height:1.3;max-width:100%;overflow-wrap:anywhere}" +
+        ".example:hover{background:var(--q-bg);border-color:var(--accent)}" +
+        ".mode-pills{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}" +
+        ".mode-pill{display:inline-flex;align-items:center;cursor:pointer;margin:0}" +
+        ".mode-pill input{position:absolute;opacity:0;width:1px;height:1px;overflow:hidden}" +
+        ".mode-pill span{font-family:var(--ui);font-size:0.86rem;font-weight:600;color:var(--muted);" +
+        "background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:6px 12px}" +
+        ".mode-pill input:checked+span{color:var(--accent-ink);background:var(--pill);border-color:var(--accent)}" +
+        ".mode-pill input:focus-visible+span{outline:2px solid var(--focus);outline-offset:2px}" +
+        ".download-bar{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0}" +
+        ".download-bar a{font-family:var(--ui);font-size:0.84rem;font-weight:600;color:var(--accent-ink);" +
+        "background:var(--pill);border:1px solid var(--accent-line);border-radius:999px;" +
+        "padding:6px 12px;text-decoration:none}" +
+        ".download-bar a:hover{border-color:var(--accent)}" +
+        ".download-hint{margin:8px 0 0;font-size:0.8rem;color:var(--muted);line-height:1.4}" +
+        ".composer-fold{display:none}" +
+        ".composer{position:sticky;bottom:0;z-index:15;margin-top:20px;" +
+        "background:var(--panel);border:1px solid var(--line);border-radius:12px;" +
+        "padding:14px 16px;padding-bottom:max(14px,env(safe-area-inset-bottom));" +
+        "box-shadow:0 -10px 28px var(--shadow-soft)}" +
+        ".composer .clear-form{position:absolute;width:1px;height:1px;padding:0;margin:-1px;" +
+        "overflow:hidden;clip:rect(0,0,0,0);border:0}" +
+        ".busy{font-size:0.8rem;color:var(--muted);margin:0}" +
+        ".busy.ready{color:var(--muted)}" +
+        /* Smartphones / narrow viewports */
+        "@media (max-width:640px){" +
+        "main{padding:0 12px 28px;" +
+        "padding-left:max(12px,env(safe-area-inset-left));" +
+        "padding-right:max(12px,env(safe-area-inset-right));" +
+        "padding-bottom:max(28px,env(safe-area-inset-bottom))}" +
+        ".sticky-header{margin:0 -12px;padding:10px max(12px,env(safe-area-inset-right)) 8px " +
+        "max(12px,env(safe-area-inset-left));padding-top:max(10px,env(safe-area-inset-top))}" +
+        ".sticky-header-inner{gap:10px}" +
+        ".brand{flex:1 1 100%;column-gap:8px}" +
+        ".brand.has-left-logo{grid-template-columns:minmax(0,auto) minmax(0,1fr)}" +
+        ".logo{height:36px;max-width:min(28vw,120px)}" +
+        ".logo-right{height:min(" + logoRightH + ",36px);max-width:min(28vw,120px)}" +
+        ".brand-title-row{gap:8px}" +
+        ".powered-by{white-space:normal;text-overflow:unset;max-width:100%;" +
+        "display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}" +
+        ".header-actions{flex:1 1 100%;flex-direction:row;flex-wrap:wrap;align-items:center;" +
+        "justify-content:flex-start;gap:8px 12px;padding-top:0}" +
+        ".lang a{padding:8px 12px;min-height:36px;display:inline-flex;align-items:center}" +
+        ".new-conv{padding:6px 0}" +
+        ".meta-bar{font-size:0.78rem;gap:4px 0}" +
+        ".meta-bar .dot{margin:0 6px}" +
+        ".bubble{padding:12px}" +
+        ".panel{padding:12px}" +
+        ".empty-state{padding:16px 14px}" +
+        ".examples{gap:6px}" +
+        ".example{flex:1 1 calc(50% - 6px);border-radius:10px;padding:10px 12px;" +
+        "font-size:0.82rem}" +
+        ".composer{padding:12px;border-radius:10px;margin-top:14px}" +
+        ".composer-fold{display:flex;align-items:center;justify-content:center;width:100%;" +
+        "margin:0 0 10px;padding:8px 12px;border:1px solid var(--line);background:transparent;" +
+        "color:var(--accent-ink);font:0.86rem/1.3 var(--ui);font-weight:600;border-radius:9px;" +
+        "cursor:pointer;min-height:40px}" +
+        ".composer-fold[hidden]{display:none!important}" +
+        ".composer-fold:hover{background:var(--hover)}" +
+        ".composer.is-folded{padding-top:10px;padding-bottom:max(10px,env(safe-area-inset-bottom))}" +
+        ".composer.is-folded .composer-fold{margin:0;min-height:44px;background:var(--accent);" +
+        "color:var(--btn-fg);border-color:var(--accent)}" +
+        ".composer.is-folded #ask-form{display:none}" +
+        ".composer-bar{flex-direction:column;align-items:stretch;gap:10px}" +
+        ".composer-bar .actions{margin-left:0;width:100%}" +
+        ".composer-bar .actions button,.composer-bar .actions .ghost{flex:1 1 auto;" +
+        "min-height:44px;text-align:center}" +
+        "label.tool-toggle{width:100%}" +
+        "textarea{min-height:96px;font-size:16px}" +
+        ".source-chip{flex:1 1 100%;min-width:0}" +
+        ".feedback-form{flex-wrap:wrap}" +
+        ".admin-table{font-size:0.82rem}" +
+        ".admin-table th,.admin-table td{padding:6px 4px}" +
+        ".login-wrap{margin:24px auto;padding:0 12px}" +
+        ".login-wrap h1{font-size:1.15rem;overflow-wrap:anywhere}" +
+        ".live-dock.is-floating{max-height:min(22vh,7.5rem);font-size:0.84rem;padding:8px 10px}" +
+        ".live-status{margin-top:10px;padding:8px 10px;border-radius:8px;" +
+        "background:var(--live-bg);border:1px solid var(--accent-line);color:var(--accent-ink);" +
+        "font-size:0.84rem;font-family:var(--ui);font-style:normal}" +
+        "}" +
+        "</style>";
+}
+
+function askLogoMime(path) {
+    var lower = str.lower(askAsText(path));
+    if (str.endsWith(lower, ".png")) {
+        return "image/png";
+    }
+    if (str.endsWith(lower, ".jpg") or str.endsWith(lower, ".jpeg")) {
+        return "image/jpeg";
+    }
+    if (str.endsWith(lower, ".gif")) {
+        return "image/gif";
+    }
+    if (str.endsWith(lower, ".webp")) {
+        return "image/webp";
+    }
+    if (str.endsWith(lower, ".svg")) {
+        return "image/svg+xml";
+    }
+    if (str.endsWith(lower, ".ico")) {
+        return "image/x-icon";
+    }
+    return "application/octet-stream";
+}
+
+function askInvalidateLogoCache() {
+    ui.setState(ASK_STORE, "logoSrcCached", false, ASK_SESSION_ID);
+}
+
+function askInvalidateLogoRightCache() {
+    ui.setState(ASK_STORE, "logoRightSrcCached", false, ASK_SESSION_ID);
+}
+
+// Normalize disk paths: accept / or \ ; strip accidental quotes.
+function askNormalizeLogoPath(path) {
+    var p = str.trim(askAsText(path));
+    if (p == "") {
+        return "";
+    }
+    if (str.startsWith(p, "\"") and str.endsWith(p, "\"") and str.length(p) >= 2) {
+        // substring(s, start, length) — drop both quotes.
+        p = str.substring(p, 1, str.length(p) - 2);
+        p = str.trim(p);
+    }
+    if (str.startsWith(p, "http://") or str.startsWith(p, "https://") or
+            str.startsWith(p, "data:") or str.startsWith(p, "embed:")) {
+        return p;
+    }
+    // File.Exists accepts / on Windows; normalize \ for consistency in joins.
+    p = str.replace(p, "\\", "/");
+    return p;
+}
+
+function askLogoFileExists(path) {
+    var p = askNormalizeLogoPath(path);
+    if (p == "") {
+        return false;
+    }
+    return io.hasFile(p);
+}
+
+// Resolve current logo against brainDir; when empty, try autoNames under the brain root.
+// Returns the resolved path (may be "") — does not print; hosts may warn on miss.
+function askResolveLogoPathAgainstBrain(brainDir, current, autoNames) {
+    var root = askNormalizeLogoPath(brainDir);
+    current = askNormalizeLogoPath(current);
+
+    if (current != "") {
+        if (str.startsWith(current, "http://") or str.startsWith(current, "https://") or
+                str.startsWith(current, "data:")) {
+            return current;
+        }
+        if (askLogoFileExists(current)) {
+            return current;
+        }
+        if (root != "") {
+            var underBrain = askNormalizeLogoPath(io.pathJoin(root, current));
+            if (askLogoFileExists(underBrain)) {
+                return underBrain;
+            }
+            // Basename like logo.png → also try root + filename only.
+            var baseName = io.getFileName(current);
+            if (baseName != "" and baseName != current) {
+                var underBrainBase = askNormalizeLogoPath(io.pathJoin(root, baseName));
+                if (askLogoFileExists(underBrainBase)) {
+                    return underBrainBase;
+                }
+            }
+        }
+        return current;
+    }
+
+    if (root == "") {
+        return "";
+    }
+    foreach (var name in autoNames) {
+        var path = askNormalizeLogoPath(io.pathJoin(root, name));
+        if (askLogoFileExists(path)) {
+            return path;
+        }
+    }
+    return "";
+}
+
+function askLogoAutoNamesLeft() {
+    return ["logo.png", "logo.svg", "logo.jpg", "logo.jpeg", "logo.webp", "logo.gif", "logo.ico"];
+}
+
+function askLogoAutoNamesRight() {
+    return [
+        "logo_right.png", "logo_right.svg", "logo_right.jpg", "logo_right.jpeg",
+        "logo_right.webp", "logo_right.gif", "logo_right.ico"
+    ];
+}
+
+// Prefer brainDir/logo.* when ASK_LOGO is empty; resolve relative ASK_LOGO under brainDir.
+// Call after the brain root is known (disk folder or embed:alias).
+function askApplyLogoFromBrain(brainDir) {
+    askInvalidateLogoCache();
+    ASK_LOGO = askResolveLogoPathAgainstBrain(brainDir, ASK_LOGO, askLogoAutoNamesLeft());
+    return ASK_LOGO;
+}
+
+// Prefer brainDir/logo_right.* when ASK_LOGO_RIGHT is empty; resolve relative path under brainDir.
+// Also loads logo_right_height.txt into ASK_LOGO_RIGHT_HEIGHT when present.
+function askApplyLogoRightFromBrain(brainDir) {
+    askInvalidateLogoRightCache();
+    ASK_LOGO_RIGHT = askResolveLogoPathAgainstBrain(
+        brainDir, ASK_LOGO_RIGHT, askLogoAutoNamesRight());
+    askApplyLogoRightHeightFromBrain(brainDir);
+    return ASK_LOGO_RIGHT;
+}
+
+// True when a local/embed logo path is set but could not be opened.
+function askLogoConfiguredPathMissing(logoPath) {
+    var logo = askNormalizeLogoPath(logoPath);
+    if (logo == "") {
+        return false;
+    }
+    if (str.startsWith(logo, "http://") or str.startsWith(logo, "https://") or
+            str.startsWith(logo, "data:")) {
+        return false;
+    }
+    return not askLogoFileExists(logo);
+}
+
+function askLogoPathMissing() {
+    return askLogoConfiguredPathMissing(ASK_LOGO);
+}
+
+function askLogoRightPathMissing() {
+    return askLogoConfiguredPathMissing(ASK_LOGO_RIGHT);
+}
+
+// Load logo bytes/URL into a data: or remote src string. When side is "right", updates
+// ASK_LOGO_RIGHT if a relative path is resolved under the session brain; else ASK_LOGO.
+function askLoadLogoSrc(logoPath, side) {
+    var logo = askNormalizeLogoPath(logoPath);
+    var src = "";
+    if (logo == "") {
+        return src;
+    }
+    if (str.startsWith(logo, "http://") or str.startsWith(logo, "https://") or
+            str.startsWith(logo, "data:")) {
+        return logo;
+    }
+    if (askLogoFileExists(logo)) {
+        var b64 = io.readFileBase64(logo);
+        if (b64 != null and askAsText(b64) != "") {
+            return "data:" + askLogoMime(logo) + ";base64," + askAsText(b64);
+        }
+        return "";
+    }
+    // Last chance: relative to session brainDir (if apply was skipped).
+    var session = askGetSession();
+    var root = "";
+    if (session != null) {
+        root = askNormalizeLogoPath(session.brainDir);
+    }
+    if (root != "") {
+        var underBrain = askNormalizeLogoPath(io.pathJoin(root, logo));
+        if (askLogoFileExists(underBrain)) {
+            logo = underBrain;
+            if (side == "right") {
+                ASK_LOGO_RIGHT = logo;
+            } else {
+                ASK_LOGO = logo;
+            }
+            var b64b = io.readFileBase64(logo);
+            if (b64b != null and askAsText(b64b) != "") {
+                src = "data:" + askLogoMime(logo) + ";base64," + askAsText(b64b);
+            }
+        }
+    }
+    return src;
+}
+
+// Resolves ASK_LOGO once per ASK session (cached in ui.state).
+function askResolveLogoSrc() {
+    if (ui.state(ASK_STORE, "logoSrcCached", false, ASK_SESSION_ID) == true) {
+        return askAsText(ui.state(ASK_STORE, "logoSrc", "", ASK_SESSION_ID));
+    }
+    var src = askLoadLogoSrc(ASK_LOGO, "left");
+    ui.setState(ASK_STORE, "logoSrc", src, ASK_SESSION_ID);
+    ui.setState(ASK_STORE, "logoSrcCached", true, ASK_SESSION_ID);
+    return src;
+}
+
+// Resolves ASK_LOGO_RIGHT once per ASK session (cached in ui.state).
+function askResolveLogoRightSrc() {
+    if (ui.state(ASK_STORE, "logoRightSrcCached", false, ASK_SESSION_ID) == true) {
+        return askAsText(ui.state(ASK_STORE, "logoRightSrc", "", ASK_SESSION_ID));
+    }
+    var src = askLoadLogoSrc(ASK_LOGO_RIGHT, "right");
+    ui.setState(ASK_STORE, "logoRightSrc", src, ASK_SESSION_ID);
+    ui.setState(ASK_STORE, "logoRightSrcCached", true, ASK_SESSION_ID);
+    return src;
+}
+
+function askRenderExampleButtonsHtml(examples, cssClass, hidden) {
+    if (examples == null or examples.length == 0) {
+        return "";
+    }
+    var html = "<div class='examples " + cssClass + "'";
+    if (hidden) {
+        html = html + " hidden";
+    }
+    html = html + ">";
+    foreach (var example in examples) {
+        html = html + "<button type='button' class='example' data-ask-example='" +
+            askEscapeHtml(example) + "'>" + askEscapeHtml(example) + "</button>";
+    }
+    html = html + "</div>";
+    return html;
+}
+
+function askRenderEmptyStateHtml(session) {
+    var generate = askGetAskMode() == "generate";
+    var lead = "";
+    var hint = "";
+    var askExamples = [];
+    var generateExamples = [];
+    if (session != null and session.chatOnly == true) {
+        lead = askT(
+            "No " + askProductName() + " loaded.",
+            askProductName() + " non caricato.");
+        if (ASK_SHOW_EXAMPLES) {
+            hint = askT(
+                "Chat or generate a downloadable draft below — or try an example.",
+                "Chatta o genera una bozza scaricabile qui sotto — oppure prova un esempio.");
+            askExamples = [
+                askT("Summarize what you can help with.", "Riassumi in cosa puoi aiutarmi."),
+                askT("Explain a concept step by step.", "Spiega un concetto passo per passo."),
+                askT("Draft a short checklist for me.", "Prepara una breve checklist.")
+            ];
+            generateExamples = [
+                askT("Draft a one-page project brief.",
+                    "Prepara un brief di progetto di una pagina."),
+                askT("Write a meeting agenda with timed slots.",
+                    "Scrivi un ordine del giorno con orari."),
+                askT("Generate a short weekly status report.",
+                    "Genera un breve report di stato settimanale.")
+            ];
+        } else {
+            hint = askT(
+                "Chat or generate a downloadable draft below.",
+                "Chatta o genera una bozza scaricabile qui sotto.");
+        }
+    } else {
+        lead = askT(
+            "Ask " + askProductName() + " — or generate a document.",
+            "Interroga " + askProductName() + " — o genera un documento.");
+        if (ASK_SHOW_EXAMPLES) {
+            hint = askT(
+                "Answers and generated documents use the distilled notes. Pick an example or type below.",
+                "Risposte e documenti generati usano le note distillate. Scegli un esempio o scrivi qui sotto.");
+            askExamples = [
+                askT("What are the main themes?", "Quali sono i temi principali?"),
+                askT("How does authentication work?", "Come funziona l'autenticazione?"),
+                askT("Where should I start reading?", "Da dove conviene iniziare a leggere?")
+            ];
+            generateExamples = [
+                askT("Draft a project brief following the indexed examples.",
+                    "Prepara un brief di progetto seguendo gli esempi indicizzati."),
+                askT("Write a checklist using the same structure as the stored notes.",
+                    "Scrivi una checklist con la stessa struttura delle note in archivio."),
+                askT("Generate a one-page summary from the indexed templates.",
+                    "Genera un riepilogo di una pagina dai modelli indicizzati.")
+            ];
+        } else {
+            hint = askT(
+                "Answers and generated documents use the distilled notes. Type a request below.",
+                "Risposte e documenti generati usano le note distillate. Scrivi una richiesta qui sotto.");
+        }
+    }
+    var html = "<div class='empty-state'>" +
+        "<p class='empty-lead'>" + askEscapeHtml(lead) + "</p>" +
+        "<p class='empty-hint'>" + askEscapeHtml(hint) + "</p>";
+    if (ASK_SHOW_EXAMPLES) {
+        html = html + askRenderExampleButtonsHtml(askExamples, "examples-ask", generate);
+        html = html + askRenderExampleButtonsHtml(generateExamples, "examples-generate", not generate);
+    }
+    html = html + "</div>";
+    return html;
+}
+
+function askCollectAvailableTags() {
+    var catalog = askGetCatalog();
+    var seen = {};
+    var out = [];
+    if (catalog == null) {
+        return out;
+    }
+    if (catalog.topics != null) {
+        foreach (var topic in catalog.topics) {
+            if (topic == null) {
+                continue;
+            }
+            var slug = str.trim(askAsText(topic.slug));
+            if (slug == "") {
+                slug = str.trim(askAsText(topic.name));
+            }
+            if (slug != "" and seen[slug] == null) {
+                seen[slug] = true;
+                out.append(slug);
+            }
+        }
+    }
+    if (catalog.notes != null) {
+        foreach (var note in catalog.notes) {
+            if (note == null or note.tags == null) {
+                continue;
+            }
+            foreach (var tag in note.tags) {
+                var t = str.trim(askAsText(tag));
+                if (t != "" and seen[t] == null) {
+                    seen[t] = true;
+                    out.append(t);
+                }
+            }
+            var cat = str.trim(askAsText(note.category));
+            if (cat != "" and seen[cat] == null) {
+                seen[cat] = true;
+                out.append(cat);
+            }
+        }
+    }
+    return out;
+}
+
+function askTagSelected(tag, selected) {
+    var want = str.lower(str.trim(askAsText(tag)));
+    if (selected == null) {
+        return false;
+    }
+    foreach (var s in selected) {
+        if (str.lower(str.trim(askAsText(s))) == want) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function askTagPickerSummaryLabel(selected) {
+    var n = 0;
+    if (selected != null) {
+        n = selected.length;
+    }
+    if (n == 0) {
+        return "<span class='muted'>" +
+            askEscapeHtml(askT("Filter by tag", "Filtra per tag")) +
+            "</span>";
+    }
+    var shown = [];
+    var i = 0;
+    while (i < selected.length and shown.length < 2) {
+        var t = str.trim(askAsText(selected[i]));
+        if (t != "") {
+            shown.append(t);
+        }
+        i = i + 1;
+    }
+    var preview = str.join(shown, ", ");
+    var more = n - shown.length;
+    var extra = "";
+    if (more > 0) {
+        extra = " +" + string(more);
+    }
+    return "<strong>" + askEscapeHtml(askT("Tags", "Tag")) +
+        " (" + string(n) + ")</strong> · " +
+        askEscapeHtml(preview) + askEscapeHtml(extra);
+}
+
+function askRenderTagPickerHtml(available, selected) {
+    if (available == null or available.length == 0) {
+        return "";
+    }
+    var html = "<details class='tag-picker'>" +
+        "<summary>" +
+        "<span class='tag-picker-label' data-ask-tag-label='1'>" +
+        askTagPickerSummaryLabel(selected) +
+        "</span>" +
+        "<span class='tag-picker-chevron' aria-hidden='true'>▾</span>" +
+        "</summary>" +
+        "<div class='tag-picker-panel' role='group' aria-label='" +
+        askEscapeHtml(askT("Filter by tag", "Filtra per tag")) + "'>";
+    foreach (var tag in available) {
+        var checked = "";
+        if (askTagSelected(tag, selected)) {
+            checked = " checked";
+        }
+        html = html + "<label><input type='checkbox' name='tags' value='" +
+            askEscapeHtml(tag) + "'" + checked + "> <span>" +
+            askEscapeHtml(tag) + "</span></label>";
+    }
+    html = html + "</div></details>";
+    return html;
+}
+
+// Flash + thread + composer — returned as componentFragment("ask-panel", ...).
+function askRenderPanelHtml() {
+    var history = askGetHistory();
+    var flashError = askGetFlashError();
+    var session = askGetSession();
+    var html = "";
+
+    if (flashError != "") {
+        html = html + "<section class='panel'><p class='error'>" +
+            askEscapeHtml(flashError) + "</p></section>";
+    }
+
+    html = html + "<section class='thread' id='thread'>";
+    if (history.length == 0) {
+        html = html + askRenderEmptyStateHtml(session);
+    } else {
+        var i = 0;
+        foreach (var turn in history) {
+            html = html + askRenderTurnHtml(turn, i);
+            i = i + 1;
+        }
+    }
+    html = html + "</section>";
+
+    var generate = askGetAskMode() == "generate";
+    var placeholderAsk = askT(
+        "Ask about the distilled notes…",
+        "Chiedi sulle note distillate…");
+    var placeholderGen = askT(
+        "Describe the document to generate (brief, summary, checklist)…",
+        "Descrivi il documento da generare (brief, riepilogo, checklist)…");
+    if (session.chatOnly == true) {
+        placeholderAsk = askT(
+            "Ask the model anything…",
+            "Chiedi qualsiasi cosa al modello…");
+        placeholderGen = askT(
+            "Describe the document to generate…",
+            "Descrivi il documento da generare…");
+    }
+    var placeholder = placeholderAsk;
+    if (generate) {
+        placeholder = placeholderGen;
+    }
+    var askBtn = askT("Ask", "Chiedi");
+    var genBtn = askT("Generate", "Genera");
+    var submitLabel = askBtn;
+    if (generate) {
+        submitLabel = genBtn;
+    }
+
+    var toolsEnabled = askGetToolsEnabled();
+    var toolsChecked = "";
+    if (toolsEnabled) {
+        toolsChecked = " checked";
+    }
+    var forceChecked = "";
+    if (askGetForceAnswer()) {
+        forceChecked = " checked";
+    }
+    var statusHint = askT("Ready", "Pronto");
+    if (toolsEnabled and session.chatOnly != true) {
+        statusHint = askT(
+            "Note search on — may take several LLM rounds.",
+            "Ricerca note attiva — puo' richiedere piu' round LLM.");
+    }
+
+    var requestLabel = askT("New question", "Nuova domanda");
+    if (generate) {
+        requestLabel = askT("New document request", "Nuova richiesta documento");
+    }
+    html = html + "<section class='composer'>" +
+        "<button type='button' class='composer-fold' data-ask-composer-fold='1'" +
+        " data-label-hide='" +
+        askEscapeHtml(askT("Hide question box", "Nascondi il campo")) +
+        "' data-label-show='" +
+        askEscapeHtml(askT("Write a question", "Scrivi una domanda")) +
+        "' aria-expanded='true'>" +
+        askEscapeHtml(askT("Hide question box", "Nascondi il campo")) +
+        "</button>" +
+        "<form method='post' action='/ask' id='ask-form' data-btn-ask='" +
+        askEscapeHtml(askBtn) + "' data-btn-generate='" + askEscapeHtml(genBtn) + "'>" +
+        askHiddenConvField() +
+        askRenderModePillsHtml() +
+        "<label for='question'>" + askEscapeHtml(requestLabel) + "</label>" +
+        "<textarea id='question' name='question' required autofocus placeholder='" +
+        askEscapeHtml(placeholder) +
+        "' data-ph-ask='" + askEscapeHtml(placeholderAsk) +
+        "' data-ph-generate='" + askEscapeHtml(placeholderGen) +
+        "'></textarea>";
+
+    if (session.chatOnly != true) {
+        html = html + askRenderTagPickerHtml(askCollectAvailableTags(), askGetTagFilter());
+    }
+
+    html = html + "<div class='composer-bar'>";
+
+    if (session.chatOnly != true) {
+        html = html + "<label class='tool-toggle' for='useTools' title='" +
+            askEscapeHtml(askT(
+                "Off: answer from retrieved excerpts only (faster). On: allow read_file / grep / list_directory.",
+                "Off: risponde solo dagli estratti recuperati (piu' veloce). On: consente read_file / grep / list_directory.")) +
+            "'>" +
+            "<input type='checkbox' id='useTools' name='useTools' value='1'" + toolsChecked + ">" +
+            "<span class='switch' aria-hidden='true'></span>" +
+            "<span>" + askEscapeHtml(askT("Search notes", "Ricerca note")) + "</span></label>";
+        html = html + "<label class='tool-toggle' for='forceAnswer' title='" +
+            askEscapeHtml(askT(
+                "Answer even when retrieval scores are below the minimum threshold.",
+                "Rispondi anche se i punteggi di recupero sono sotto soglia.")) +
+            "'>" +
+            "<input type='checkbox' id='forceAnswer' name='forceAnswer' value='1'" + forceChecked + ">" +
+            "<span class='switch' aria-hidden='true'></span>" +
+            "<span>" + askEscapeHtml(askT("Force answer", "Forza risposta")) + "</span></label>";
+    }
+
+    var busyClass = "busy";
+    if (not (toolsEnabled and session.chatOnly != true)) {
+        busyClass = "busy ready";
+    }
+    // Ask button first in DOM (HttpServer AJAX disables the first submit control).
+    // CSS order keeps Clear visually to the left. Clear uses form= (no nested forms).
+    html = html + "<p class='" + busyClass + "'>" + askEscapeHtml(statusHint) + "</p>" +
+        "<div class='actions'>" +
+        "<button type='submit'>" + askEscapeHtml(submitLabel) + "</button>" +
+        "<button type='submit' class='ghost' form='ask-clear-form'>" +
+        askEscapeHtml(askT("Clear", "Cancella")) + "</button>" +
+        "</div></div></form>" +
+        "<form method='post' action='/clear' class='clear-form' id='ask-clear-form'>" +
+        askHiddenConvField() +
+        "</form></section>";
+
+    return html;
+}
+
+function askPanelFragment() {
+    return componentFragment("ask-panel", askRenderPanelHtml());
+}
+
+// Scroll + SSE live progress. Scripts inside fragment bodies do not run via innerHTML.
+// #ask-live-dock stays in #ask-live-home (outside #ask-panel) so panel fragment
+// replace cannot destroy it. While visible it is position:fixed just above the
+// sticky composer — mounting inside the composer hid rounds on tall phone layouts.
+function askPageClientScriptHead() {
+    return "<script>(function(){" +
+        "var es=null;" +
+        "var liveClosing=false;" +
+        "var askConvId='" + askEscapeHtml(askConvScope()) + "';" +
+        "var askLiveChannel='" + askEscapeHtml(askLiveChannel()) + "';" +
+        "var liveLabel='" + askEscapeHtml(askT("Live", "Live")) + "';" +
+        "var stopLabel='" + askEscapeHtml(askT("Stop", "Ferma")) + "';" +
+        "var stoppingLabel='" + askEscapeHtml(askT("Stopping…", "Interruzione…")) + "';" +
+        "var askStartedAt=null;" +
+        "var roundStartedAt=null;" +
+        "var lastRound=null;" +
+        "var lastMsg='';" +
+        "var timerId=null;" +
+        "var dockPosBound=false;" +
+        "function formatElapsed(ms){" +
+        "var s=Math.max(0,Math.floor(ms/1000));" +
+        "var m=Math.floor(s/60);" +
+        "s=s%60;" +
+        "return m+':'+(s<10?'0':'')+s;" +
+        "}" +
+        "function scrollLatest(){" +
+        "var status=document.getElementById('ask-live-status');" +
+        "if(status){" +
+        "status.scrollIntoView({block:'nearest',behavior:'smooth'});" +
+        "return;" +
+        "}" +
+        "var thread=document.getElementById('thread');" +
+        "if(!thread){return;}" +
+        "var turns=thread.querySelectorAll('.turn');" +
+        "if(turns.length===0){return;}" +
+        "var last=turns[turns.length-1];" +
+        "if(last&&last.id){location.hash=last.id;}" +
+        "last.scrollIntoView({block:'nearest',behavior:'smooth'});" +
+        "}" +
+        "function closeNoteDialog(){" +
+        "var dlg=document.getElementById('ask-note-dialog');" +
+        "if(dlg){dlg.hidden=true;}" +
+        "}" +
+        "function openNoteDialog(slug){" +
+        "if(!slug){return;}" +
+        "var dlg=document.getElementById('ask-note-dialog');" +
+        "var title=document.getElementById('ask-note-title');" +
+        "var path=document.getElementById('ask-note-path');" +
+        "var body=document.getElementById('ask-note-body');" +
+        "if(!dlg||!title||!body){return;}" +
+        "title.textContent=slug;" +
+        "if(path){path.textContent='notes/'+slug+'.md';}" +
+        "body.textContent='…';" +
+        "dlg.hidden=false;" +
+        "var url='/note?c='+encodeURIComponent(askConvId)+'&slug='+encodeURIComponent(slug);" +
+        "fetch(url,{credentials:'same-origin'}).then(function(res){" +
+        "return res.json();" +
+        "}).then(function(data){" +
+        "if(!data||data.ok===false){" +
+        "body.textContent=(data&&data.error)?data.error:'Note not found.';" +
+        "return;" +
+        "}" +
+        "title.textContent=data.title||slug;" +
+        "if(path){path.textContent=data.path||('');}" +
+        "body.textContent=data.body||'';" +
+        "}).catch(function(){" +
+        "body.textContent='Note preview failed.';" +
+        "});" +
+        "}" +
+        "function progressMessage(p){" +
+        "if(!p){return '';}" +
+        "if(p.phase==='tool_calls'&&p.tools&&p.tools.length){" +
+        "try{return 'Tools: '+(Array.isArray(p.tools)?p.tools.join(', '):String(p.tools));}" +
+        "catch(err){return 'Tools…';}" +
+        "}" +
+        "if(p.phase==='tool_done'&&p.tool){" +
+        "return (p.ok===false?'Failed: ':'Done: ')+p.tool;" +
+        "}" +
+        "return p.message||'';" +
+        "}" +
+        "function roundLabel(){" +
+        "if(lastRound==null){return '';}" +
+        "var bit='Round '+lastRound;" +
+        "if(roundStartedAt){bit+=' '+formatElapsed(Date.now()-roundStartedAt);}" +
+        "return bit;" +
+        "}" +
+        "function paintTimers(){" +
+        "var total=askStartedAt?formatElapsed(Date.now()-askStartedAt):'0:00';" +
+        "var roundBit=roundLabel();" +
+        "var bodyText=(roundBit?(roundBit+' · '):'')+(lastMsg||'');" +
+        "var dock=document.getElementById('ask-live-dock');" +
+        "if(dock){" +
+        "var t=dock.querySelector('.live-timer');" +
+        "if(t){t.textContent=total;}" +
+        "var body=dock.querySelector('.live-dock-body');" +
+        "if(body){body.textContent=bodyText;}" +
+        "}" +
+        "var status=document.getElementById('ask-live-status');" +
+        "if(status){status.textContent=total+(bodyText?' · '+bodyText:'');}" +
+        "}" +
+        "function startLiveTimer(){" +
+        "if(!askStartedAt){askStartedAt=Date.now();}" +
+        "if(!roundStartedAt){roundStartedAt=askStartedAt;}" +
+        "if(timerId){return;}" +
+        "paintTimers();" +
+        "timerId=setInterval(paintTimers,1000);" +
+        "}" +
+        "function stopLiveTimer(){" +
+        "if(timerId){clearInterval(timerId);timerId=null;}" +
+        "askStartedAt=null;" +
+        "roundStartedAt=null;" +
+        "lastRound=null;" +
+        "lastMsg='';" +
+        "}" +
+        "function ensureLiveDock(){" +
+        "var dock=document.getElementById('ask-live-dock');" +
+        "if(dock){return dock;}" +
+        "var home=document.getElementById('ask-live-home');" +
+        "if(!home){return null;}" +
+        "dock=document.createElement('div');" +
+        "dock.id='ask-live-dock';" +
+        "dock.className='live-dock';" +
+        "dock.hidden=true;" +
+        "dock.setAttribute('role','status');" +
+        "dock.setAttribute('aria-live','polite');" +
+        "dock.innerHTML='<span class=\"live-round\"></span><span class=\"live-timer\">0:00</span><span class=\"live-dock-body\"></span><button type=\"button\" class=\"live-dock-stop\" data-ask-stop=\"1\"></button><pre id=\"ask-live-draft\" class=\"live-dock-draft\" hidden></pre>';" +
+        "var label=dock.querySelector('.live-round');" +
+        "if(label){label.textContent=liveLabel;}" +
+        "var stopBtn=dock.querySelector('[data-ask-stop]');" +
+        "if(stopBtn){stopBtn.textContent=stopLabel;}" +
+        "home.appendChild(dock);" +
+        "return dock;" +
+        "}" +
+        "function syncLiveDockPosition(){" +
+        "var dock=document.getElementById('ask-live-dock');" +
+        "if(!dock||dock.hidden){return;}" +
+        "var home=document.getElementById('ask-live-home');" +
+        "if(home&&dock.parentNode!==home){home.appendChild(dock);}" +
+        "dock.classList.add('is-floating');" +
+        "var gap=8;" +
+        "var composer=document.querySelector('#ask-panel .composer');" +
+        "var bottom=gap;" +
+        "if(composer){" +
+        "var rect=composer.getBoundingClientRect();" +
+        "bottom=Math.max(gap,Math.round(window.innerHeight-rect.top)+gap);" +
+        "}" +
+        "dock.style.bottom=bottom+'px';" +
+        "}" +
+        "function bindLiveDockPosition(){" +
+        "if(dockPosBound){return;}" +
+        "dockPosBound=true;" +
+        "var sync=function(){syncLiveDockPosition();};" +
+        "window.addEventListener('resize',sync);" +
+        "window.addEventListener('scroll',sync,{passive:true});" +
+        "try{" +
+        "if(window.visualViewport){" +
+        "window.visualViewport.addEventListener('resize',sync);" +
+        "window.visualViewport.addEventListener('scroll',sync);" +
+        "}" +
+        "}catch(vvErr){}" +
+        "}" +
+        "function placeLiveDock(visible){" +
+        "var dock=ensureLiveDock();" +
+        "var home=document.getElementById('ask-live-home');" +
+        "if(!dock){return null;}" +
+        "if(home&&dock.parentNode!==home){home.appendChild(dock);}" +
+        "if(!visible){" +
+        "dock.classList.remove('is-floating');" +
+        "dock.style.bottom='';" +
+        "return dock;" +
+        "}" +
+        "bindLiveDockPosition();" +
+        "syncLiveDockPosition();" +
+        "return dock;" +
+        "}" +
+        "function showLive(text,visible){" +
+        "var dock=placeLiveDock(visible);" +
+        "if(visible){" +
+        "if(text){lastMsg=text;}" +
+        "startLiveTimer();" +
+        "}else{" +
+        "stopLiveTimer();" +
+        "}" +
+        "if(dock){" +
+        "dock.hidden=!visible;" +
+        "if(visible){" +
+        "paintTimers();" +
+        "syncLiveDockPosition();" +
+        "}else{" +
+        "dock.classList.remove('is-floating');" +
+        "dock.style.bottom='';" +
+        "var body=dock.querySelector('.live-dock-body');" +
+        "if(body){body.textContent='';}" +
+        "var t=dock.querySelector('.live-timer');" +
+        "if(t){t.textContent='0:00';}" +
+        "}" +
+        "}" +
+        "var status=document.getElementById('ask-live-status');" +
+        "if(status){" +
+        "if(!visible){status.textContent='';}" +
+        "else{paintTimers();}" +
+        "}" +
+        "}" +
+        "function onProgressPayload(payload){" +
+        "if(!payload){return;}" +
+        "if(!payload.phase&&payload.round==null){return;}" +
+        "var done=payload.phase==='done';" +
+        "var roundChanged=false;" +
+        "if(payload.phase==='round_start'||(payload.round!=null&&payload.round!==lastRound)){" +
+        "if(payload.round!=null){" +
+        "lastRound=payload.round;" +
+        "roundStartedAt=Date.now();" +
+        "roundChanged=true;" +
+        "}" +
+        "}" +
+        "var msg=progressMessage(payload);" +
+        // Still refresh the dock on round-only events (empty message).
+        "if(payload.phase==='draft'&&payload.text!=null){" +
+        "var draft=document.getElementById('ask-live-draft');" +
+        "if(draft){draft.hidden=false;draft.textContent=String(payload.text);}" +
+        "showLive(lastMsg||roundLabel()||'…',true);" +
+        "return;" +
+        "}" +
+        "if(done){" +
+        "var draftDone=document.getElementById('ask-live-draft');" +
+        "if(draftDone){draftDone.hidden=true;draftDone.textContent='';}" +
+        "}" +
+        "if(msg){lastMsg=msg;}" +
+        "showLive(lastMsg||roundLabel()||'…',!done);" +
+        "if(done){setTimeout(function(){showLive('',false);},1200);}" +
+        "}" +
+        "function disconnectLive(){" +
+        "liveClosing=true;" +
+        "if(es){try{es.close();}catch(e){} es=null;}" +
+        "stopLiveTimer();" +
+        "}";
+}
+
+function askPageClientScriptTail() {
+    // SSE ask-panel replaces #ask-panel (new <form> nodes). Native POST /ask
+    // would navigate to the fragment body: unstyled page, no second answer.
+    // HttpServer binds submit on document; still poke __maldaInitAjaxHelper.
+    return "function applyAskPanel(payload){" +
+        "var html=payload&&payload.html!=null?String(payload.html):'';" +
+        "var panel=document.getElementById('ask-panel');" +
+        "if(!panel||!html){return;}" +
+        "window.__askLivePanel=true;" +
+        "panel.innerHTML=html;" +
+        "if(window.__maldaInitAjaxHelper){try{window.__maldaInitAjaxHelper();}catch(ajaxErr){}}" +
+        "showLive('',false);" +
+        "syncAskModeUi();" +
+        "applyComposerFold(false);" +
+        "scrollLatest();" +
+        "}" +
+        "function connectLive(){" +
+        "liveClosing=false;" +
+        "if(es){try{es.close();}catch(e){}}" +
+        "es=new EventSource('/ask/live?channel='+encodeURIComponent(askLiveChannel));" +
+        "es.onmessage=function(evt){" +
+        "try{" +
+        "var data=JSON.parse(evt.data);" +
+        "if(!data){return;}" +
+        "if(data.type==='connected'||data.type==='heartbeat'){return;}" +
+        "var payload=data.payload?data.payload:data;" +
+        "if(data.type==='componentLiveEvent'&&data.event==='ask-panel'){applyAskPanel(payload);return;}" +
+        "if(data.type==='componentLiveEvent'&&data.event&&data.event!=='ask-progress'){return;}" +
+        "onProgressPayload(payload);" +
+        "}catch(err){}" +
+        "};" +
+        "es.onerror=function(){" +
+        // Avoid reconnect storms while navigating away (lang switch / unload).
+        "if(liveClosing){try{es&&es.close();}catch(e){} es=null;}" +
+        "};" +
+        "}" +
+        "function isNarrowComposer(){" +
+        "return window.matchMedia&&window.matchMedia('(max-width:640px)').matches;" +
+        "}" +
+        "function readComposerFolded(){" +
+        "try{return sessionStorage.getItem('malda-ask-composer-folded')==='1';}catch(e){return false;}" +
+        "}" +
+        "function writeComposerFolded(v){" +
+        "try{sessionStorage.setItem('malda-ask-composer-folded',v?'1':'0');}catch(e){}" +
+        "}" +
+        "function applyComposerFold(focus){" +
+        "var composer=document.querySelector('#ask-panel .composer');" +
+        "if(!composer){return;}" +
+        "var btn=composer.querySelector('[data-ask-composer-fold]');" +
+        "var hasTurns=!!document.querySelector('#thread .turn');" +
+        "var folded=hasTurns&&isNarrowComposer()&&readComposerFolded();" +
+        "composer.classList.toggle('is-folded',folded);" +
+        "if(btn){" +
+        "btn.hidden=!hasTurns;" +
+        "var hide=btn.getAttribute('data-label-hide')||'Hide';" +
+        "var show=btn.getAttribute('data-label-show')||'Ask';" +
+        "btn.setAttribute('aria-expanded',folded?'false':'true');" +
+        "btn.textContent=folded?show:hide;" +
+        "}" +
+        "var ta=document.getElementById('question');" +
+        "if(folded){" +
+        "if(ta){try{ta.blur();}catch(err){}}" +
+        "}else if(focus&&ta){ta.focus();}" +
+        "syncLiveDockPosition();" +
+        "}" +
+        "function setComposerFolded(v,focus){" +
+        "writeComposerFolded(!!v);" +
+        "applyComposerFold(!!focus);" +
+        "}" +
+        "function fillExample(text){" +
+        "var ta=document.getElementById('question');" +
+        "if(!ta||!text){return;}" +
+        "setComposerFolded(false,false);" +
+        "ta.value=text;" +
+        "ta.focus();" +
+        "try{ta.setSelectionRange(text.length,text.length);}catch(err){}" +
+        "}" +
+        "function navigateLang(href){" +
+        "if(!href){return;}" +
+        // Close SSE before full navigation — an open event-stream can stall
+        // the next document request on HttpListener (browser appears to hang).
+        "disconnectLive();" +
+        "setTimeout(function(){window.location.assign(href);},50);" +
+        "}" +
+        "function convUrl(extra){" +
+        "var q='c='+encodeURIComponent(askConvId||'');" +
+        "if(extra){q+='&'+extra;}" +
+        "return '/?'+q;" +
+        "}" +
+        "function syncAskModeUi(){" +
+        "var form=document.getElementById('ask-form');" +
+        "if(!form){return;}" +
+        "var gen=form.querySelector('input[name=askMode][value=generate]');" +
+        "var isGen=!!(gen&&gen.checked);" +
+        "var ta=document.getElementById('question');" +
+        "if(ta){" +
+        "var ph=isGen?(ta.getAttribute('data-ph-generate')||''):(ta.getAttribute('data-ph-ask')||'');" +
+        "if(ph){ta.placeholder=ph;}" +
+        "}" +
+        "var btn=form.querySelector('.actions button[type=submit]');" +
+        "if(btn){" +
+        "var lab=isGen?(form.getAttribute('data-btn-generate')||''):(form.getAttribute('data-btn-ask')||'');" +
+        "if(lab){btn.textContent=lab;}" +
+        "}" +
+        "var askEx=document.querySelector('.examples-ask');" +
+        "var genEx=document.querySelector('.examples-generate');" +
+        "if(askEx){askEx.hidden=isGen;}" +
+        "if(genEx){genEx.hidden=!isGen;}" +
+        "}" +
+        "function bind(){" +
+        "var panel=document.getElementById('ask-panel');" +
+        "if(panel&&panel.dataset.askScrollBound!=='1'){" +
+        "panel.dataset.askScrollBound='1';" +
+        "new MutationObserver(function(){" +
+        // Dock lives outside #ask-panel; keep it pinned above the new composer.
+        "applyComposerFold(false);" +
+        "var dock=document.getElementById('ask-live-dock');" +
+        "if(dock&&!dock.hidden){" +
+        "syncLiveDockPosition();" +
+        "paintTimers();" +
+        "}" +
+        "scrollLatest();" +
+        "}).observe(panel,{childList:true});" +
+        "}" +
+        "if(document.documentElement.dataset.askNavBound!=='1'){" +
+        "document.documentElement.dataset.askNavBound='1';" +
+        "document.addEventListener('click',function(e){" +
+        "var t=e.target;" +
+        "if(!t||!t.closest){return;}" +
+        "var noteLink=t.closest('[data-ask-note]');" +
+        "if(noteLink){" +
+        "e.preventDefault();" +
+        "openNoteDialog(noteLink.getAttribute('data-ask-note')||'');" +
+        "return;" +
+        "}" +
+        "if(t.closest('[data-ask-note-close]')){" +
+        "e.preventDefault();" +
+        "closeNoteDialog();" +
+        "return;" +
+        "}" +
+        "var stop=t.closest('[data-ask-stop]');" +
+        "if(stop){" +
+        "e.preventDefault();" +
+        "if(stop.disabled){return;}" +
+        "stop.disabled=true;" +
+        "lastMsg=stoppingLabel||'Stopping…';" +
+        "paintTimers();" +
+        "fetch('/ask/stop',{method:'POST',credentials:'same-origin'," +
+        "headers:{'Content-Type':'application/x-www-form-urlencoded'}," +
+        "body:'c='+encodeURIComponent(askConvId||'')}).catch(function(){stop.disabled=false;});" +
+        "return;" +
+        "}" +
+        "var fold=t.closest('[data-ask-composer-fold]');" +
+        "if(fold){" +
+        "e.preventDefault();" +
+        "var composer=fold.closest('.composer');" +
+        "var folded=composer&&composer.classList.contains('is-folded');" +
+        "setComposerFolded(!folded,folded);" +
+        "return;" +
+        "}" +
+        "var lang=t.closest('a[data-ask-lang]');" +
+        "if(lang){" +
+        "e.preventDefault();" +
+        "navigateLang(lang.getAttribute('href')||'');" +
+        "return;" +
+        "}" +
+        "var theme=t.closest('a[data-ask-theme]');" +
+        "if(theme){" +
+        "e.preventDefault();" +
+        "navigateLang(theme.getAttribute('href')||'');" +
+        "return;" +
+        "}" +
+        "var btn=t.closest('[data-ask-example]');" +
+        "if(btn){" +
+        "e.preventDefault();" +
+        "fillExample(btn.getAttribute('data-ask-example')||'');" +
+        "return;" +
+        "}" +
+        // Close tag combo when clicking outside (keeps sticky composer compact).
+        "var picker=document.querySelector('#ask-panel details.tag-picker[open]');" +
+        "if(picker&&!picker.contains(t)){picker.open=false;}" +
+        "},true);" +
+        "document.addEventListener('change',function(e){" +
+        "var t=e.target;" +
+        "if(t&&t.name==='askMode'){syncAskModeUi();return;}" +
+        "if(!t||t.name!=='tags'){return;}" +
+        "var picker=t.closest('details.tag-picker');" +
+        "if(!picker){return;}" +
+        "var label=picker.querySelector('[data-ask-tag-label]');" +
+        "if(!label){return;}" +
+        "function esc(s){" +
+        "return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;')" +
+        ".replace(/>/g,'&gt;').replace(/\"/g,'&quot;');" +
+        "}" +
+        "var boxes=picker.querySelectorAll(\"input[name='tags']\");" +
+        "var names=[];" +
+        "for(var i=0;i<boxes.length;i++){" +
+        "if(boxes[i].checked){names.push(boxes[i].value||'');}" +
+        "}" +
+        "var isIt=(document.documentElement.lang||'').toLowerCase().indexOf('it')===0;" +
+        "if(names.length===0){" +
+        "label.innerHTML=\"<span class='muted'>\"+(isIt?'Filtra per tag':'Filter by tag')+\"</span>\";" +
+        "return;" +
+        "}" +
+        "var shown=names.slice(0,2).map(esc);" +
+        "var extra=names.length>shown.length?' +'+(names.length-shown.length):'';" +
+        "var title=isIt?'Tag':'Tags';" +
+        "label.innerHTML='<strong>'+title+' ('+names.length+')</strong> · '+" +
+        "shown.join(', ')+extra;" +
+        "});" +
+        "window.addEventListener('resize',function(){applyComposerFold(false);});" +
+        "document.addEventListener('focusin',function(e){" +
+        "var composer=document.querySelector('#ask-panel .composer.is-folded');" +
+        "if(!composer){return;}" +
+        "var ta=document.getElementById('question');" +
+        "if(ta&&e.target===ta){try{ta.blur();}catch(err){}}" +
+        "},true);" +
+        "window.addEventListener('pagehide',disconnectLive);" +
+        "window.addEventListener('beforeunload',disconnectLive);" +
+        "document.addEventListener('keydown',function(e){" +
+        "if(e.key==='Escape'){closeNoteDialog();}" +
+        "});" +
+        "}" +
+        "document.addEventListener('submit',function(e){" +
+        "var form=e.target;" +
+        "if(!form||!form.action){return;}" +
+        "if(String(form.action).indexOf('/ask')<0){return;}" +
+        "if(String(form.action).indexOf('/ask/live')>=0){return;}" +
+        "var openPicker=document.querySelector('#ask-panel details.tag-picker[open]');" +
+        "if(openPicker){openPicker.open=false;}" +
+        "if(isNarrowComposer()){setComposerFolded(true,false);}" +
+        "window.__askLivePanel=false;" +
+        "var stopBtn=document.querySelector('[data-ask-stop]');" +
+        "if(stopBtn){stopBtn.disabled=false;}" +
+        "lastRound=null;" +
+        "roundStartedAt=null;" +
+        "askStartedAt=null;" +
+        "showLive('Starting…',true);" +
+        "},true);" +
+        "connectLive();" +
+        "scrollLatest();" +
+        "syncAskModeUi();" +
+        "applyComposerFold(false);" +
+        "}" +
+        "if(document.readyState==='loading'){" +
+        "document.addEventListener('DOMContentLoaded',bind);" +
+        "}else{bind();}" +
+        "document.addEventListener('click',function(e){var t=e.target;if(t){if(t.closest){if(t.closest('[data-ask-source]')){e.stopImmediatePropagation();}}}},true);" +
+        "var _od=document.getElementById('ask-note-dialog');var _oo=document.getElementById('ask-note-orig');var _ol=document.getElementById('ask-note-orig-link');if(_od){new MutationObserver(function(){if(_oo){if(_od.hidden===false){_oo.hidden=true;}}}).observe(_od,{attributes:true,attributeFilter:['hidden']});}" +
+        "var _f=window.fetch;window.fetch=function(url,opts){var p=_f.apply(this,arguments);var u=String(url);if(u.indexOf('/note?')>=0){return p.then(function(res){res.clone().json().then(function(data){if(_oo){if(_ol){if(data){if(data.originalHref){_ol.href=data.originalHref;_oo.hidden=false;}else{_oo.hidden=true;}}}}}).catch(function(){});return res;});}if(u.indexOf('/ask')>=0&&u.indexOf('/ask/live')<0){return p.then(function(res){if(!window.__askLivePanel){return res;}var panel=document.getElementById('ask-panel');var html=panel?panel.innerHTML:'';return new Response(html,{status:200,headers:{'X-Malda-Fragment':'true','X-Malda-Fragment-Target':'ask-panel'}});});}return p;};" +
+        "})();</script>";
+}
+
+function askPageClientScript() {
+    return askPageClientScriptHead() + askPageClientScriptTail();
+}
+
+function askRenderPage() {
+    var lang = askGetLang();
+    var session = askGetSession();
+    var title = askAsText(session.title);
+    if (title == "") {
+        title = askAsText(ASK_PAGE_TITLE);
+    }
+    if (title == "") {
+        title = askProductName();
+    }
+    var poweredBy = askAsText(ASK_POWERED_BY);
+    var poweredByUrl = askAsText(ASK_POWERED_BY_URL);
+    var logoSrc = askResolveLogoSrc();
+    var logoRightSrc = askResolveLogoRightSrc();
+    var theme = askGetTheme();
+    // One toggle each: label = current; href switches to the other.
+    var nextLang = "it";
+    var langLabel = "EN";
+    if (lang == "it") {
+        nextLang = "en";
+        langLabel = "IT";
+    }
+    var nextTheme = "dark";
+    var themeLabel = askT("Light", "Chiaro");
+    if (theme == "dark") {
+        nextTheme = "light";
+        themeLabel = askT("Dark", "Scuro");
+    }
+
+    var mainClass = "";
+    if (logoSrc != "" or logoRightSrc != "") {
+        mainClass = " class='has-logo'";
+    }
+    var html = "<!DOCTYPE html><html lang='" + lang + "' data-theme='" + theme + "'><head>" +
+        "<meta charset='utf-8'>" +
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>" +
+        "<title>" + askEscapeHtml(title) + "</title>" +
+        askPageStyles() +
+        "</head><body><main" + mainClass + ">";
+
+    var brandClass = "brand";
+    if (logoSrc != "") {
+        brandClass = "brand has-left-logo";
+    }
+    html = html + "<header class='sticky-header'><div class='sticky-header-inner'>" +
+        "<div class='" + brandClass + "'>";
+    if (logoSrc != "") {
+        // Same grid row as title + right logo → shared vertical centering.
+        html = html + "<img class='logo' src='" + askEscapeHtml(logoSrc) +
+            "' alt=''>";
+    }
+    html = html + "<div class='brand-title-row'>" +
+        "<h1>" + askEscapeHtml(title) + "</h1>";
+    if (logoRightSrc != "") {
+        html = html + "<img class='logo-right' src='" + askEscapeHtml(logoRightSrc) +
+            "' alt=''>";
+    }
+    html = html + "</div>";
+    if (poweredBy != "") {
+        if (poweredByUrl != "") {
+            html = html + "<p class='powered-by'><a href='" + askEscapeHtml(poweredByUrl) +
+                "' target='_blank' rel='noopener noreferrer'>" +
+                askEscapeHtml(poweredBy) + "</a></p>";
+        } else {
+            html = html + "<p class='powered-by'>" + askEscapeHtml(poweredBy) + "</p>";
+        }
+    }
+    html = html + "</div>" +
+        "<div class='header-actions'>" +
+        "<nav class='lang' aria-label='" +
+        askEscapeHtml(askT("Language and theme", "Lingua e tema")) + "'>" +
+        "<a class='active' href='/?" + askEscapeHtml(askConvQuery("lang=" + nextLang)) +
+        "' hreflang='" + nextLang + "' data-ask-lang='" + lang + "' title='" +
+        askEscapeHtml(askT("Switch language", "Cambia lingua")) + "'>" +
+        langLabel + "</a>" +
+        "<a class='active' href='/?" + askEscapeHtml(askConvQuery("theme=" + nextTheme)) +
+        "' data-ask-theme='" + theme + "' title='" +
+        askEscapeHtml(askT("Switch theme", "Cambia tema")) + "'>" +
+        askEscapeHtml(themeLabel) + "</a>" +
+        "</nav>" +
+        "<a class='new-conv' href='/?" + askEscapeHtml("c=" + askMintConvId()) + "'>" +
+        askEscapeHtml(askT("New conversation", "Nuova conversazione")) + "</a>";
+    if (ASK_CURRENT_IS_ADMIN) {
+        html = html +
+            "<a class='new-conv' href='/admin/users'>" +
+            askEscapeHtml(askT("Admin", "Admin")) + "</a>" +
+            "<a class='new-conv' href='/admin/upload'>" +
+            askEscapeHtml(askT("Upload", "Upload")) + "</a>";
+    }
+    if (ASK_AUTH_ENABLED) {
+        html = html +
+            "<a class='new-conv' href='/logout'>" +
+            askEscapeHtml(askT("Log out", "Esci")) + "</a>";
+    }
+    html = html + "</div></div></header>";
+
+    var subtitle = askAsText(session.subtitle);
+    html = html + "<div class='meta-bar'>" +
+        "<span>" + askEscapeHtml(askT("Notes", "Note")) + " <strong>" +
+        askEscapeHtml(askMetaCount(session.noteCount)) + "</strong></span>" +
+        "<span class='dot' aria-hidden='true'>·</span>" +
+        "<span>" + askEscapeHtml(askT("Themes", "Temi")) + " <strong>" +
+        askEscapeHtml(askMetaCount(session.topicCount)) + "</strong></span>" +
+        "<span class='dot' aria-hidden='true'>·</span>" +
+        "<span>" + askEscapeHtml(askT("from", "da")) +
+        " <strong>" + askEscapeHtml(askAsText(session.sourceFolder)) + "</strong></span>" +
+        "<span class='dot' aria-hidden='true'>·</span>" +
+        "<span>" + askEscapeHtml(askT("Retrieval", "Recupero")) + " <strong>" +
+        askEscapeHtml(askAsText(session.retrieval)) + "</strong></span>" +
+        "<span class='dot' aria-hidden='true'>·</span>" +
+        "<span>LLM <strong>" + askEscapeHtml(askAsText(session.llm)) + "</strong></span>";
+    if (subtitle != "") {
+        html = html + "<div class='meta-sub'>" + askEscapeHtml(subtitle) + "</div>";
+    }
+    html = html + "</div>";
+
+    // Shelf outside #ask-panel so fragment replace cannot destroy live progress.
+    // While live, client JS floats the dock fixed above the sticky composer.
+    html = html + "<div id='ask-live-home'>" +
+        "<div id='ask-live-dock' class='live-dock' hidden role='status' aria-live='polite'>" +
+        "<span class='live-round'>" + askEscapeHtml(askT("Live", "Live")) +
+        "</span><span class='live-timer'>0:00</span>" +
+        "<span class='live-dock-body'></span>" +
+        "<button type='button' class='live-dock-stop' data-ask-stop='1'>" +
+        askEscapeHtml(askT("Stop", "Ferma")) + "</button>" +
+        "<pre id='ask-live-draft' class='live-dock-draft' hidden></pre></div></div>";
+    html = html + "<div id='ask-note-dialog' hidden>" +
+        "<div class='note-dialog-backdrop' data-ask-note-close='1'></div>" +
+        "<div class='note-dialog' role='dialog' aria-modal='true' aria-labelledby='ask-note-title'>" +
+        "<button type='button' class='ghost note-dialog-close' data-ask-note-close='1'>" +
+        askEscapeHtml(askT("Close", "Chiudi")) + "</button>" +
+        "<h2 id='ask-note-title'></h2><p class='path' id='ask-note-path'></p><p class='note-orig' id='ask-note-orig' hidden><a id='ask-note-orig-link' target='_blank' rel='noopener' data-ask-source='1'>" +
+        askEscapeHtml(askT("Original", "Originale")) + "</a></p><pre class='note-dialog-body' id='ask-note-body'></pre></div></div>";
+
+    html = html + "<div id='ask-panel'>" + askRenderPanelHtml() + "</div>";
+    html = html + askPageClientScript();
+    html = html + "</main></body></html>";
+    return html;
+}
+
+@PAGE("/")
+function askUiHome(queryParams, response, cookies, req) {
+    var id = askBeginRequest(queryParams, null, cookies, response, req);
+    var hasC = askNormalizeConvId(queryParams?["c"] ?? "") != "";
+    if (not hasC) {
+        var redirect = "/?c=" + id;
+        if (queryParams?["lang"] != null) {
+            redirect = redirect + "&lang=" + askAsText(queryParams["lang"]);
+        }
+        if (queryParams?["theme"] != null) {
+            redirect = redirect + "&theme=" + askAsText(queryParams["theme"]);
+        }
+        return RedirectTo(redirect);
+    }
+    if (queryParams?["lang"] != null) {
+        askSetLang(queryParams["lang"]);
+    }
+    if (queryParams?["theme"] != null) {
+        askSetTheme(queryParams["theme"]);
+        askSetThemeCookie(response, askGetTheme());
+    }
+    // Bookmark / no-JS fallback for clear (AJAX path uses POST /clear).
+    if (queryParams?["clear"] != null) {
+        askClearHistory();
+        askAudit("clear", req, {});
+        return RedirectTo("/?c=" + id);
+    }
+    return askRenderPage();
+}
+
+function askStoppedTurn(question) {
+    return {
+        "question": question,
+        "answer": "",
+        "sources": [],
+        "error": askT("Stopped.", "Interrotto."),
+        "pending": false,
+        "stopped": true,
+        "generated": askGetAskMode() == "generate"
+    };
+}
+
+function askIsTurnCancelRequested() {
+    return ui.state(ASK_STORE, "turnCancel", false, askActiveHistoryScope()) == true;
+}
+
+function askClearTurnCancel() {
+    ui.setState(ASK_STORE, "turnCancel", false, askActiveHistoryScope());
+}
+
+function askRequestTurnStop() {
+    ui.setState(ASK_STORE, "turnCancel", true, askActiveHistoryScope());
+    cancelThink(askLiveChannel());
+}
+
+function askConsumePendingStop() {
+    // Console hosts poll this to stop the HTTP server (Ctrl+C still works).
+    // The ASK web Stop button cancels the in-flight turn via /ask/stop, not this.
+    var pending = ui.state(ASK_STORE, "pendingStop", false, ASK_SESSION_ID);
+    if (pending == true) {
+        ui.setState(ASK_STORE, "pendingStop", false, ASK_SESSION_ID);
+        return true;
+    }
+    return false;
+}
+
+function askReplaceLastTurn(turn) {
+    // Rebuild + setState so the completed answer is what the panel fragment shows.
+    var history = askGetHistory();
+    if (history.length == 0) {
+        askAppendTurn(turn);
+        return;
+    }
+    var next = [];
+    var i = 0;
+    var last = history.length - 1;
+    while (i < last) {
+        next.append(history[i]);
+        i = i + 1;
+    }
+    next.append(turn);
+    askSetHistory(next);
+}
+
+@ACTION("/ask")
+function askUiSubmit(body, response, cookies, req) {
+    askBeginRequest(null, body, cookies, response, req);
+    var liveChannel = askLiveChannel();
+    var question = str.trim(askAsText(body.question));
+    askSetFlashError("");
+    askApplyToolsFromBody(body);
+    askApplyTagFilterFromBody(body);
+    askApplyForceAnswerFromBody(body);
+    askApplyAskModeFromBody(body);
+
+    if (question == "") {
+        if (askGetAskMode() == "generate") {
+            askSetFlashError(askT("Describe the document to generate.", "Descrivi il documento da generare."));
+        } else {
+            askSetFlashError(askT("Enter a question.", "Inserisci una domanda."));
+        }
+        return askPanelFragment();
+    }
+
+    // Visible immediately if the user refreshes while the LLM is still running.
+    askAppendTurn({
+        "question": question,
+        "answer": "",
+        "sources": [],
+        "error": "",
+        "pending": true,
+        "generated": askGetAskMode() == "generate"
+    });
+    // Return the pending panel now; the LLM continues after the HTTP response.
+    response.fragment("ask-panel", askRenderPanelHtml());
+
+    // Per-user+conversation channel (AsyncLocal) so concurrent asks stay isolated.
+    askClearTurnCancel();
+    onAgentProgress(liveChannel);
+    try {
+        var startMsg = askT("Starting ask…", "Avvio domanda…");
+        if (askGetAskMode() == "generate") {
+            startMsg = askT("Starting document…", "Avvio documento…");
+            if (askGetToolsEnabled()) {
+                startMsg = askT("Starting document (tools on)…", "Avvio documento (tool attivi)…");
+            }
+        } else if (askGetToolsEnabled()) {
+            startMsg = askT("Starting ask (tools on)…", "Avvio domanda (tool attivi)…");
+        }
+        componentLiveEmit(liveChannel, {
+            "phase": "round_start",
+            "round": 0,
+            "message": startMsg
+        }, "ask-progress");
+        var turn = runAskTurn(question);
+        if (askIsTurnCancelRequested()) {
+            askClearTurnCancel();
+            if (turn == null or str.trim(askAsText(turn.answer)) == "") {
+                turn = askStoppedTurn(question);
+            }
+        }
+        if (turn == null) {
+            askReplaceLastTurn({
+                "question": question,
+                "answer": "",
+                "sources": [],
+                "error": askT("Ask failed.", "Domanda fallita."),
+                "pending": false
+            });
+            return;
+        }
+        turn.pending = false;
+        askReplaceLastTurn(turn);
+        var srcCount = 0;
+        if (turn.sources != null) {
+            srcCount = turn.sources.length;
+        }
+        askAudit("ask", req, {
+            "qLen": str.length(question),
+            "sources": srcCount,
+            "weak": turn.weakRetrieval == true,
+            "expanded": turn.retrievalExpanded == true,
+            "tags": askGetTagFilter(),
+            "mode": askGetAskMode(),
+            "generated": turn.generated == true,
+            "stopped": turn.stopped == true
+        });
+    } catch (e) {
+        if (askIsTurnCancelRequested() or str.indexOf(str.lower(askAsText(e)), "cancelled") >= 0) {
+            askClearTurnCancel();
+            askReplaceLastTurn(askStoppedTurn(question));
+        } else {
+            askReplaceLastTurn({
+                "question": question,
+                "answer": "",
+                "sources": [],
+                "error": askT("Ask failed: ", "Domanda fallita: ") + askAsText(e),
+                "pending": false
+            });
+        }
+    } finally {
+        clearAgentProgress();
+        componentLiveEmit(liveChannel, {
+            "phase": "replace",
+            "html": askRenderPanelHtml()
+        }, "ask-panel");
+    }
+}
+
+@POST("/ask/stop")
+function askUiStop(body, res, cookies, req) {
+    askBeginRequest(null, body, cookies, res, req);
+    askRequestTurnStop();
+    askAudit("stop", req, {});
+    return res.json({ "ok": true });
+}
+
+@ACTION("/clear")
+function askUiClear(body, response, cookies, req) {
+    askBeginRequest(null, body, cookies, response, req);
+    askClearHistory();
+    askAudit("clear", req, {});
+    return askPanelFragment();
+}
+
+@ACTION("/feedback")
+function askUiFeedback(body, response, cookies, req) {
+    askBeginRequest(null, body, cookies, response, req);
+    var vote = "";
+    var turnIndex = -1;
+    if (body != null) {
+        vote = str.lower(str.trim(askAsText(body.vote)));
+        turnIndex = toIntOrNull(askAsText(body.turnIndex));
+        if (turnIndex == null) {
+            turnIndex = -1;
+        }
+    }
+    if (vote != "up" and vote != "down") {
+        return askPanelFragment();
+    }
+    var history = askGetHistory();
+    var qSnippet = "";
+    if (turnIndex >= 0 and turnIndex < history.length) {
+        qSnippet = str.trim(askAsText(history[turnIndex].question));
+        if (str.length(qSnippet) > 120) {
+            qSnippet = str.substring(qSnippet, 0, 120);
+        }
+    }
+    askAudit("feedback", req, {
+        "vote": vote,
+        "turnIndex": turnIndex,
+        "qSnippet": qSnippet
+    });
+    askAppendJsonl(ASK_FEEDBACK_PATH, {
+        "ts": string(now()),
+        "sub": ASK_CURRENT_SUB,
+        "vote": vote,
+        "turnIndex": turnIndex,
+        "qSnippet": qSnippet,
+        "conv": askConvScope()
+    });
+    return askPanelFragment();
+}
+
+@LIVE("/ask/live")
+function askUiLive() {
+    return { "sse": true };
+}
+
+@GET("/generate/download")
+function askUiDownloadGenerated(req, res, queryParams, cookies) {
+    askBeginRequest(queryParams, null, cookies, res, req);
+    var fmt = "";
+    var turnIndex = -1;
+    if (queryParams != null) {
+        fmt = askAsText(queryParams["fmt"]);
+        turnIndex = toIntOrNull(askAsText(queryParams["turn"]));
+        if (turnIndex == null) {
+            turnIndex = -1;
+        }
+    }
+    var history = askGetHistory();
+    var turn = null;
+    if (turnIndex >= 0 and turnIndex < history.length) {
+        turn = history[turnIndex];
+    }
+    var built = askBuildGeneratedDownload(turn, fmt);
+    if (not built.ok) {
+        return res.status(404).text(askAsText(built.error));
+    }
+    res.header("Content-Disposition", "attachment; filename=\"" +
+        askAsText(built.filename) + "\"");
+    res.setContentType(askAsText(built.contentType));
+    askAudit("generate-download", req, {
+        "turn": turnIndex,
+        "fmt": askNormalizeDownloadFormat(fmt)
+    });
+    return res.send(built.body);
+}
+
+@GET("/health")
+function askUiHealth(req, res, queryParams) {
+    var ready = true;
+    if (queryParams != null and queryParams["ready"] != null) {
+        // askGetCatalog peeks — never ui.state(..., null) which would persist a
+        // null catalog after a shared-store miss.
+        var catalog = askGetCatalog();
+        ready = catalog != null;
+    }
+    return res.json({
+        "ok": true,
+        "ready": ready,
+        "service": "secondbrain-ask",
+        "auth": ASK_AUTH_ENABLED,
+        "product": askProductName(),
+        "version": ASK_SERVICE_VERSION
+    });
+}
+
+function askFindCatalogNote(slug) {
+    var s = askNormalizeCiteSlug(slug);
+    if (s == "") {
+        return null;
+    }
+    var catalog = askGetCatalog();
+    if (catalog == null or catalog.notes == null) {
+        return null;
+    }
+    var note = null;
+    foreach (var n in catalog.notes) {
+        if (askNormalizeCiteSlug(n.slug) == s) {
+            note = n;
+        }
+    }
+    return note;
+}
+
+function askCatalogSourceKey(note) {
+    if (note == null) {
+        return "";
+    }
+    var key = str.trim(askAsText(note.sourceKey));
+    if (key != "") {
+        return key;
+    }
+    var source = askAsText(note.source);
+    source = str.regexReplace(source, " \\(part \\d+ of \\d+\\)$", "");
+    source = str.regexReplace(source, " \\(parte \\d+ di \\d+\\)$", "");
+    return str.trim(source);
+}
+
+function askResolveOriginalSourcePath(sourceKey) {
+    var key = str.trim(askAsText(sourceKey));
+    if (key == "" or str.indexOf(key, "..") >= 0) {
+        return "";
+    }
+    var session = askGetSession();
+    var brainDir = str.trim(askAsText(session.brainDir));
+    if (brainDir == "" or str.startsWith(brainDir, "embed:")) {
+        return "";
+    }
+    var snap = io.pathJoin(brainDir, "sources");
+    var snapPath = io.pathJoin(snap, key);
+    if (io.isPathUnder(snap, snapPath) == true and io.hasFile(snapPath)) {
+        return snapPath;
+    }
+    var live = str.trim(askAsText(session.sourceFolder));
+    if (live != "" and io.hasDirectory(live)) {
+        var sameAsBrain = false;
+        try {
+            sameAsBrain = io.pathNormalize(live) == io.pathNormalize(brainDir);
+        } catch (normErr) {
+            sameAsBrain = false;
+        }
+        if (not sameAsBrain) {
+            var livePath = io.pathJoin(live, key);
+            if (io.isPathUnder(live, livePath) == true and io.hasFile(livePath)) {
+                return livePath;
+            }
+        }
+    }
+    return "";
+}
+
+function askOriginalSourceHref(slug) {
+    var s = askNormalizeCiteSlug(slug);
+    if (s == "") {
+        return "";
+    }
+    var note = askFindCatalogNote(s);
+    if (note == null) {
+        return "";
+    }
+    var path = askResolveOriginalSourcePath(askCatalogSourceKey(note));
+    if (path == "") {
+        return "";
+    }
+    return "/source?" + askConvQuery("slug=" + s);
+}
+
+function askSanitizeOriginalFilename(name) {
+    var filename = str.trim(askAsText(name));
+    filename = str.regexReplace(filename, "\\r", "");
+    filename = str.regexReplace(filename, "\\n", "");
+    filename = str.regexReplace(filename, "\"", "");
+    if (filename == "") {
+        return "source";
+    }
+    return filename;
+}
+
+function askReadOriginalSource(slug) {
+    var s = askNormalizeCiteSlug(slug);
+    if (s == "") {
+        return { "ok": false, "error": "Invalid slug." };
+    }
+    var note = askFindCatalogNote(s);
+    if (note == null) {
+        return { "ok": false, "error": "Note not in catalog." };
+    }
+    var path = askResolveOriginalSourcePath(askCatalogSourceKey(note));
+    if (path == "") {
+        return { "ok": false, "error": "Original file not found." };
+    }
+    var ext = str.lower(io.pathGetExtension(path));
+    var contentType = "application/octet-stream";
+    var disposition = "attachment";
+    var binary = false;
+    if (ext == ".pdf") {
+        contentType = "application/pdf";
+        disposition = "inline";
+        binary = true;
+    } else if (ext == ".html" or ext == ".htm") {
+        contentType = "text/html; charset=utf-8";
+        disposition = "inline";
+    } else if (ext == ".md") {
+        contentType = "text/markdown; charset=utf-8";
+        disposition = "inline";
+    } else if (ext == ".docx") {
+        contentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+        disposition = "attachment";
+        binary = true;
+    } else {
+        return { "ok": false, "error": "Unsupported original type." };
+    }
+    var body = "";
+    try {
+        if (binary) {
+            body = io.readFileBase64(path);
+        } else {
+            body = io.readFile(path);
+        }
+    } catch (readErr) {
+        return { "ok": false, "error": "Original file not found." };
+    }
+    return {
+        "ok": true,
+        "slug": s,
+        "path": path,
+        "filename": askSanitizeOriginalFilename(io.getFileName(path)),
+        "contentType": contentType,
+        "disposition": disposition,
+        "binary": binary,
+        "body": body
+    };
+}
+
+function askReadNotePreview(slug) {
+    var s = askNormalizeCiteSlug(slug);
+    if (s == "") {
+        return { "ok": false, "error": "Invalid slug." };
+    }
+    var note = askFindCatalogNote(s);
+    if (note == null) {
+        return { "ok": false, "error": "Note not in catalog." };
+    }
+    var session = askGetSession();
+    var brainDir = "";
+    if (session != null) {
+        brainDir = askAsText(session.brainDir);
+    }
+    var path = askAsText(note.path);
+    if (path == "") {
+        path = "notes/" + s + ".md";
+    }
+    var body = askAsText(note.summary);
+    if (brainDir != "") {
+        var abs = io.pathJoin(brainDir, path);
+        if (io.isPathUnder(brainDir, abs) == true and io.hasFile(abs)) {
+            try {
+                body = io.readFile(abs);
+            } catch (e) {
+                body = askAsText(note.summary);
+            }
+        }
+    }
+    return {
+        "ok": true,
+        "slug": s,
+        "title": askAsText(note.title),
+        "path": path,
+        "source": askAsText(note.source),
+        "originalHref": askOriginalSourceHref(s),
+        "body": body
+    };
+}
+
+@GET("/note")
+function askUiNotePreview(req, res, queryParams, cookies) {
+    askBeginRequest(queryParams, null, cookies, res, req);
+    var slug = "";
+    if (queryParams != null) {
+        slug = askAsText(queryParams["slug"]);
+    }
+    var preview = askReadNotePreview(slug);
+    return res.json(preview);
+}
+
+@GET("/source")
+function askUiOriginalSource(req, res, queryParams, cookies) {
+    askBeginRequest(queryParams, null, cookies, res, req);
+    var slug = "";
+    if (queryParams != null) {
+        slug = askAsText(queryParams["slug"]);
+    }
+    var original = askReadOriginalSource(slug);
+    if (not original.ok) {
+        askAudit("source", req, { "slug": slug, "ok": false });
+        return res.status(404).json({
+            "ok": false,
+            "error": askAsText(original.error)
+        });
+    }
+    res.header("Content-Disposition", askAsText(original.disposition) +
+        "; filename=\"" + askAsText(original.filename) + "\"");
+    res.setContentType(askAsText(original.contentType));
+    askAudit("source", req, { "slug": slug, "ok": true });
+    if (original.binary == true) {
+        return res.sendBase64(original.body);
+    }
+    return res.send(original.body);
+}
+
+function askRenderAdminUsersPage(flash) {
+    var users = askListUsers();
+    var msg = str.trim(askAsText(flash));
+    var flashHtml = "";
+    if (msg != "") {
+        flashHtml = "<p class='flash error'>" + askEscapeHtml(msg) + "</p>";
+    }
+    var html = "<!DOCTYPE html><html lang='" + askGetLang() + "' data-theme='" +
+        askGetTheme() + "'><head>" +
+        "<meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>" +
+        "<title>" + askEscapeHtml(askT("Users", "Utenti")) + "</title>" +
+        askPageStyles() + "</head><body><main class='admin-wrap'>" +
+        "<p><a href='/'>" + askEscapeHtml(askT("← Back to ASK", "← Torna ad ASK")) +
+        "</a> · <a href='/admin/upload'>" + askEscapeHtml(askT("Upload", "Upload")) +
+        "</a></p>" +
+        "<h1>" + askEscapeHtml(askT("User admin", "Amministrazione utenti")) + "</h1>" +
+        flashHtml +
+        "<p class='hint'>" + askEscapeHtml(askT(
+            "Bootstrap admin is configured via env and is not listed here.",
+            "L'admin di bootstrap e' configurato via env e non compare qui.")) + "</p>" +
+        "<table class='admin-table'><thead><tr>" +
+        "<th>" + askEscapeHtml(askT("User", "Utente")) + "</th>" +
+        "<th>" + askEscapeHtml(askT("Role", "Ruolo")) + "</th>" +
+        "<th>" + askEscapeHtml(askT("Status", "Stato")) + "</th>" +
+        "<th>" + askEscapeHtml(askT("Actions", "Azioni")) + "</th>" +
+        "</tr></thead><tbody>";
+    if (users.length == 0) {
+        html = html + "<tr><td colspan='4'>" + askEscapeHtml(askT(
+            "No registered users yet.",
+            "Nessun utente registrato.")) + "</td></tr>";
+    }
+    foreach (var u in users) {
+        var status = askT("Enabled", "Attivo");
+        if (u.enabled != true) {
+            status = askT("Disabled", "Disabilitato");
+        }
+        html = html + "<tr><td>" + askEscapeHtml(u.username) + "</td><td>" +
+            askEscapeHtml(u.role) + "</td><td>" + askEscapeHtml(status) +
+            "</td><td class='admin-actions'>";
+        var askSel = "";
+        var adminSel = "";
+        if (u.role == "ask") {
+            askSel = " selected";
+        }
+        if (u.role == "admin") {
+            adminSel = " selected";
+        }
+        html = html + "<form method='post' action='/admin/users/role'>" +
+            "<input type='hidden' name='username' value='" + askEscapeHtml(u.username) + "'>" +
+            "<select name='role'><option value='ask'" + askSel + ">ask</option>" +
+            "<option value='admin'" + adminSel + ">admin</option></select> " +
+            "<button type='submit'>" + askEscapeHtml(askT("Set role", "Imposta ruolo")) +
+            "</button></form> ";
+        if (u.enabled == true) {
+            html = html + "<form method='post' action='/admin/users/disable'>" +
+                "<input type='hidden' name='username' value='" + askEscapeHtml(u.username) + "'>" +
+                "<button type='submit'>" + askEscapeHtml(askT("Disable", "Disabilita")) +
+                "</button></form> ";
+        } else {
+            html = html + "<form method='post' action='/admin/users/enable'>" +
+                "<input type='hidden' name='username' value='" + askEscapeHtml(u.username) + "'>" +
+                "<button type='submit'>" + askEscapeHtml(askT("Enable", "Abilita")) +
+                "</button></form> ";
+        }
+        html = html + "<form method='post' action='/admin/users/reset-password'>" +
+            "<input type='hidden' name='username' value='" + askEscapeHtml(u.username) + "'>" +
+            "<input type='password' name='password' placeholder='" +
+            askEscapeHtml(askT("New password", "Nuova password")) +
+            "' minlength='6' required> " +
+            "<button type='submit'>" + askEscapeHtml(askT("Reset", "Reset")) +
+            "</button></form> ";
+        html = html + "<form method='post' action='/admin/users/delete'>" +
+            "<input type='hidden' name='username' value='" + askEscapeHtml(u.username) + "'>" +
+            "<button type='submit'>" + askEscapeHtml(askT("Delete", "Elimina")) +
+            "</button></form>";
+        html = html + "</td></tr>";
+    }
+    html = html + "</tbody></table></main></body></html>";
+    return html;
+}
+
+@PAGE("/admin/users")
+function askUiAdminUsers(req, res) {
+    if (not askRequireAdmin(req, res)) {
+        return "";
+    }
+    askLoadThemeFromRequest(req);
+    askSetThemeCookie(res, askGetTheme());
+    return askRenderAdminUsersPage("");
+}
+
+@POST("/admin/users/role")
+function askUiAdminSetRole(req, res, body) {
+    if (not askRequireAdmin(req, res)) {
+        return "";
+    }
+    var username = "";
+    var role = "";
+    if (body != null) {
+        username = askAsText(body.username);
+        role = askAsText(body.role);
+    }
+    var result = askSetUserRole(username, role);
+    askAudit("admin_set_role", req, { "username": username, "role": role, "ok": result.ok });
+    if (result.ok != true) {
+        return askRenderAdminUsersPage(result.error);
+    }
+    return res.redirect("/admin/users");
+}
+
+@POST("/admin/users/disable")
+function askUiAdminDisable(req, res, body) {
+    if (not askRequireAdmin(req, res)) {
+        return "";
+    }
+    var username = "";
+    if (body != null) {
+        username = askAsText(body.username);
+    }
+    var result = askSetUserEnabled(username, false);
+    askAudit("admin_disable", req, { "username": username, "ok": result.ok });
+    if (result.ok != true) {
+        return askRenderAdminUsersPage(result.error);
+    }
+    return res.redirect("/admin/users");
+}
+
+@POST("/admin/users/enable")
+function askUiAdminEnable(req, res, body) {
+    if (not askRequireAdmin(req, res)) {
+        return "";
+    }
+    var username = "";
+    if (body != null) {
+        username = askAsText(body.username);
+    }
+    var result = askSetUserEnabled(username, true);
+    askAudit("admin_enable", req, { "username": username, "ok": result.ok });
+    if (result.ok != true) {
+        return askRenderAdminUsersPage(result.error);
+    }
+    return res.redirect("/admin/users");
+}
+
+@POST("/admin/users/reset-password")
+function askUiAdminResetPassword(req, res, body) {
+    if (not askRequireAdmin(req, res)) {
+        return "";
+    }
+    var username = "";
+    var password = "";
+    if (body != null) {
+        username = askAsText(body.username);
+        password = askAsText(body.password);
+    }
+    var result = askResetUserPassword(username, password);
+    askAudit("admin_reset_password", req, { "username": username, "ok": result.ok });
+    if (result.ok != true) {
+        return askRenderAdminUsersPage(result.error);
+    }
+    return res.redirect("/admin/users");
+}
+
+@POST("/admin/users/delete")
+function askUiAdminDelete(req, res, body) {
+    if (not askRequireAdmin(req, res)) {
+        return "";
+    }
+    var username = "";
+    if (body != null) {
+        username = askAsText(body.username);
+    }
+    var result = askDeleteUser(username);
+    askAudit("admin_delete", req, { "username": username, "ok": result.ok });
+    if (result.ok != true) {
+        return askRenderAdminUsersPage(result.error);
+    }
+    return res.redirect("/admin/users");
+}
+
+function askBrainIsEmbedded() {
+    var session = askGetSession();
+    var brainDir = str.trim(askAsText(session.brainDir));
+    return str.startsWith(brainDir, "embed:");
+}
+
+function askRenderAdminUploadPage(flash, okMsg) {
+    var err = str.trim(askAsText(flash));
+    var ok = str.trim(askAsText(okMsg));
+    var banner = "";
+    if (err != "") {
+        banner = "<p class='flash error'>" + askEscapeHtml(err) + "</p>";
+    } else if (ok != "") {
+        banner = "<p class='ok'>" + askEscapeHtml(ok) + "</p>";
+    }
+    var body = "";
+    if (askBrainIsEmbedded()) {
+        body = "<p>" + askEscapeHtml(askT(
+            "UPDATE is not available for embedded (packed) brains. Rebuild on disk and re-pack.",
+            "UPDATE non disponibile per brain embeddati (pack). Aggiorna su disco e rifai il pack.")) + "</p>";
+    } else {
+        body = "<form method='post' action='/admin/upload' enctype='multipart/form-data'>" +
+            "<label for='docs'>" + askEscapeHtml(askT(
+                "Upload .md / .html / .pdf / .docx into the docs folder (or brain sources/ if docs are missing), then run UPDATE",
+                "Carica .md / .html / .pdf / .docx nella cartella docs (o brain/sources/ se i docs mancano), poi esegui UPDATE")) + "</label>" +
+            "<input id='docs' name='docs' type='file' multiple accept='.md,.html,.htm,.pdf,.docx' required>" +
+            "<p><button type='submit'>" + askEscapeHtml(askT(
+                "Upload and update", "Carica e aggiorna")) + "</button></p></form>";
+    }
+    return "<!DOCTYPE html><html lang='" + askGetLang() + "' data-theme='" +
+        askGetTheme() + "'><head>" +
+        "<meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>" +
+        "<title>" + askEscapeHtml(askT("Upload", "Upload")) + "</title>" +
+        askPageStyles() + askAuthFormStyles() +
+        "</head><body><main class='admin-wrap'>" +
+        "<p><a href='/'>" + askEscapeHtml(askT("← Back to ASK", "← Torna ad ASK")) +
+        "</a> · <a href='/admin/users'>" + askEscapeHtml(askT("Users", "Utenti")) +
+        "</a></p>" +
+        "<h1>" + askEscapeHtml(askT("Upload documents", "Carica documenti")) + "</h1>" +
+        banner + body + "</main></body></html>";
+}
+
+@PAGE("/admin/upload")
+function askUiAdminUploadPage(req, res) {
+    if (not askRequireAdmin(req, res)) {
+        return "";
+    }
+    askLoadThemeFromRequest(req);
+    askSetThemeCookie(res, askGetTheme());
+    return askRenderAdminUploadPage("", "");
+}
+
+@POST("/admin/upload")
+function askUiAdminUploadSubmit(req, res, body) {
+    if (not askRequireAdmin(req, res)) {
+        return "";
+    }
+    if (askBrainIsEmbedded()) {
+        return askRenderAdminUploadPage(askT(
+            "UPDATE is not available for embedded brains.",
+            "UPDATE non disponibile per brain embeddati."), "");
+    }
+    var result = runAskUpdateFromUpload(body);
+    if (result == null or result.ok != true) {
+        var err = askT("Update failed.", "Aggiornamento fallito.");
+        if (result != null and askAsText(result.error) != "") {
+            err = askAsText(result.error);
+        }
+        askAudit("upload", req, { "ok": false, "error": err });
+        return askRenderAdminUploadPage(err, "");
+    }
+    askAudit("upload", req, {
+        "ok": true,
+        "added": result.added,
+        "changed": result.changed,
+        "files": result.files
+    });
+    askAudit("update", req, {
+        "ok": true,
+        "added": result.added,
+        "changed": result.changed
+    });
+    return askRenderAdminUploadPage("", askT(
+        "Upload and UPDATE completed.",
+        "Upload e UPDATE completati.") + " " +
+        askT("Added/changed:", "Aggiunti/modificati:") + " " +
+        string(result.added) + "/" + string(result.changed));
+}

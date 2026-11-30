@@ -1,0 +1,19 @@
+// Planning prompt — `-> Plan` is the built-in typed-prompt shape
+// (steps[{ id, description, dependsOn? }], planId?, taskSummary?).
+// Without await this only builds a PromptInstance (no LLM call).
+
+prompt planTask(task, docs) -> Plan {
+    system: "You are a project planner."
+    user: """
+    Task: {task}
+
+    Documentation:
+    {docs}
+
+    Create a detailed implementation plan.
+    """
+}
+
+var plan = planTask("Add error handling to the parser", "See docs/parsing.md");
+io.print("Plan prompt (system): " + plan.system);
+io.print("Plan prompt (user): " + plan.user);

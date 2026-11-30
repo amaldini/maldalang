@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Prompt MALDA: template, await, schema, tool e PromptInstance.">
+    <title>10. Prompt - Manuale di riferimento MALDA</title>
+    <link rel="stylesheet" href="../styles.css">
+    <link rel="stylesheet" href="../syntax.css">
+    <link rel="stylesheet" href="../print.css" media="print">
+</head>
+<body>
+    <header>
+        <h1>Manuale di riferimento MALDA&trade;</h1>
+        <p>Il linguaggio di programmazione AI-First - Versione 1.0.51</p>
+    </header>
+    <nav></nav>
+    <main>
+        <div class="breadcrumbs"><a href="index.html">Indice</a> <span>/</span> <span>10. Prompt</span></div>
+        <h1>10. Prompt</h1>
+        <p>Un <code>prompt</code> è un template nominato e parametrizzato. Chiamarlo interpola i parametri e restituisce un <code>PromptInstance</code>. <code>await</code> può chiamare un LLM e validare il JSON rispetto a un tipo dichiarato. Decoratori come <code>@within</code> e <code>@budget</code> si applicano anche qui, non solo alle funzioni — vedi <a href="09-functions.html">9.7 Decoratori</a>. L'opzionale <code>@version("…")</code> è un pin informativo per <code>malda prompts --diff</code>. Ogni <code>await</code> / <code>Chat</code> passa dalle cassette quando sono impostati <code>MALDA_RECORD</code> / <code>MALDA_REPLAY</code>. <code>.usage</code> su un risultato è metadata (una chiave propria chiamata <code>usage</code> vince). Narrazione: <a href="24-agentic-runs.html">24. Esecuzioni agentiche</a>.</p>
+        <p>I template senza <code>await</code> sono linguaggio core. <code>await prompt</code>, i client LLM live e le cassette sono solo host (interprete e transpile C#). JavaScript può eseguire <code>validate</code> / <code>asVariant</code> ma non una chiamata live al modello. Vedi la <a href="../../docs/spec/backend-capability-matrix.md">matrice delle capacità dei backend</a>.</p>
+        <pre><code>@version("2026-09-01")
+prompt extract(raw) -> Card {
+    user: raw;
+}</code></pre>
+
+        <h2 id="template">10.1 Panoramica</h2>
+        <p>I blocchi prompt sono template di prompt riusabili. Parti da un template che non chiama un modello, poi <code>await</code> con uno <code>schema</code>, poi i tool. Stesso file della lezione del corso: <code>Examples/Basics/prompt_template.malda</code>. Altri file: <code>Examples/Prompts/basic_prompt.malda</code>, <code>Examples/Prompts/schema_prompt_structured.malda</code>, <code>Examples/Prompts/prompt_tools_mode.malda</code>, <code>Examples/Prompts/prompt_tools_then_structured.malda</code>.</p>
+        <div class="info-box">
+            <strong>Stop alla prima lettura.</strong> Il passo 1 (template, senza chiave API) è la lezione del corso: <a href="learn.html#prompt-template">Imparare MALDA — Lezione 14</a>. <code>await</code>, tool e cassette restano in questo capitolo.
+        </div>
+        <table>
+            <thead>
+                <tr><th>Passo</th><th>Cosa scrivi</th><th>Chiama un modello?</th></tr>
+            </thead>
+            <tbody>
+                <tr><td>1. Template</td><td><code>prompt greet(name) { user: "Hello, {name}" }</code> poi <code>greet("Alice")</code></td><td>No. Ottieni un <code>PromptInstance</code> (stringhe interpolate).</td></tr>
+                <tr><td>2. <code>await</code> strutturato</td><td><code>schema</code> + <code>prompt ... -&gt; Schema</code> + <code>await extract(...)</code></td><td>Sì. Il JSON viene validato rispetto allo schema.</td></tr>
+                <tr><td>3. Tool</td><td>Mode B: <code>tools: [...]</code> in una chiamata. Mode C: <code>gather: [...]</code> poi un extract tipizzato</td><td>Sì. Non combinare <code>tools:</code> e <code>gather:</code>.</td></tr>
+            </tbody>
+        </table>
+        <h4>Passo 1 — template, senza API key</h4>
+        <pre><code data-run="true" data-expect="Hello, Alice! How are you today?">prompt greet(name) {
+    user: "Hello, {name}! How are you today?"
+}
+
+var greeting = greet("Alice");
+io.print(greeting.user);</code></pre>
+        <h4>Passo 2 — await più schema (serve un LLM)</h4>
+        <pre><code>schema ContactCard {
+    name: string;
+    email: string;
+}
+
+prompt extractContact(raw) -> ContactCard {
+    system: "Extract a contact. Reply with JSON only matching the schema.";
+    user: """
+    Text:
+    {raw}
+    """
+}
+
+var card = await extractContact("Ada Lovelace — ada@example.com");
+print("name=" + card.name);</code></pre>
+        <h4>Passo 3 — Mode B e Mode C</h4>
+        <table>
+            <thead>
+                <tr><th>Mode</th><th>Campo</th><th>Su <code>await</code></th></tr>
+            </thead>
+            <tbody>
+                <tr><td>B</td><td><code>tools: ["name"]</code></td><td>Un turno LLM con i tool. Lo schema <code>response_format</code> non viene inviato.</td></tr>
+                <tr><td>C</td><td><code>gather: ["name"]</code> e <code>-&gt; Type</code></td><td>Round di tool, poi un extract tipizzato fresco senza tool.</td></tr>
+            </tbody>
+        </table>
+        <p>Senza <code>await</code>, costruire il prompt non chiama comunque il modello. I dettagli di validazione, repair, pipe e <code>PromptInstance</code> seguono in questo capitolo.</p>
+        
+        <h2>10.2 Sintassi di dichiarazione dei prompt</h2>
+        <p>I prompt supportano due sintassi del corpo:</p>
+        
+        <h4>Sintassi a object literal (compatibile con le versioni precedenti)</h4>
+        <pre><code>prompt name(params) -> ReturnType? {
+    system: "Optional system prompt"
+    user: "Required user prompt with {parameter} interpolation"
+    model: "Optional model name"
+    temperature: 0.7
+    tools: ["tool1", "tool2"]
+    gather: ["read_file", "grep"]
+    maxTokens: 2000
+}</code></pre>
+        
+        <h4>Sintassi a istruzioni (nuova)</h4>
+        <pre><code>prompt name(params) -> ReturnType? {
+    system "Optional system prompt";
+    user expression;
+    model "Optional model name";
+    temperature 0.7;
+    tools ["tool1", "tool2"];
+    gather ["read_file", "grep"];
+    maxTokens 2000;
+}</code></pre>
+        
+        <p><strong>Caratteristiche principali:</strong></p>
+        <ul>
+            <li><strong>Parametri:</strong> Come le funzioni, i prompt possono prendere parametri che vengono interpolati nelle stringhe del prompt</li>
+            <li><strong>Tipo di ritorno:</strong> Annotazione opzionale (<code>-&gt; ReturnType</code>). Per <code>prompt(...)</code> (senza <code>await</code>) influisce solo sul tipo del <code>PromptInstance</code>. Quando usi <code>await prompt(...)</code>, il tipo di ritorno è <strong>applicato</strong>: la risposta LLM viene parsata come JSON, validata rispetto al tipo dichiarato (primitivi, <code>Plan</code> o nomi di classi custom) e, in caso di fallimenti ripetuti della validazione, viene inviata un'istruzione di riparazione e la chiamata viene ritentata (tentativi limitati); dopo l'esaurimento viene lanciato un errore runtime. I tipi di ritorno a classe custom (es. <code>-&gt; MyClass</code>) sono supportati sia nelle esecuzioni interpretate sia in quelle transpile.</li>
+            <li><strong>Corpo:</strong> Due sintassi supportate:
+                <ul>
+                    <li><strong>Object literal:</strong> Sintassi tradizionale con coppie <code>key: value</code></li>
+                    <li><strong>A istruzioni:</strong> Nuova sintassi con istruzioni <code>keyword expression;</code>. Il campo <code>user</code> può essere qualsiasi espressione (convertita in stringa), non solo letterali stringa.</li>
+                </ul>
+            </li>
+            <li><strong>Campi del prompt:</strong>
+                <ul>
+                    <li><code>system</code> / <code>system:</code> (stringa opzionale) - System prompt per l'LLM</li>
+                    <li><code>user</code> / <code>user:</code> (obbligatorio) - User prompt. Nella sintassi a istruzioni può essere qualsiasi espressione (convertita in stringa). Supporta l'interpolazione <code>{param}</code> e le stringhe interpolate <code>$"..."</code>.</li>
+                    <li><code>model</code> / <code>model:</code> (stringa opzionale) - Nome del modello LLM</li>
+                    <li><code>temperature</code> / <code>temperature:</code> (numero opzionale) - Impostazione di temperature per l'LLM</li>
+                    <li><code>tools</code> / <code>tools:</code> (array opzionale di stringhe) - Elenco dei nomi di tool da rendere disponibili (Mode B). Non combinare con <code>gather</code>.</li>
+                    <li><code>gather</code> / <code>gather:</code> (array opzionale di stringhe) - Marker Mode C: su <code>await</code> con <code>-&gt; Type</code>, esegue un round di tool, poi un extract tipizzato fresco senza tool. Richiede <code>-&gt; Type</code>. Costruire il <code>PromptInstance</code> senza <code>await</code> non chiama il modello.</li>
+                    <li><code>maxTokens</code> / <code>maxTokens:</code> (intero opzionale) - Massimo di token per la risposta</li>
+                    <li><code>examples</code> / <code>examples:</code> (array opzionale) - Coppie di esempi few-shot iniettate come messaggi user/assistant prima del prompt <code>user</code> finale. Ogni voce è un oggetto con stringhe <code>input</code> e <code>output</code> (sono accettati gli alias <code>user</code> / <code>assistant</code>).</li>
+                    <li><code>attachments</code> / <code>attachments:</code> (array opzionale) - Parti immagine e PDF inviate col messaggio user su <code>await</code> / <code>runPrompt</code> / <code>agent.think</code>. <code>user</code> e <code>system</code> restano stringhe. Ogni voce è <code>{ kind: "image" \| "pdf", path }</code> oppure <code>{ kind: "image", url }</code> (<code>http</code>/<code>https</code>, pass-through — l'host non fa fetch). Ometti <code>kind</code> per inferirlo da <code>.png</code> / <code>.jpg</code> / <code>.jpeg</code> / <code>.webp</code> / <code>.gif</code> / <code>.pdf</code>. <code>path</code> può essere una stringa o un token <code>cap.fileRead</code>. Costruire il <code>PromptInstance</code> salva solo i metadati; i byte si leggono all'esecuzione. I client HTTP inviano content parts OpenAI <code>image_url</code> / <code>file</code>. Il GGUF in-process lancia un errore. Massimo 8 voci, 10 MB ciascuna. Vedi <code>Examples/Prompts/multimodal_attachments.malda</code>.</li>
+                </ul>
+            </li>
+        </ul>
+
+        <h4>Esempi few-shot</h4>
+        <pre><code>prompt classify(text) {
+    system: "Classify sentiment as positive or negative."
+    examples: [
+        { input: "I love it!", output: "positive" },
+        { input: "Terrible.", output: "negative" }
+    ]
+    user: "Classify: {text}"
+}
+
+var p = classify("Pretty good");
+print(length(p.examples));  // 2</code></pre>
+        <p>Quando il prompt viene eseguito (via <code>agent.think</code>, <code>await prompt(...)</code> o <code>runPrompt</code>), ogni esempio viene inviato come messaggio user seguito da un messaggio assistant, poi il campo <code>user</code> interpolato.</p>
+
+        <h4>Allegati multimodali</h4>
+        <pre><code data-run="true" data-expect="image">prompt look(name) {
+    user: "Describe {name}"
+    attachments: [
+        { path: "shots/{name}.png" }
+    ]
+}
+
+var p = look("cat");
+print(p.attachments[0].kind);</code></pre>
+        <p>Il <code>PromptInstance</code> memorizza solo i metadati. Su <code>await</code> i client HTTP inviano content parts OpenAI; il GGUF in-process lancia un errore. Stesso file: <code>Examples/Prompts/multimodal_attachments.malda</code>.</p>
+
+        <h4>Few-shot dinamici a runtime</h4>
+        <p>Usa <code>withExamples()</code> per attaccare o sostituire gli esempi su un <code>PromptInstance</code> costruito a runtime. Funziona nelle pipeline a pipe:</p>
+        <pre><code>prompt classify(text) {
+    user: "Classify: {text}"
+}
+
+var dynamic = [
+    { input: "Great!", output: "positive" },
+    { input: "Awful.", output: "negative" }
+];
+
+var p = classify("Pretty good") |> withExamples(dynamic);
+// merge static + runtime examples from the prompt declaration:
+var merged = withExamples(classify("x"), dynamic, { merge: true });
+
+await (p |> runPrompt(client));</code></pre>
+        
+        <h2>10.3 Esempi base di prompt</h2>
+        <h4>Prompt semplice</h4>
+        <pre><code>prompt simple(task) {
+    user: "Task: {task}"
+}
+
+var p = simple("Add logging");
+print(p.user);  // Output: Task: Add logging</code></pre>
+        
+        <h4>Prompt con messaggio system</h4>
+        <pre><code>prompt planTask(task, docs) -> Plan {
+    system: "You are a senior MALDA engineer specializing in feature planning.",
+    user: """
+    Implement feature: {task}
+    
+    Relevant documentation:
+    {docs}
+    
+    Provide a detailed implementation plan.
+    """
+}
+
+var plan = planTask("Add error handling", readFile("docs.md"));</code></pre>
+        
+        <h4>Prompt con interpolazione</h4>
+        <pre><code>prompt greet(name, age) {
+    user: $"Hello {name}, you are {age} years old."
+}
+
+var greeting = greet("Alice", 25);</code></pre>
+        
+        <h2>10.4 Usare i prompt con gli agenti</h2>
+        <p>I blocchi prompt si possono passare direttamente a <code>agent.think()</code>:</p>
+        <pre><code>var client = new OpenRouterClient("openai/gpt-4");
+var agent = new CodingAgent("Dev", "developer", "");
+
+prompt codeReview(code, language) {
+    system: "You are an expert code reviewer.",
+    user: """
+    Review this {language} code:
+    
+    ```{language}
+    {code}
+    ```
+    
+    Provide:
+    1. Bug findings
+    2. Performance issues
+    3. Style suggestions
+    """
+}
+
+var review = agent.think(codeReview(sourceCode, "malda"));
+print(review.content);</code></pre>
+        
+        <p>Quando un <code>PromptInstance</code> viene passato a <code>agent.think()</code>:</p>
+        <ul>
+            <li>Il prompt <code>system</code> (se fornito) viene impostato sulla conversazione</li>
+            <li>Il prompt <code>user</code> viene usato come messaggio</li>
+            <li>I metadati opzionali (<code>model</code>, <code>temperature</code>, <code>tools</code>, <code>maxTokens</code>) possono essere applicati (evoluzione futura)</li>
+        </ul>
+        
+        <h2>10.5 Esecuzione diretta con await</h2>
+        <p>I prompt si possono eseguire direttamente con <code>await</code>, che chiama l'LLM e restituisce la stringa di risposta:</p>
+        <pre><code>// Optional: use OpenRouter; omit to use default local LLM
+var client = new OpenRouterClient();
+var agent = new Agent("Assistant", "helper", "You are helpful.", client);
+setDefaultAgent(agent);
+
+prompt summarize(text) {
+    system "You are a summarizer. Respond with only the summary.";
+    user "Summarize: " + text;
+}
+
+var summary = await summarize("Long document text here...");
+print(summary);  // Prints the LLM response directly</code></pre>
+        
+        <p><strong>Come funziona:</strong></p>
+        <ul>
+            <li>Quando usi <code>await prompt(...)</code>, il prompt viene eseguito subito</li>
+            <li>Il sistema usa l'agente di default (impostato con <code>setDefaultAgent(agent)</code>) oppure, se non ne è impostato nessuno, crea un agente temporaneo con l'<strong>LLM locale di default</strong> (Qwen/Qwen2.5-0.5B-Instruct, scaricato come build GGUF da Hugging Face al primo uso)</li>
+            <li>Se non è dichiarato un tipo di ritorno, il contenuto della risposta LLM viene restituito come stringa</li>
+            <li>Se è dichiarato un tipo di ritorno (<code>prompt name(...) -&gt; Type</code>), il valore di ritorno è <strong>applicato</strong>: MALDA estrae il JSON dalla risposta (anche da markdown o code fence), lo valida rispetto allo schema del tipo dichiarato e, in caso di successo, restituisce il valore parsato</li>
+            <li><strong>Mode A (structured):</strong> quando è presente <code>-&gt; Type</code> e il corpo del prompt <strong>non ha <code>gather:</code></strong>, lo schema JSON viene inviato al backend LLM (es. <code>response_format</code> di OpenAI) così il modello restituisce JSON conforme allo schema al primo tentativo. Lo stesso gate aggiunge anche una <strong>appendice schema</strong> compatta al messaggio system (marker <code>MALDA_OUTPUT_SCHEMA</code>). Il GGUF in-process (LLamaSharp / llama.cpp) converte quello schema in una <strong>grammatica GBNF</strong> e vincola il sampling (Mode A e extract Mode C; non i round tool Mode B). Validazione e riparazione girano comunque dopo la risposta. Vedi <code>Examples/Prompts/schema_prompt_structured.malda</code>.</li>
+            <li><strong>Mode B (tools):</strong> <code>tools:</code> + <code>-&gt; Type</code> resta <strong>una</strong> chiamata LLM (non due). MALDA invia <code>response_format</code> e l'appendice schema insieme ai tool. Se il backend rifiuta tools+<code>json_schema</code>, l'host ritenta una volta senza format (tiene i tool) e memorizza quel backend così i round successivi saltano la richiesta fallita. Su <code>await</code>, validazione e riparazione girano comunque. Vedi <code>Examples/Prompts/prompt_tools_mode.malda</code>.</li>
+            <li><strong>Mode C (gather-then-extract):</strong> <code>gather: ["tool", …]</code> più <code>-&gt; Type</code> su <strong>un</strong> solo prompt. Su <code>await</code>, MALDA esegue un round di tool (senza <code>response_format</code>), poi un prompt tipizzato fresco senza tool (validazione/riparazione Mode A). L'output di gather non viene passato a <code>validate</code> fino allo step di extract. Un <code>prompt(...)</code> offline senza <code>await</code> non chiama il modello. Vedi <code>Examples/Prompts/prompt_tools_then_structured.malda</code>. Il rituale precedente a due prompt continua a funzionare; preferisci <code>gather:</code>.</li>
+            <li>In caso di fallimento della validazione, MALDA aggiunge al prompt un'istruzione di riparazione e ritenta (fino a un massimo fisso di tentativi); dopo l'esaurimento viene lanciato un errore runtime</li>
+            <li>I tipi di ritorno supportati includono i primitivi (<code>string</code>, <code>int</code>, <code>number</code>, <code>bool</code>, <code>array</code>, <code>object</code>), il tipo built-in <code>Plan</code>, i nomi di classi custom (es. <code>-&gt; MyClass</code>), i nomi di <code>schema</code>, i <strong>sum type</strong> (es. <code>-&gt; Intent</code>) e i <strong>program</strong> (<code>-&gt; program(ApiName)</code>); funzionano sia in interprete sia in modalità transpile</li>
+            <li>È una sintassi più pulita di <code>agent.think(prompt(...)).content</code></li>
+        </ul>
+
+        <h2>10.6 Dichiarazioni schema per l'output strutturato</h2>
+        <p>Sintassi, tipi di campo, <code>validate</code> e la distinzione <code>parseJSON</code> / <code>parseJson</code> stanno in <a href="04-data-types.html#schema">4.6 Dichiarazioni schema</a>. Questa sezione è l'uso a forma di prompt: ritorni tipizzati e <code>parseJson</code> dopo un payload del modello (o di una fixture).</p>
+        <p>Dichiara schema JSON riusabili con la keyword <code>schema</code>. Gli schema sono usati da <code>parseJson()</code> e dai ritorni tipizzati dei prompt (<code>-&gt; Type</code>):</p>
+        <pre><code>schema Answer {
+    text: string;
+    sources: string[];   // array types: elementType[]
+    score: float?;       // optional field
+}
+
+schema Address {
+    city: string;
+}
+
+schema Person {
+    name: string;
+    address: Address;    // nested schema (expanded for validate / typed prompts)
+}
+
+var parsed = parseJson('{"text":"hi","sources":["a.md"]}', "Answer");</code></pre>
+        <p>Tipi di campo supportati: primitivi JSON (<code>string</code>, <code>int</code>, <code>float</code>, <code>bool</code>, <code>object</code>, <code>array</code>), forme array come <code>string[]</code> o <code>Address[]</code>, <strong>altri nomi di schema dichiarati</strong> (gli oggetti nested vengono espansi inline) e <strong>sum type dichiarati</strong> (<code>intent: Intent</code> / <code>Intent[]</code> — JSON tagged <code>oneOf</code>). Usa <code>?</code> dopo il tipo per i campi opzionali. I nomi di tipo di campo sconosciuti danno errore quando lo schema viene risolto; i riferimenti ciclici tra schema vengono rifiutati. Vedi <code>Examples/Basics/schema_nested_validate.malda</code> e <code>Examples/Basics/schema_sumtype_validate.malda</code>.</p>
+        <p>Per pipeline RAG end-to-end che combinano schema, prompt, retriever e pipe, vedi <code>Examples/Prompts/rag_pipeline.malda</code> e <a href="13-built-in-functions.html">13. Funzioni built-in</a> (helper di pipeline AI).</p>
+
+        <h2>10.7 Sum type come tipi di ritorno dei prompt</h2>
+        <p>Quando il modello deve scegliere <strong>una di più forme</strong> (intent), dichiara un sum type e usalo come tipo di ritorno del prompt. In caso di successo, <code>await</code> restituisce un valore variante reale per <code>match</code>:</p>
+        <pre><code>type Intent =
+    Search(query: string)
+  | Buy(sku: string, qty: int)
+  | Help();
+
+prompt parseUtterance(text) -&gt; Intent {
+    system: "Map the user to exactly one Intent variant. JSON only.";
+    user: text;
+}
+
+var intent = await parseUtterance("buy 2 of SKU-9");
+match intent {
+    case Search(q): print("search: " + q);
+    case Buy(sku, qty): print("buy " + sku);
+    case Help(): print("help");
+}</code></pre>
+        <p>Il JSON sul filo usa un campo <code>tag</code> uguale al nome del costruttore, più campi payload nominati come i parametri del costruttore — per esempio <code>{"tag":"Buy","sku":"SKU-9","qty":2}</code> o <code>{"tag":"Help"}</code>. I tipi opzionali del payload (<code>Buy(sku: string, qty: int)</code>) diventano tipi JSON Schema per <code>validate</code>, <code>asVariant</code>, i prompt tipizzati e <code>evalPrompt</code>; i parametri solo-nome restano permissivi. Lo stesso nome non può essere insieme uno <code>schema</code> e un <code>type</code> (sum type). <code>validate("Intent", dict)</code> accetta quella forma tagged e restituisce il dict originale; non produce una variante. Usa <code>asVariant("Intent", dict)</code> per <code>match</code> senza <code>await</code>, oppure <code>evalPrompt(instance, fixture)</code> per testare con fixture lo stesso percorso di coerce di <code>await</code> senza LLM. Vedi <code>Examples/Prompts/sum_type_intent_prompt.malda</code>, <code>Examples/Prompts/eval_prompt.malda</code>, <code>Examples/Basics/as_variant.malda</code>, <code>Examples/Basics/sumtype_typed_payloads.malda</code>, <code>Examples/Basics/schema_sumtype_validate.malda</code> e <a href="04-data-types.html#sum-types">4.5 Tipi somma</a> / <a href="04-data-types.html#schema">4.6 Schema</a>.</p>
+
+        <h2>10.8 API chiuse e programmi deterministici</h2>
+        <p>Dichiara un <code>api</code> chiuso di firme di metodo. Le implementazioni sono <code>function</code> top-level ordinarie con gli stessi nomi. I parametri del metodo possono avere un <code>SchemaType</code> opzionale (la stessa forma dei campi schema e dei payload dei sum type: <code>add(a: number, b: number)</code>); i parametri solo-nome restano permissivi. I tipi dichiarati alimentano lo schema JSON del programma e coercono gli argomenti LLM (<code>"2"</code> diventa un numero solo se il hint è <code>number</code>/<code>int</code>). I parametri dei prompt restano solo-nome e il corpo della <code>function</code> di implementazione resta senza tipi. Un prompt tipizzato può restituire <code>program(ApiName)</code>; in caso di successo ottieni un valore programma che <code>runProgram</code> esegue <strong>senza ulteriori chiamate LLM</strong> (a differenza dei loop agente <code>@Tool</code> o di <code>executePlan</code>):</p>
+        <pre><code>api Calc {
+    function add(a: number, b: number);
+    function mul(a: number, b: number);
+}
+
+function add(a, b) { return a + b; }
+function mul(a, b) { return a * b; }
+
+prompt solve(expr) -&gt; program(Calc) {
+    system: "Translate into Calc steps. JSON only.";
+    user: expr;
+}
+
+var prog = await solve("(2 + 3) * 4");
+var result = runProgram(prog);</code></pre>
+        <p>Forma del JSON sul filo. Offline (senza LLM), passa lo stesso oggetto direttamente a <code>runProgram</code> — gli <code>args</code> sono letterali JSON oppure riferimenti <code>"$alias"</code> all'<code>as</code> di uno step precedente. I modelli spesso emettono chiamate annidate <code>{"call","args"}</code>, forme TypeChat <code>@func</code>/<code>@ref</code>, stringhe numeriche (<code>"2"</code>) o wrapper <code>{"type":"number","value":2}</code>; l'host le appiattisce e le coerce prima di chiamare i metodi dell'api. Se i metodi si chiamano <code>_add</code>/<code>_mul</code>, l'host mappa anche alias univoci come <code>add</code>/<code>mul</code> e <code>+</code>/<code>*</code>, e tratta un <code>t0</code> nudo come <code>"$t0"</code>. Gli oggetti residui in <code>args</code> vengono rifiutati (prima venivano passati così com'erano, quindi <code>add</code> riceveva un oggetto invece di un numero). Preferisci numeri JSON, non stringhe numeriche:</p>
+        <pre><code data-run="true" data-expect="20">api Calc {
+    function add(a: number, b: number);
+    function mul(a: number, b: number);
+}
+
+function add(a, b) { return a + b; }
+function mul(a, b) { return a * b; }
+
+var prog = parseJSON("""
+{
+  "@api": "Calc",
+  "steps": [
+    { "call": "add", "args": [2, 3], "as": "t0" },
+    { "call": "mul", "args": ["$t0", 4], "as": "result" }
+  ],
+  "return": "$result"
+}
+""");
+
+var result = runProgram(prog);
+print(result);</code></pre>
+        <p>Vedi <code>Examples/Prompts/api_program_calc.malda</code>. Un nome non può essere insieme un <code>api</code> e uno <code>schema</code> / <code>type</code> sum.</p>
+        <p>Testa lo stesso percorso di coercizione con <code>evalPrompt(solve(expr), fixture)</code> (senza LLM). Su <code>await</code>, Mode A invia <code>response_format</code> e il GGUF in-process applica una grammatica GBNF da quello schema. Few-shot: <code>docs/llm/few-shot/28_api_program_prompt.malda</code>.</p>
+        <p>Per un agente durevole, produci il JSON del programma <strong>prima</strong> di <code>startWorkflow</code>, poi eseguilo in uno step memoizzato. Il lato destro di <code>step</code> è una singola chiamata, quindi la forma è <code>step result = runProgram(prog);</code>. Non fare <code>await</code> di un prompt nel corpo del workflow: il replay richiamerebbe il modello, e quello non è WF1001/WF1002. Vedi <code>Examples/Workflows/runprogram_in_step.malda</code> e il few-shot <code>docs/llm/few-shot/29_runprogram_in_step.malda</code>.</p>
+
+        <h2>10.9 Pipeline a pipe riusabili</h2>
+        <p>Nomina e riusa pipeline AI a più step con dichiarazioni <code>function</code> ordinarie e l'operatore pipe (<code>|&gt;</code>). Restituisci esplicitamente il risultato finale della pipe.</p>
+        <pre><code>function ragContext(question, retriever) {
+    return question |> retriever.get |> formatRetrievedDocs;
+}
+
+function ragPrompt(question, context) {
+    return context |> (ctx) => answerPrompt(question, ctx);
+}
+
+var context = ragContext("What is GraphMemory?", retriever);
+var prompt = ragPrompt("What is GraphMemory?", context);</code></pre>
+        <p>Con un client LLM e output tipizzato:</p>
+        <pre><code>function ragAnswer(question, client) -> Answer {
+    return question |> retriever.get |> formatRetrievedDocs
+        |> (ctx) => answerPrompt(question, ctx)
+        |> runPrompt(client)
+        |> parseJson("Answer");
+}
+
+var answer = await ragAnswer("How does retrieval work?", client);</code></pre>
+        <p>Binding locali per corpi multi-stage leggibili (retrieval, branching, riuso di valori intermedi):</p>
+        <pre><code>function buildContext(question, retriever, fallback) {
+    var hits = question |> retriever.get;
+    if (length(hits) == 0) {
+        return fallback;
+    }
+    var text = formatRetrievedDocs(hits);
+    return text;
+}</code></pre>
+        <p>Stream dei token durante <code>runPrompt</code> in modalità interpretata e transpile: passa <code>{ onToken: (token) =&gt; ... }</code> per il contenuto e <code>{ onReasoning: (token) =&gt; ... }</code> per i delta di reasoning (vedi <a href="#ai-pipeline">10.9.1</a>).</p>
+        <p>Vedi <a href="07-expressions.html">7. Espressioni</a> (operatore pipe) e <code>Examples/Prompts/rag_function_pipeline.malda</code>.</p>
+        <p><strong>Composizione avanzata:</strong> <code>composePipe</code>, <code>parallelRun</code> e <code>mergeRetrievedDocs</code> si compongono con funzioni e pipe per retrieval parallelo e funzioni di pipeline riusabili. Vedi <code>Examples/Prompts/rag_compose_pipeline.malda</code> e il catalogo sotto.</p>
+
+        <h3 id="ai-pipeline">10.9.1 Helper di pipeline AI</h3>
+        <p>Questi built-in si compongono con l'operatore pipe (<code>|&gt;</code>) per la retrieval-augmented generation (RAG) e l'output LLM strutturato. Indicizzazione in un VectorDB: <a href="16-vectordb.html">16. VectorDB</a> (<code>asRetriever</code>, <code>indexInto</code>). Fixture offline: <a href="13-built-in-functions.html#evalPrompt">13.7.1.2 evalPrompt</a>. File lavorati: <code>Examples/Prompts/rag_pipeline.malda</code>, <code>Examples/Prompts/rag_compose_pipeline.malda</code>.</p>
+        <pre><code>// Load text files matching a glob pattern (default directory: current)
+var docs = loadDocuments("**/*.md", "docs/");
+
+// Split long documents into overlapping chunks
+var chunks = splitDocuments(docs, 512, 64);
+
+// Index documents into a VectorDB (embeds content, preserves metadata)
+indexInto(vdb, chunks);
+
+// Format retrieved documents for prompt context
+var context = query |> retriever.get |> formatRetrievedDocs;
+
+// Execute a PromptInstance with the default or supplied LLM client
+var response = await (promptInstance |> runPrompt(client));
+
+// Stream tokens while the model responds
+var seen = "";
+function onTok(token) { seen = seen + token; }
+var response = await runPrompt(promptInstance, client, { onToken: onTok });
+
+// Stream model reasoning/thinking deltas (OpenRouter-compatible providers)
+var reasoning = "";
+function onReason(token) { reasoning = reasoning + token; }
+var response = await runPrompt(promptInstance, client, { onReasoning: onReason });
+
+// Attach runtime few-shot examples to a prompt instance
+var p = classify("query") |> withExamples(dynamicExamples);
+
+// Validate LLM JSON output against a schema
+var parsed = response |> parseJson("Answer");
+
+// Advanced composition: sequence + parallel branches
+var pipeline = composePipe(formatRetrievedDocs, (ctx) => answerPrompt(q, ctx));
+var context = question |> pipeline;
+
+var branches = parallelRun(question, {
+    context: (q) => q |> retriever.get,
+    tags: classifyIntent
+});
+var merged = mergeRetrievedDocs(branches.context, branches.tags);</code></pre>
+        <table>
+            <thead>
+                <tr><th>Funzione</th><th>Descrizione</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><code>loadDocuments(pattern, dirPath?)</code></td><td>Corrisponde ai file con glob sotto <code>dirPath</code> (default <code>"."</code>); restituisce <code>{ content, metadata: { source } }</code> per file</td></tr>
+                <tr><td><code>splitDocuments(docs, chunkSize, overlap?)</code></td><td>Divide il contenuto dei documenti in chunk sovrapposti; copia i metadata su ogni chunk</td></tr>
+                <tr><td><code>indexInto(vdb, docs)</code></td><td>Esegue l'embed e aggiunge ogni documento a un VectorDB tramite il suo calculator; memorizza i metadata con gli hit</td></tr>
+                <tr><td><code>formatRetrievedDocs(docs)</code></td><td>Formatta gli array di documenti come blocchi <code>[source: …]</code> uniti per il contesto del prompt</td></tr>
+                <tr><td><code>composePipe(step1, step2, …)</code></td><td>Compone 2+ callable (funzioni, lambda, built-in, prompt) da sinistra a destra in una funzione riutilizzabile <code>(input) =&gt; …</code>. Attende gli step async. Compatibile con la pipe: <code>input |> composePipe(f, g)</code></td></tr>
+                <tr><td><code>parallelRun(input, branches)</code></td><td>RunnableParallel: alimenta lo stesso <code>input</code> a ogni branch nominato in concorrenza; restituisce un oggetto/mappa di risultati. Usa <code>await</code> quando i branch includono step async.</td></tr>
+                <tr><td><code>mergeRetrievedDocs(docArrays…)</code></td><td>Appiattisce più array <code>Document[]</code> (es. da <code>parallelRun</code>) in un unico array; deduplica per metadata <code>source+chunk</code> o per contenuto</td></tr>
+                <tr><td><code>withExamples(prompt, examples, options?)</code></td><td>Restituisce una copia di un <code>PromptInstance</code> con esempi few-shot a runtime. Passa <code>{ merge: true }</code> per accodarli dopo eventuali <code>examples</code> statici dalla dichiarazione del prompt. Compatibile con la pipe.</td></tr>
+                <tr><td><code>evalPrompt(prompt, fixture, typeName?)</code></td><td>Harness offline su un <code>PromptInstance</code> (nessun LLM). Restituisce <code>{ ok, data }</code> oppure <code>{ ok: false, error }</code>. <code>data</code> coincide con <code>await</code> (variant per i sum type). Fixture: dict o stringa JSON in forma LLM. <code>instance.eval(fixture)</code> è lo stesso helper. Vedi <a href="13-built-in-functions.html#evalPrompt">13.7.1.2</a>.</td></tr>
+                <tr><td><code>runPrompt(prompt, client?, options?)</code></td><td>Async: esegue un <code>PromptInstance</code> tramite un LLM; restituisce il testo della risposta. <code>options</code> opzionali: <code>{ onToken: (token) =&gt; ... }</code> per i token di contenuto in streaming; <code>{ onReasoning: (token) =&gt; ... }</code> per i token di reasoning/thinking in streaming. Entrambe funzionano in modalità interpretata e transpile con <code>await</code> e step di pipe.</td></tr>
+                <tr><td><code>parseJson(json, schemaName)</code></td><td>Analizza e valida JSON rispetto a una dichiarazione <code>schema</code>; restituisce un oggetto tipizzato</td></tr>
+            </tbody>
+        </table>
+        <p>Indice dei nomi: <a href="13-built-in-functions.html#ai-pipeline">13.7.2</a>.</p>
+
+        <h4>Esempio di await tipizzato (output validato)</h4>
+        <pre><code>prompt planTask(task) -&gt; Plan {
+    system "You are a planner. Return only JSON.";
+    user "Task: " + task;
+}
+
+// With a return type, await validates the model output
+var plan = await planTask("Add parser tests");
+print(plan.steps[0].description);</code></pre>
+        
+        <p><strong>Impostare un agente di default:</strong></p>
+        <p>Se ometti un client, il default è il modello locale Qwen/Qwen2.5-0.5B-Instruct (scaricato automaticamente come build GGUF da Hugging Face). Per usare un modello remoto (es. OpenRouter), passa un client:</p>
+        <pre><code>// Optional: use OpenRouter for remote model
+var client = new OpenRouterClient();
+var agent = new Agent("MyAgent", "assistant", "You are helpful.", client);
+setDefaultAgent(agent);
+
+// Now await prompt() calls will use this agent
+var result = await myPrompt("input");</code></pre>
+        
+        <h2>10.10 Proprietà di PromptInstance</h2>
+        <p>Quando un prompt viene invocato, restituisce un oggetto <code>PromptInstance</code> con le proprietà seguenti:</p>
+        <pre><code>var p = myPrompt("arg1", "arg2");
+
+// Access prompt fields
+var system = p.system;      // string? (null if not provided)
+var user = p.user;          // string (required)
+var examples = p.examples;  // array? of { input, output } few-shot pairs
+var model = p.model;        // string? (null if not provided)
+var temperature = p.temperature;  // number? (null if not provided)
+var tools = p.tools;        // array? (null if not provided; Mode B)
+var gather = p.gather;      // array? (null if not provided; Mode C tool list)
+var maxTokens = p.maxTokens; // number? (null if not provided)
+var returnType = p.returnType; // string? declared -&gt; Type (null if untyped)
+
+// Methods
+var userStr = p.getUser();     // Returns user prompt string
+var systemStr = p.getSystem(); // Returns system prompt string or null
+var promptStr = p.toPromptString(); // Returns user prompt (for backward compatibility)
+var checked = p.eval(dict { "name": "Ada" }); // Offline fixture in/out; same as evalPrompt(p, fixture)</code></pre>
+        <p id="evalPrompt"><code>evalPrompt(instance, fixture, typeName?)</code> (e <code>instance.eval</code>) passa JSON simulato dallo stesso percorso extract / validate / coerce di <code>await</code>, senza LLM e senza repair. In caso di successo, <code>data</code> per un sum type è un variant per <code>match</code>. Vedi <a href="13-built-in-functions.html#evalPrompt">13.7.1.2 evalPrompt</a> e <code>Examples/Prompts/eval_prompt.malda</code>.</p>
+        
+        <h2>10.11 Funzionalità avanzate dei prompt</h2>
+        <h4>Prompt con metadati (sintassi a object literal)</h4>
+        <pre><code>prompt advanced(task) {
+    system: "You are an expert.",
+    user: "Task: {task}",
+    model: "openai/gpt-4",
+    temperature: 0.7,
+    tools: ["read_file", "write_file", "grep"],
+    maxTokens: 2000
+}</code></pre>
+        
+        <h4>Prompt con metadati (sintassi a istruzioni)</h4>
+        <pre><code>prompt advanced(task) {
+    system "You are an expert.";
+    user "Task: " + task;
+    model "openai/gpt-4";
+    temperature 0.7;
+    tools ["read_file", "write_file", "grep"];
+    maxTokens 2000;
+}</code></pre>
+        
+        <h4>Sintassi a istruzioni con espressioni</h4>
+        <p>La sintassi a istruzioni permette a <code>user</code> di essere qualsiasi espressione, non solo un letterale stringa:</p>
+        <pre><code>prompt combine(a, b) {
+    user "First: " + a + ", Second: " + b;
+}
+
+var result = combine("A", "B");
+print(result.user);  // Output: First: A, Second: B</code></pre>
+        
+        <h4>Prompt su più righe</h4>
+        <pre><code>prompt detailedPlan(goal, context) {
+    system: "You are a strategic planner.",
+    user: """
+    Goal: {goal}
+    
+    Context:
+    {context}
+    
+    Please provide:
+    1. Step-by-step plan
+    2. Risk assessment
+    3. Timeline estimate
+    """
+}</code></pre>
+        
+        <h2>10.12 Blocchi prompt e concatenazione di stringhe</h2>
+        <p><strong>Prima (concatenazione di stringhe):</strong></p>
+        <pre><code>var prompt = "Task: " + task + "\n\n" +
+             "Documentation:\n" + docs;
+var response = agent.think(prompt);</code></pre>
+        
+        <p><strong>Dopo (blocchi prompt):</strong></p>
+        <pre><code>prompt planTask(task, docs) {
+    user: """
+    Task: {task}
+    
+    Documentation:
+    {docs}
+    """
+}
+
+var response = agent.think(planTask(task, docs));</code></pre>
+        
+        <p><strong>Vantaggi:</strong></p>
+        <ul>
+            <li><strong>Struttura:</strong> I prompt sono funzioni nominate e parametrizzate</li>
+            <li><strong>Riusabilità:</strong> Definisci una volta, usa ovunque</li>
+            <li><strong>Validazione dei parametri:</strong> A runtime viene validato il matching del numero di argomenti</li>
+            <li><strong>Supporto IDE:</strong> Autocomplete, go-to-definition, refactoring</li>
+            <li><strong>Manutenibilità:</strong> Versiona i prompt in modo indipendente, testa facilmente le variazioni</li>
+        </ul>
+
+        <div class="see-also">
+            <h3>Vedi anche</h3>
+            <ul>
+                <li><a href="09-functions.html">9. Funzioni</a> - Parametri, return, lambda e decoratori</li>
+                <li><a href="04-data-types.html#sum-types">4.5 Tipi somma</a> / <a href="04-data-types.html#schema">4.6 Schema</a> — sintassi di <code>type</code> e <code>schema</code></li>
+                <li><a href="07-expressions.html">7. Espressioni</a> - Operatore pipe per le pipeline di prompt</li>
+                <li><a href="13-built-in-functions.html">13. Funzioni built-in</a> - Helper della pipeline AI</li>
+                <li><a href="19-agent-orchestration.html">19. Orchestrazione di agenti</a> - Usare gli agenti con i prompt</li>
+                <li><a href="24-agentic-runs.html">24. Esecuzioni agentiche</a> - <code>@version</code>, <code>.usage</code>, cassette, <code>malda eval</code></li>
+            </ul>
+        </div>
+        <div class="nav-footer">
+            <a href="09-functions.html">← Precedente: 9. Funzioni</a>
+            <a href="11-classes-objects.html">Successivo: 11. Classi e oggetti→</a>
+        </div>
+
+        <footer>
+            <p>Copyright (c) 2026 Andrea Maldini. Licensed under the <a href="https://opensource.org/license/mit">MIT License</a> or the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>, a tua scelta.</p>
+        </footer>
+    </main>
+    <script src="../malda-highlight.js"></script>
+    <script src="../navigation.js"></script>
+</body>
+</html>

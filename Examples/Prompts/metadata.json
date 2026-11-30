@@ -1,0 +1,116 @@
+{
+  "examples": [
+    {
+      "name": "Basic Prompt",
+      "description": "Simple prompt declaration and usage",
+      "file": "basic_prompt.malda",
+      "track": "ai-builder",
+      "difficulty": "beginner",
+      "minutes": 8,
+      "concepts": ["prompt", "prompt object", "reuse"],
+      "prerequisites": ["Basics/functions.malda"],
+      "learningGoal": "See how MALDA turns a prompt block into a reusable value.",
+      "expectedOutput": "Prints the user-facing fields of a prompt result.",
+      "next": "Prompts/prompt_with_agent.malda",
+      "documentationPath": "/?lesson=first-prompt#lesson-first-prompt",
+      "documentationTitle": "First Prompt",
+      "featured": true
+    },
+    {
+      "name": "Prompt with System Message",
+      "description": "Separating system and user prompts",
+      "file": "prompt_with_system.malda"
+    },
+    {
+      "name": "Prompt Interpolation",
+      "description": "Using string interpolation in prompts",
+      "file": "prompt_interpolation.malda"
+    },
+    {
+      "name": "Using Prompts with Agents",
+      "description": "Passing PromptInstance to agent.think()",
+      "file": "prompt_with_agent.malda",
+      "track": "ai-builder",
+      "difficulty": "intermediate",
+      "minutes": 12,
+      "concepts": ["prompt", "agent", "AI workflow"],
+      "prerequisites": ["Prompts/basic_prompt.malda"],
+      "learningGoal": "Connect MALDA prompt blocks to an agent call.",
+      "expectedOutput": "Creates an agent flow using prompt-driven input.",
+      "next": "Agents/single_agent_code_generator.malda",
+      "documentationPath": "/?lesson=first-agent#lesson-first-agent",
+      "documentationTitle": "First Agent",
+      "featured": true
+    },
+    {
+      "name": "Prompt Metadata",
+      "description": "Optional metadata fields: model, temperature, tools, maxTokens",
+      "file": "prompt_metadata.malda"
+    },
+    {
+      "name": "Prompt Return Types",
+      "description": "Return type on PromptInstance without await (see schema_prompt_structured for await)",
+      "file": "prompt_return_type.malda",
+      "next": "Prompts/schema_prompt_structured.malda"
+    },
+    {
+      "name": "Schema Prompt Structured",
+      "description": "schema + await typed prompt: JSON Schema sent as response_format, reply validated",
+      "file": "schema_prompt_structured.malda",
+      "track": "ai-builder",
+      "difficulty": "intermediate",
+      "minutes": 10,
+      "concepts": ["schema", "prompt", "response_format", "await"],
+      "prerequisites": ["Prompts/basic_prompt.malda", "Basics/schema_validate.malda"],
+      "requires": ["api-key"],
+      "learningGoal": "Use a schema return type so await sends structured output to the LLM.",
+      "expectedOutput": "Prints name and email from a ContactCard JSON reply.",
+      "next": "Prompts/prompt_with_agent.malda",
+      "documentationPath": "/?lesson=first-prompt#lesson-first-prompt",
+      "documentationTitle": "First Prompt"
+    },
+    {
+      "name": "Gather-then-extract prompt",
+      "description": "Mode C: gather: + -> Type on one prompt (offline PromptInstance)",
+      "file": "prompt_tools_then_structured.malda"
+    },
+    {
+      "name": "Prompt resource budget",
+      "description": "@budget(tokens, tools) beside @within (offline PromptInstance)",
+      "file": "prompt_budget.malda"
+    },
+    {
+      "name": "Declared context turns",
+      "description": "context Session + retain eviction + pass .turns to a prompt (offline)",
+      "file": "context_turns.malda"
+    },
+    {
+      "name": "Closed API program",
+      "description": "api + program JSON + runProgram (offline, no LLM)",
+      "file": "api_program_calc.malda"
+    },
+    {
+      "name": "Eval prompt fixtures",
+      "description": "evalPrompt / instance.eval: offline fixture in/out (no LLM)",
+      "file": "eval_prompt.malda",
+      "track": "ai-builder",
+      "difficulty": "intermediate",
+      "minutes": 8,
+      "concepts": ["prompt", "schema", "sum type", "evalPrompt"],
+      "prerequisites": ["Prompts/prompt_return_type.malda", "Basics/as_variant.malda"],
+      "learningGoal": "Fixture-test a typed PromptInstance without calling a model.",
+      "expectedOutput": "Prints card/intent success and expected validation failures.",
+      "next": "Prompts/schema_prompt_structured.malda"
+    },
+    {
+      "name": "Multimodal prompt attachments",
+      "description": "attachments: image/pdf on a PromptInstance (offline, no LLM)",
+      "file": "multimodal_attachments.malda"
+    },
+    {
+      "name": "Prompt Reusability",
+      "description": "How prompt blocks enable code reuse and maintainability",
+      "file": "prompt_reusability.malda"
+    }
+  ]
+}

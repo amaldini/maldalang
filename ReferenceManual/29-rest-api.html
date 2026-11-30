@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="MALDA REST API Server - Decorators, RestServer, request pipeline, auth, validation, and mount">
+    <title>29. REST API Server - MALDA Reference Manual</title>
+    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="syntax.css">
+    <link rel="stylesheet" href="print.css" media="print">
+</head>
+<body>
+    <header>
+        <h1>MALDA&trade; Reference Manual</h1>
+        <p>The AI-First Programming Language - Version 1.0.51</p>
+    </header>
+    <nav></nav>
+    <main>
+        <div class="breadcrumbs"><a href="index.html">Home</a> <span>/</span> <span>29. REST API Server</span></div>
+        <h1>29. REST API Server</h1>
+        <p>MALDA includes native support for JSON-first REST APIs. Decorate functions with HTTP methods, then host them on <code>RestServer</code> (standalone) or mount that server on <code>HttpServer</code> for a single-port full-stack app.</p>
+        <p><code>RestServer</code>, <code>HttpServer</code>, and sessions run on the interpreter and C# transpile. They are not available on the JavaScript backend — keep the server on the host and call it from the browser (<a href="30-rest-web-client.html">30. REST Web Client</a>). See the <a href="../docs/spec/backend-capability-matrix.md">backend capability matrix</a>. Interpret vs transpile handler notes are in 29.14.</p>
+        <div class="info-box">
+            <strong>Start here:</strong> New to web APIs? Read <a href="#web-concepts">29.1.1 Concepts primer</a> first — REST, middleware, auth, JWT, CSRF, CORS, HTTPS, and a threat-to-defense map, without leaving this manual. This chapter is the API-first reference. Page hosting, <code>@PAGE</code>, HTTPS, static files, multipart uploads, and SSE live in <a href="27-http-server-html-ui.html">27. HttpServer &amp; HTML UI Generation</a>. Calling APIs from MALDA is <a href="30-rest-web-client.html">30. REST Web Client</a>. JWT, CSRF, and password helpers are in <a href="#jwt-security">29.16</a> (name index: <a href="13-built-in-functions.html#jwt-security">13.25</a>).
+        </div>
+        <div class="info-box" id="first-read">
+            <strong>Why this page is not a lesson:</strong> A real example listens on a port. That cannot run in the manual snippet harness. Smallest file: <code>Examples/Web/rest_api_server.malda</code>. Start from <a href="25-web-ui-hub.html">25. Web UI Overview</a>. Course: <a href="learn.html#after-core">Learn MALDA — After the core path</a>.
+        </div>
+
+        <h2>29.1 Chapter Map</h2>
+        <ul>
+            <li><strong>29.1.1</strong> Concepts primer — REST, middleware, auth, CSRF, CORS, HTTPS, security map</li>
+            <li><strong>29.2</strong> HTTP and route-metadata decorators</li>
+            <li><strong>29.3</strong> <code>RestServer</code> constructor, properties, and methods</li>
+            <li><strong>29.4</strong> Request pipeline order</li>
+            <li><strong>29.5</strong> Path, query, body, and decorator binding</li>
+            <li><strong>29.6</strong> <code>req</code>, <code>req.auth</code>, and <code>req.session</code></li>
+            <li><strong>29.7</strong> Return shapes and <code>res</code> helpers</li>
+            <li><strong>29.8</strong> Global and route middleware</li>
+            <li><strong>29.9</strong> CSRF, rate limiting, and trusted proxy</li>
+            <li><strong>29.10</strong> <code>@Validate</code> and handler-time validation</li>
+            <li><strong>29.11</strong> Error contract</li>
+            <li><strong>29.12</strong> CORS and Swagger/OpenAPI</li>
+            <li><strong>29.13</strong> Mounting on <code>HttpServer</code></li>
+            <li><strong>29.14</strong> Interpret vs transpile notes</li>
+            <li><strong>29.15</strong> Complete example and templates</li>
+            <li><strong>29.16</strong> Password, JWT, and cookie helpers</li>
+        </ul>
+
+        <h3 id="web-concepts">29.1.1 Concepts primer</h3>
+        <p>The later sections assume a few web terms. This primer is enough to follow the MALDA APIs without an external glossary; it is not a full HTTP textbook. Skim it once, then jump to the section that names the API you need. A one-page <a href="#concept-security-map">threat-to-defense map</a> sits at the end.</p>
+
+        <h4 id="concept-rest">REST and HTTP</h4>
+        <p>HTTP is the request/response protocol the browser and your server already speak. A client sends a <strong>method</strong> (GET, POST, PUT, PATCH, DELETE, OPTIONS) plus a <strong>path</strong>, optional <strong>headers</strong>, and sometimes a <strong>body</strong>. The server answers with a <strong>status code</strong> plus headers and a body.</p>
+        <p><strong>REST</strong> here means: expose operations as HTTP routes that exchange JSON. <code>@GET("/api/users/{id}")</code> is a read; <code>@POST("/api/users")</code> creates; PUT/PATCH update; DELETE removes.</p>
+        <table>
+            <thead>
+                <tr><th>Piece of the request</th><th>Example</th><th>Where MALDA puts it</th></tr>
+            </thead>
+            <tbody>
+                <tr><td>Method + path</td><td><code>GET /api/users/12</code></td><td><code>@GET("/api/users/{id}")</code>; <code>id</code> is a path parameter</td></tr>
+                <tr><td>Query string</td><td><code>?status=open</code></td><td>Handler argument or <code>req.query</code></td></tr>
+                <tr><td>Headers</td><td><code>Authorization: Bearer …</code></td><td><code>req.headers</code>, or <code>req.auth</code> after JWT middleware</td></tr>
+                <tr><td>JSON body</td><td><code>{"name": "Ada"}</code></td><td>Handler <code>body</code> argument or <code>req.body</code></td></tr>
+            </tbody>
+        </table>
+        <p>Status families: <strong>2xx</strong> success, <strong>4xx</strong> the client sent something the server will not accept, <strong>5xx</strong> the server failed. Codes you will see often: <strong>200</strong> OK, <strong>400</strong> validation failed, <strong>401</strong> not authenticated, <strong>403</strong> authenticated but not allowed, <strong>404</strong> no such route or resource, <strong>429</strong> rate limited, <strong>500</strong> uncaught server error. MALDA's JSON error envelope is 29.11.</p>
+        <p>GET and PUT are usually <strong>idempotent</strong> (repeating them does not create a second resource). POST often is not. That matters for retries — see <a href="30-rest-web-client.html#http-client-concepts">30.1.1</a>.</p>
+
+        <h4 id="concept-middleware">Middleware</h4>
+        <p>A route handler should do the business work (load a user, save a row). <strong>Middleware</strong> is a function that runs <em>before</em> that handler, for work that many routes share: logging, authentication, attaching a tenant id. Think of a conveyor: every request passes through the same gates, then the specific handler.</p>
+        <p>The MALDA contract is <code>(req, res, next)</code>. Call <code>next()</code> to continue the chain; skip <code>next()</code> (or send a response) to stop — that is how you reject an unauthenticated caller without running the handler. Global middleware is <code>server.use(...)</code>; per-route is <code>@Use("name")</code>. Details: 29.8. Pipeline order: 29.4.</p>
+        <pre><code>function logRequest(req, res, next) {
+    print(req.method + " " + req.path);
+    next();
+}
+
+function requireAuth(req, res, next) {
+    req.auth.authenticateBearerJwt("replace-me");
+    next();
+}
+
+var server = new RestServer(8080);
+server.use(logRequest);
+server.use(requireAuth, { "except": ["/api/health"] });</code></pre>
+        <p>Request flow, left to right: CSRF (if enabled) → global middleware → route <code>@Use</code> → rate limit → <code>@Validate</code> → handler. Auth middleware must run <em>before</em> the rate limiter if you want to key limits on the verified user.</p>
+
+        <h4 id="concept-authentication">Authentication vs authorization</h4>
+        <p><strong>Authentication</strong> answers “who is this?”. <strong>Authorization</strong> answers “may they do this?”. Login proves identity; a role or permission check decides access. In MALDA, <code>req.auth.authenticateBearerJwt(secret)</code> authenticates; <code>req.auth.requireRole("admin")</code> authorizes. A missing or bad token is HTTP <strong>401</strong>; a known user lacking a role is <strong>403</strong>. Never treat “the request has an <code>X-User-Id</code> header” as authentication — anyone can send that header. See 29.6.2.</p>
+
+        <h4 id="concept-jwt">JWT and Bearer tokens</h4>
+        <p>A <strong>JWT</strong> (JSON Web Token) is a signed string: a JSON payload (claims such as <code>sub</code>, <code>role</code>, expiry) plus a signature the server verifies with a secret. The client usually sends it as <code>Authorization: Bearer &lt;token&gt;</code>.</p>
+        <p>Three words that are easy to mix up: <strong>encoding</strong> (Base64, reversible, not a secret), <strong>hashing</strong> (one-way, for passwords — next heading), <strong>signing</strong> (proves the token was minted with your secret; MALDA JWTs are signed, not encrypted). Anyone who has the JWT can <em>read</em> the claims, so do not put passwords in them, treat the token like a password, keep the signing secret off the client, and set a short expiry.</p>
+        <p>Create tokens with <code>createJwt</code> (<a href="#jwt-security">29.16</a>); verify them in middleware with <code>authenticateBearerJwt</code>. Cookie-based JWTs use <code>authenticateCookieJwt</code> instead of the Authorization header.</p>
+
+        <h4 id="concept-password">Password hashing</h4>
+        <p>Never store a login password as plaintext. A <strong>password hash</strong> is a one-way value: given the hash you cannot recover the password, but <code>verifyPassword</code> can check a later login against it. MALDA uses salted PBKDF2 (<code>hashPassword</code> / <code>verifyPassword</code> in <a href="#jwt-security">29.16</a>). A <strong>salt</strong> is random data mixed in so two users with the same password do not get the same hash. This is not JWT signing and not HTTPS encryption — it is only for credentials at rest.</p>
+
+        <h4 id="concept-session">Sessions and cookies</h4>
+        <p>A <strong>cookie</strong> is a small name/value the server sets on the response; the browser sends it back on later requests to the same site. Flags that matter:</p>
+        <ul>
+            <li><strong>HttpOnly</strong> — JavaScript on the page cannot read it (helps against stolen-session XSS).</li>
+            <li><strong>Secure</strong> — send it only over HTTPS.</li>
+            <li><strong>SameSite</strong> (Lax / Strict / None) — limits sending the cookie on cross-site requests. Lax is the MALDA default and blocks most CSRF from other sites on POST; Strict is tighter; None requires Secure and is for cross-site APIs that deliberately use cookies.</li>
+        </ul>
+        <p>A <strong>session</strong> is server-side storage keyed by a session-id cookie — <code>req.session</code> after <code>enableSession</code>. Prefer sessions or cookie JWTs for browser apps (the token is not sitting in JavaScript). Prefer Bearer JWTs for programmatic API clients (scripts, other servers, mobile). Cookie defaults: 29.7.2. Session API: 29.6.3.</p>
+
+        <h4 id="concept-csrf">CSRF</h4>
+        <p><strong>CSRF</strong> (Cross-Site Request Forgery) is a trick where another site causes the <em>user's browser</em> to send a request to yours <em>with the user's cookies</em>. The user is logged in, so the request looks legitimate — for example a hidden form on <code>evil.example</code> that POSTs to <code>https://your-app/api/transfer</code>.</p>
+        <p>Defense: the real page includes a secret token (header or hidden form field) that the attacker site cannot read (the browser's same-origin policy blocks that). Safe methods (GET/HEAD/OPTIONS) may mint the cookie; POST/PUT/PATCH/DELETE must present a matching token. Bearer JWT APIs called from non-browser clients do not send cookies, so CSRF usually does not apply to them; it <em>does</em> apply to cookie sessions and cookie JWTs. Enable with <code>enableCsrf</code>. Details: 29.9.</p>
+
+        <h4 id="concept-cors">CORS</h4>
+        <p>Browsers isolate pages by <strong>origin</strong> (scheme + host + port). <code>https://app.example</code> and <code>https://api.example</code> are different origins; so are <code>http://localhost:5173</code> and <code>http://localhost:8080</code>. A page cannot <em>read</em> a response from another origin unless that API opts in with CORS headers. The browser may first send an OPTIONS <strong>preflight</strong> asking “may I call you this way?”.</p>
+        <p>CORS is not authentication and not CSRF. Same-origin calls (the MALDA UI and API on one <code>HttpServer</code> port) do not need it. Host-side <code>RestClient</code> is not a browser, so CORS does not apply to it. Enable CORS only if browsers on another origin will call you. Details: 29.12 and 30.9.</p>
+
+        <h4 id="concept-xss">XSS</h4>
+        <p><strong>XSS</strong> (Cross-Site Scripting) is injecting script into a page the victim's browser will run — for example concatenating a username into HTML without escaping. The injected script can then read non-HttpOnly cookies or call your API as that user. MALDA does not auto-escape strings you put in HTML: treat every untrusted value as data, not markup, especially in <code>@PAGE</code> handlers (chapter 27). HttpOnly cookies reduce the blast radius; they do not fix XSS.</p>
+
+        <h4 id="concept-rate-limit">Rate limiting and trusted proxies</h4>
+        <p><strong>Rate limiting</strong> caps how many requests a key (IP, user, token) may make in a window, so a buggy client or attacker cannot overwhelm the server or brute-force a login. MALDA's limiter runs <em>after</em> middleware so it can key on a verified JWT subject.</p>
+        <p>A <strong>reverse proxy</strong> (nginx, Caddy, a cloud load balancer) sits in front of your app, often terminating TLS. The TCP peer your process sees is then the proxy, not the user. <code>X-Forwarded-For</code> carries the client IP — but anyone can spoof that header unless you only trust it from your proxy (<code>configureTrustedProxy</code>). Details: 29.9.</p>
+
+        <h4 id="concept-https">HTTPS / TLS</h4>
+        <p><strong>HTTPS</strong> is HTTP over <strong>TLS</strong>: the connection is encrypted and the server presents a certificate so clients know they reached the right host. Without it, cookies, passwords, and Bearer tokens travel in the clear on the network. Enable TLS on <code>HttpServer</code> with <code>enableHttps</code> (<a href="27-http-server-html-ui.html#https">chapter 27</a>). Standalone <code>RestServer</code> does not terminate TLS; mount it on <code>HttpServer</code> or put a reverse proxy in front. Keep signing secrets and certificate passwords in environment variables, not in source.</p>
+
+        <h4 id="concept-correlation">Correlation IDs, validation, and OpenAPI</h4>
+        <p>A <strong>correlation ID</strong> is a string that tags one request across logs and error payloads so you can find “what happened to this call”. MALDA honors inbound <code>X-Correlation-ID</code> or generates one (29.11).</p>
+        <p><strong>Validation</strong> checks that path, query, and body match a schema <em>before</em> your handler runs, so bad input fails with 400 instead of crashing later. That is <code>@Validate</code> (29.10) — related to, but not the same as, prompt/LLM <code>validate()</code> in chapter 10.</p>
+        <p><strong>OpenAPI</strong> (often called Swagger) is a machine-readable description of your routes, parameters, and schemas. MALDA can serve it as JSON when you call <code>enableSwagger(true)</code> (29.12). Humans and code generators read it; it is not a security control.</p>
+
+        <h4 id="concept-security-map">Which defense for which threat</h4>
+        <table>
+            <thead>
+                <tr><th>If you worry about…</th><th>Concept</th><th>MALDA switch</th></tr>
+            </thead>
+            <tbody>
+                <tr><td>A caller pretending to be a user</td><td>Authentication</td><td><code>authenticateBearerJwt</code> / cookie JWT / session</td></tr>
+                <tr><td>A logged-in user doing admin work</td><td>Authorization</td><td><code>requireRole</code> / <code>requirePermission</code></td></tr>
+                <tr><td>Passwords stolen from your database</td><td>Password hashing</td><td><code>hashPassword</code> / <code>verifyPassword</code></td></tr>
+                <tr><td>Another site submitting a form as the user</td><td>CSRF</td><td><code>enableCsrf</code> (cookie sessions / cookie JWTs)</td></tr>
+                <tr><td>A page on another origin calling your API</td><td>CORS</td><td><code>enableCORS</code> only if you want that</td></tr>
+                <tr><td>Script injected into your HTML</td><td>XSS</td><td>Do not concatenate untrusted strings into HTML</td></tr>
+                <tr><td>Tokens or cookies sniffed on the wire</td><td>HTTPS</td><td><code>enableHttps</code> or a TLS reverse proxy</td></tr>
+                <tr><td>Floods or login brute-force</td><td>Rate limiting</td><td><code>setRateLimit</code></td></tr>
+                <tr><td>Wrong client IP behind nginx</td><td>Trusted proxy</td><td><code>configureTrustedProxy</code></td></tr>
+            </tbody>
+        </table>
+
+        <h2>29.2 Decorator Syntax</h2>
+        <p>Functions decorated with an HTTP method become REST endpoints when a <code>RestServer</code> starts (or is mounted):</p>
+        <pre><code>@GET("/api/users")
+function getUsers() {
+    return parseJSON("[{\"id\": 1, \"name\": \"Alice\"}]");
+}
+
+@POST("/api/users")
+function createUser(body) {
+    var jsonStr = "{\"id\": 3, \"name\": \"" + body.name + "\"}";
+    return parseJSON(jsonStr);
+}</code></pre>
+
+        <h3>29.2.1 Supported HTTP Methods</h3>
+        <ul>
+            <li><code>@GET(path)</code> - Handle GET requests. <code>HEAD</code> matches the same route; the body is omitted.</li>
+            <li><code>@POST(path)</code> - Handle POST requests</li>
+            <li><code>@PUT(path)</code> - Handle PUT requests</li>
+            <li><code>@DELETE(path)</code> - Handle DELETE requests</li>
+            <li><code>@PATCH(path)</code> - Handle PATCH requests</li>
+            <li><code>@OPTIONS(path)</code> - Handle OPTIONS requests (CORS preflight is handled separately when CORS is enabled)</li>
+        </ul>
+        <p>Duplicate method+path pairs throw at startup. Use <code>getRoutes()</code> to inspect the registered table.</p>
+
+        <h3>29.2.2 Route Metadata Decorators</h3>
+        <p>Optional metadata decorators are applied before the route is registered. Prefixes compose as <code>group + version + path</code>.</p>
+        <ul>
+            <li><code>@RouteGroup(prefix)</code> / <code>@Group(prefix)</code> / <code>@Prefix(prefix)</code> - prepend a group prefix</li>
+            <li><code>@Version(version)</code> / <code>@ApiVersion(version)</code> - prepend a version segment</li>
+            <li><code>@Use("middlewareName")</code> / <code>@Middleware("middlewareName")</code> - route-level middleware by function <strong>name</strong> (a string, not an inline function)</li>
+            <li><code>@Validate(schema)</code> - request validation schema (object or JSON string)</li>
+        </ul>
+        <pre><code>@RouteGroup("/api")
+@Version("v1")
+@Use("requireAuth")
+@GET("/users/{id}")
+function getUserById(id, req, res) {
+    return res.json(parseJSON("{\"id\":\"" + id + "\"}"));
+}</code></pre>
+
+        <h2>29.3 RestServer Class</h2>
+        <h3>29.3.1 Constructor</h3>
+        <pre><code>var server = new RestServer(port);
+// OR
+var server = new RestServer(port, host);  // host: "localhost" or "0.0.0.0"
+// OR
+var api = new RestServer();               // port 0: deferred / mounted</code></pre>
+        <p><code>port</code> must be <code>0</code> (deferred/mounted) or an integer in <code>1-65535</code>. Privileged ports (<code>1-1023</code>) are allowed; binding may still require elevated permissions or OS URL reservations. Host defaults to <code>localhost</code>. Pass <code>0.0.0.0</code> to listen on all interfaces. Unlike <code>HttpServer</code>, there is no <code>setHost</code> method and no <code>MALDA_HTTP_HOST</code> override.</p>
+
+        <h3>29.3.2 Properties</h3>
+        <table>
+            <thead>
+                <tr><th>Property</th><th>Type</th><th>Notes</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><code>port</code></td><td>int</td><td>Configured port; <code>0</code> when deferred/mounted</td></tr>
+                <tr><td><code>isRunning</code></td><td>bool</td><td>Standalone listener, or mirrors the host after mount</td></tr>
+            </tbody>
+        </table>
+
+        <h3>29.3.3 Methods</h3>
+        <table>
+            <thead>
+                <tr><th>Method</th><th>Notes</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><code>start()</code></td><td>Scan decorated functions, reject route conflicts, print the route table, bind <code>HttpListener</code>. Mounted: no listener; <code>isRunning</code> follows the host</td></tr>
+                <tr><td><code>stop()</code></td><td>Stop the standalone listener</td></tr>
+                <tr><td><code>getRoutes()</code></td><td>Array of <code>{method, path}</code></td></tr>
+                <tr><td><code>use(middleware, options?)</code></td><td>Global middleware: function, or function-name string in transpile. <code>options.except</code> skips exact paths or trailing-<code>*</code> prefixes</td></tr>
+                <tr><td><code>enableCORS(enabled)</code> / <code>setCORSOrigin(origin)</code> / <code>setCORSMethods(array)</code> / <code>setCORSHeaders(array)</code></td><td>CORS. Defaults: origin <code>*</code>, methods GET/POST/PUT/DELETE/PATCH/OPTIONS, headers <code>Content-Type</code> and <code>Authorization</code></td></tr>
+                <tr><td><code>enableSwagger(enabled)</code></td><td>Serve OpenAPI JSON (see 29.12)</td></tr>
+                <tr><td><code>enableCsrf(secret, cookieName?, headerName?)</code> / <code>disableCsrf()</code></td><td>Built-in CSRF. Defaults: cookie <code>csrf_token</code>, header <code>X-CSRF-Token</code></td></tr>
+                <tr><td><code>enableSession(secret, options?)</code> / <code>disableSession()</code></td><td>Signed session cookie and <code>req.session</code>. Options: <code>cookieName</code> (default <code>malda_session</code>), <code>maxAge</code> seconds (default 14 days), <code>store</code> <code>"memory"</code> or <code>"sqlite"</code>, <code>sqlitePath</code></td></tr>
+                <tr><td><code>setRateLimit(limit, windowSeconds, keyStrategy?)</code> / <code>disableRateLimit()</code></td><td>Per-key limit. Strategies: <code>ip</code>, <code>token</code>, <code>user</code> (<code>X-User-Id</code>), <code>sub</code> / <code>verifiedSub</code> / <code>verifiedSubOrIp</code>, <code>ipOrToken</code> (default)</td></tr>
+                <tr><td><code>setRateLimitHeaders(enabled, includeRemaining?)</code></td><td><code>X-RateLimit-Limit</code>, optional <code>X-RateLimit-Remaining</code>, and <code>Retry-After</code> on 429</td></tr>
+                <tr><td><code>configureTrustedProxy(enabled, headerName?, hopIndex?)</code></td><td>Off by default. When enabled, read client IP from <code>X-Forwarded-For</code> (or <code>headerName</code>) at <code>hopIndex</code> (default <code>0</code>)</td></tr>
+            </tbody>
+        </table>
+
+        <h3>29.3.4 What RestServer does not host</h3>
+        <p>Standalone <code>RestServer</code> is API-only. These belong on <code>HttpServer</code> (chapter 27): HTTPS / <code>enableHttps</code>, <code>setHost</code> / <code>MALDA_HTTP_HOST</code>, static files, <code>@PAGE</code> / <code>@AIPAGE</code>, <code>multipart/form-data</code> uploads, and SSE (<code>{"sse": true}</code>). The shared pieces are <code>req</code> / <code>res</code> / <code>req.auth</code> / <code>req.session</code>, CSRF, rate limits, and route metadata.</p>
+
+        <h2>29.4 Request Pipeline</h2>
+        <p>Every request runs this order. Knowing it matters for auth keys, CSRF, and validation:</p>
+        <ol>
+            <li>Resolve correlation ID: honor inbound <code>X-Correlation-ID</code> or generate one; echo it on the response</li>
+            <li>CORS preflight (<code>OPTIONS</code>) when CORS is enabled, then CORS headers on the real request</li>
+            <li>Swagger static paths when enabled</li>
+            <li>Route match; no match → 404 standard envelope</li>
+            <li>Parse body for POST / PUT / PATCH</li>
+            <li><strong>CSRF</strong> (before any application middleware)</li>
+            <li>Global middleware (<code>server.use</code>)</li>
+            <li>Route middleware (<code>@Use</code> / <code>@Middleware</code>)</li>
+            <li><strong>Rate limit</strong> (after middleware, so <code>verifiedSub*</code> sees <code>req.auth</code>)</li>
+            <li><code>@Validate</code> schema</li>
+            <li>Parameter binding and handler</li>
+            <li>Serialize or commit the response</li>
+        </ol>
+        <p>Interpreted handlers run on an isolated interpreter per request. In interpret mode, assigning <code>req.tenant = "acme"</code> in middleware is visible to later middleware and the handler on that request only.</p>
+
+        <h2>29.5 Parameter Binding</h2>
+        <h3>29.5.1 Path parameters</h3>
+        <p>Placeholders in the route pattern bind by name:</p>
+        <pre><code>@GET("/api/users/{id}")
+function getUserById(id) {
+    var jsonStr = "{\"id\": \"" + id + "\", \"name\": \"Alice\"}";
+    return parseJSON(jsonStr);
+}</code></pre>
+
+        <h3>29.5.2 Query parameters</h3>
+        <p>Unmatched parameter names bind from the query string:</p>
+        <pre><code>@GET("/api/users")
+function getUsers(limit, offset) {
+    // 'limit' and 'offset' extracted from ?limit=10&offset=0
+    var jsonStr = "{\"users\": [], \"limit\": " + limit + "}";
+    return parseJSON(jsonStr);
+}</code></pre>
+
+        <h3>29.5.3 Request body</h3>
+        <p>A parameter named <code>body</code> receives the parsed payload. Content types:</p>
+        <ul>
+            <li><code>application/json</code> → object / array (invalid JSON falls back to the raw string)</li>
+            <li><code>application/x-www-form-urlencoded</code> → object of string fields</li>
+            <li>anything else → raw string</li>
+        </ul>
+        <p><code>RestServer</code> does not parse <code>multipart/form-data</code>. Use <code>HttpServer</code> for file uploads.</p>
+        <pre><code>@POST("/api/users")
+function createUser(body) {
+    var name = body.name;
+    var jsonStr = "{\"id\": 1, \"name\": \"" + name + "\"}";
+    return parseJSON(jsonStr);
+}</code></pre>
+
+        <h3>29.5.4 Special parameter names</h3>
+        <p>These names always bind, in both name-based and decorator modes:</p>
+        <table>
+            <thead>
+                <tr><th>Parameter</th><th>Binds to</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><code>req</code> / <code>request</code></td><td>Request context</td></tr>
+                <tr><td><code>res</code> / <code>response</code></td><td>Response context</td></tr>
+                <tr><td><code>params</code> / <code>pathParams</code></td><td>Path-parameter object</td></tr>
+                <tr><td><code>query</code> / <code>queryParams</code></td><td>Query-parameter object</td></tr>
+                <tr><td><code>headers</code></td><td>Request headers</td></tr>
+                <tr><td><code>cookies</code></td><td>Request cookies</td></tr>
+                <tr><td><code>body</code></td><td>Parsed body (name-based mode)</td></tr>
+            </tbody>
+        </table>
+
+        <h3>29.5.5 Decorator binding</h3>
+        <p>Optional renaming. If <em>any</em> parameter has a decorator, undecorated parameters bind <code>null</code> (special names above still bind):</p>
+        <pre><code>@PUT("/api/users/{id}/posts/{postId}")
+function updatePost(@PathParam("id") userId, @PathParam("postId") postId, 
+                    @QueryParam("limit") maxResults, @Body() updateData) {
+    // userId = path param {id}
+    // postId = path param {postId}
+    // maxResults = query param ?limit=10
+    // updateData = request body
+}</code></pre>
+        <p>In transpile mode the compiler registers routes with <code>paramDecorators = null</code>, so <code>@PathParam</code> / <code>@QueryParam</code> / <code>@Body</code> renaming works in the interpreter only. Prefer matching parameter names to path/query/<code>body</code> when you compile.</p>
+
+        <h2>29.6 Request Context</h2>
+        <h3>29.6.1 req properties and helpers</h3>
+        <table>
+            <thead>
+                <tr><th>Member</th><th>Notes</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><code>method</code>, <code>path</code>, <code>pathBase</code>, <code>url</code>, <code>queryString</code></td><td>Request line</td></tr>
+                <tr><td><code>scheme</code> / <code>protocol</code>, <code>host</code>, <code>contentType</code></td><td>Connection and content</td></tr>
+                <tr><td><code>query</code> / <code>queryParams</code>, <code>params</code> / <code>pathParams</code>, <code>headers</code>, <code>cookies</code>, <code>body</code></td><td>Parsed maps / payload</td></tr>
+                <tr><td><code>correlationId</code></td><td>Inbound or generated; also sent as <code>X-Correlation-ID</code></td></tr>
+                <tr><td><code>ip</code> / <code>remoteIp</code></td><td>Peer IP; proxy headers ignored unless <code>configureTrustedProxy</code> is on</td></tr>
+                <tr><td><code>auth</code> / <code>authContext</code></td><td>See 29.6.2</td></tr>
+                <tr><td><code>session</code></td><td>See 29.6.3</td></tr>
+                <tr><td><code>verifiedSub</code></td><td>Verified subject or <code>null</code></td></tr>
+                <tr><td><code>header(name, default?)</code>, <code>queryParam(name, default?)</code>, <code>param(name, default?)</code>, <code>cookie(name, default?)</code></td><td>Lookups</td></tr>
+                <tr><td><code>hasHeader</code> / <code>hasQueryParam</code> / <code>hasParam</code> / <code>hasCookie</code></td><td>Boolean presence</td></tr>
+                <tr><td><code>validate(schema)</code></td><td>Returns <code>{ok, errors, message?}</code> without throwing</td></tr>
+                <tr><td><code>requireValid(schema)</code></td><td>Throws a 400 <code>ValidationError</code> envelope</td></tr>
+            </tbody>
+        </table>
+
+        <h3 id="req-auth">29.6.2 req.auth</h3>
+        <p>Prefer <code>req.auth.authenticateBearerJwt(secret)</code> (APIs) or <code>authenticateCookieJwt(cookieName, jwtSecret, cookieSecret?)</code> (browser sessions). Both verify the JWT, populate claims/roles/permissions, and throw a standardized 401 on failure. Create tokens with <code>createJwt</code> (<a href="#jwt-security">29.16</a>).</p>
+        <table>
+            <thead>
+                <tr><th>Member</th><th>Notes</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><code>verified</code></td><td>True after a successful authenticate / <code>setVerifiedSub</code></td></tr>
+                <tr><td><code>sub</code> / <code>subject</code></td><td>Verified subject, or <code>null</code></td></tr>
+                <tr><td><code>claims</code></td><td>JWT payload object</td></tr>
+                <tr><td><code>roles</code>, <code>permissions</code></td><td>From <code>role</code>/<code>roles</code> and <code>permission</code>/<code>permissions</code>/<code>scope</code>/<code>scp</code></td></tr>
+                <tr><td><code>token</code> / <code>bearerToken</code></td><td>Raw bearer token, or <code>null</code></td></tr>
+                <tr><td><code>authenticateBearerJwt(secret)</code></td><td>Authorization Bearer JWT</td></tr>
+                <tr><td><code>authenticateCookieJwt(cookieName, jwtSecret, cookieSecret?)</code></td><td>JWT in a (optionally signed) cookie</td></tr>
+                <tr><td><code>claim(name, default?)</code>, <code>hasClaim(name)</code></td><td>Claim lookup</td></tr>
+                <tr><td><code>hasRole(role)</code>, <code>requireRole(role)</code></td><td><code>requireRole</code> throws 403 <code>Forbidden</code></td></tr>
+                <tr><td><code>hasPermission(p)</code>, <code>requirePermission(p)</code></td><td>Same pattern for permissions</td></tr>
+                <tr><td><code>requireVerified()</code></td><td>Throws 401 if anonymous</td></tr>
+                <tr><td><code>setVerifiedSub(sub)</code></td><td>Trust-boundary helper after an upstream check</td></tr>
+                <tr><td><code>setAnonymous()</code> / <code>clear()</code></td><td>Clear the principal</td></tr>
+            </tbody>
+        </table>
+        <pre><code>function requireAuth(req, res, next) {
+    req.auth.authenticateBearerJwt("my-jwt-secret");
+    next();
+}
+
+@GET("/api/admin/stats")
+function adminStats(req) {
+    req.auth.requireRole("admin");
+    return {
+        "users": 2
+    };
+}
+
+var server = new RestServer(8080);
+server.use(requireAuth, {
+    "except": ["/api/health", "/api/login"]
+});
+server.start();</code></pre>
+        <p>Skip public paths with <code>use(middleware, { "except": [...] })</code>. Exact paths and trailing <code>*</code> prefixes are supported. Ingress aliases <code>X-Malda-Auth-Verified</code> / <code>X-Malda-Auth-Sub</code> (and legacy <code>X-Auth-*</code> / <code>X-Verified-Sub</code>) can pre-mark a subject; application middleware should still call <code>authenticate*</code> so roles and claims are present.</p>
+
+        <h3>29.6.3 req.session</h3>
+        <p>Available after <code>enableSession(secret, options?)</code>. Same surface as <code>HttpServer</code>:</p>
+        <table>
+            <thead>
+                <tr><th>Member</th><th>Notes</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><code>id</code></td><td>Session id</td></tr>
+                <tr><td><code>get(key)</code> / <code>set(key, value)</code> / <code>delete(key)</code> / <code>clear()</code></td><td>Server-side bag</td></tr>
+                <tr><td><code>flash(key, value)</code>, <code>getFlash(key)</code>, <code>getFlashes()</code></td><td>One-request notices (typical after redirect)</td></tr>
+            </tbody>
+        </table>
+
+        <h2>29.7 Response Handling</h2>
+        <h3>29.7.1 Return shapes</h3>
+        <ul>
+            <li>Plain object / array → JSON 200</li>
+            <li>Plain string → <code>text/plain</code> 200</li>
+            <li><code>{ "status": 201, "data": ... }</code> → HTTP status from <code>status</code>; that field is stripped from the JSON body</li>
+            <li>Standard error object <code>{status, error, message}</code> (see 29.11) → that status, body unchanged</li>
+            <li><code>res.status(...).json(...)</code> (or other send helpers) → already committed; the return value is ignored</li>
+        </ul>
+        <pre><code>@POST("/api/users")
+function createUser(body) {
+    var jsonStr = "{\"status\": 201, \"data\": {\"id\": 1, \"name\": \"" + body.name + "\"}}";
+    return parseJSON(jsonStr);  // Returns 201 Created
+}</code></pre>
+        <pre><code>@GET("/api/users/{id}")
+function getUser(req, res) {
+    var id = req.params.id;
+    return res.status(200).json(parseJSON("{\"id\": \"" + id + "\"}"));
+}</code></pre>
+
+        <h3>29.7.2 Response helper API</h3>
+        <table>
+            <thead>
+                <tr><th>Member</th><th>Notes</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><code>status(code)</code></td><td>Set status; chainable</td></tr>
+                <tr><td><code>json</code> / <code>text</code> / <code>html</code> / <code>redirect</code> / <code>send</code> / <code>sendBase64</code> / <code>fragment</code></td><td><strong>Send and close</strong> immediately</td></tr>
+                <tr><td><code>header(name, value)</code>, <code>setContentType(type)</code></td><td>Headers before send</td></tr>
+                <tr><td><code>cookie(name, value, options?)</code>, <code>clearCookie(name, options?)</code></td><td>Defaults: <code>HttpOnly=true</code>, <code>Secure=true</code>, <code>SameSite=Lax</code>, <code>Path=/</code>. Options: <code>domain</code>, <code>maxAge</code>, <code>sameSite</code>, <code>httpOnly</code>, <code>secure</code>, <code>path</code></td></tr>
+                <tr><td><code>flush()</code></td><td>Send whatever is already committed (including status-only)</td></tr>
+                <tr><td><code>statusCode</code>, <code>contentType</code> / <code>type</code>, <code>headers</code>, <code>body</code></td><td>Readable snapshot</td></tr>
+                <tr><td><code>committed</code> / <code>sent</code> / <code>isCommitted</code>, <code>flushed</code> / <code>isFlushed</code></td><td>Send state</td></tr>
+            </tbody>
+        </table>
+        <p><code>res.send(value)</code> UTF-8-encodes a string body. Use <code>res.sendBase64(b64)</code> for binary payloads (PDF, DOCX, and similar): it decodes the base64 string and writes those bytes. Invalid base64 throws.</p>
+        <p>After a send helper, the handler may keep running (background work). Headers and cookies set after send throw <code>response already sent</code>. <code>res.fragment(targetId, html)</code> is the early-send form of <code>componentFragment(targetId, html)</code>: same <code>X-Malda-Fragment</code> headers, but the client receives the fragment before the handler returns.</p>
+
+        <h2 id="middleware">29.8 Middleware</h2>
+        <p>Middleware is a shared function that runs before the route handler — see <a href="#concept-middleware">29.1.1</a> if the term is new. Use <code>server.use(...)</code> for global middleware. The contract is <code>(req, res, next)</code>. Call <code>next()</code> to continue; omitting it short-circuits. Route-level <code>@Use("name")</code> runs after global middleware and before validation + the handler. Transpiled apps should pass the function name as a string: <code>server.use("requireAuth")</code>.</p>
+        <pre><code>function logRequest(req, res, next) {
+    print(req.method + " " + req.path);
+    next();
+}
+
+var server = new RestServer(8080);
+server.use(logRequest);
+server.start();</code></pre>
+
+        <h2 id="csrf-rate-limit">29.9 CSRF, Rate Limiting, and Trusted Proxy</h2>
+        <p>What these defenses are, in plain language: <a href="#concept-csrf">CSRF</a>, <a href="#concept-rate-limit">rate limiting and trusted proxies</a>.</p>
+        <pre><code>var server = new RestServer(8080);
+server.enableCsrf("my-csrf-secret");                 // cookie: csrf_token, header: X-CSRF-Token
+server.setRateLimit(120, 60, "verifiedSubOrIp");     // after auth middleware; prefer subject when verified
+server.setRateLimitHeaders(true, true);              // add X-RateLimit-* + Retry-After headers
+server.configureTrustedProxy(true, "X-Forwarded-For", 0); // trust first forwarded hop
+server.use(requireAuth, { "except": ["/api/health", "/metrics"] });
+server.start();</code></pre>
+        <p>CSRF runs <strong>before</strong> middleware. Safe methods (GET/HEAD/OPTIONS) issue or refresh the CSRF cookie when missing or invalid. State-changing methods (POST/PUT/PATCH/DELETE) require a matching cookie plus request token from <code>X-CSRF-Token</code>, <code>body.csrfToken</code>, or <code>body._csrf</code>. Pair this with <code>generateCsrfToken</code> / <code>csrfField</code> from chapter 13 for browser clients.</p>
+        <p>Rate limiting runs <strong>after</strong> global and route middleware. <code>verifiedSub*</code> strategies key on the subject set by <code>authenticateBearerJwt</code> / <code>authenticateCookieJwt</code>; otherwise they fall back to IP/token. <code>user</code> keys on the <code>X-User-Id</code> header. Proxy headers are ignored until <code>configureTrustedProxy(...)</code> is enabled.</p>
+        <p>CSRF, auth, and rate-limit failures use the standard error envelope and include the correlation ID.</p>
+
+        <h2>29.10 Validation</h2>
+        <p><code>@Validate(...)</code> checks <code>path</code>, <code>query</code>, and <code>body</code> before the handler. Invalid requests return HTTP 400 with field-level <code>details</code> and do not run handler logic. Schema values may be a JSON string or an object. Rules are a pipe DSL (<code>int|required|min=1</code>) or an object <code>{type, required, min, max, minLength, maxLength, pattern}</code>.</p>
+        <pre><code>@GET("/search/{id}")
+@Validate("{\"path\":{\"id\":\"int|required|min=1\"},\"query\":{\"q\":\"string|required|minLength=2\"}}")
+function search(id, q) {
+    return parseJSON("{\"ok\": true}");
+}</code></pre>
+        <p>For checks that depend on loaded data, call <code>req.requireValid(schema)</code> or <code>req.validate(schema)</code> inside the handler. Validation <code>details</code> items are <code>{location, field, message}</code>. When Swagger is enabled, <code>@Validate</code> metadata is reflected in OpenAPI parameter and request-body schemas.</p>
+
+        <h2>29.11 Error Handling</h2>
+        <p>Framework failures (404, CSRF, auth, rate limit, <code>@Validate</code> / <code>req.requireValid</code>, uncaught handler errors) use one JSON contract:</p>
+        <pre><code>{
+  "status": 401,
+  "error": "InvalidToken",
+  "message": "Invalid token signature.",
+  "correlationId": "...",
+  "details": [ ... ] // optional, present for validation errors
+}</code></pre>
+        <ul>
+            <li>Response header: <code>X-Correlation-ID</code> (honors an inbound value)</li>
+            <li>Payload field: <code>correlationId</code></li>
+            <li>Validation <code>details</code>: array of <code>{location, field, message}</code></li>
+            <li>Set <code>MALDA_WEB_DEBUG_ERRORS=1</code> (or <code>true</code>) to add a <code>diagnostics</code> object on 500s</li>
+        </ul>
+        <p>A route miss is <code>{"status": 404, "error": "NotFound", ...}</code>. Uncaught <code>throw</code> of a plain object is <em>not</em> a custom HTTP status: it becomes 500 <code>InternalServerError</code>. To send a structured client error, return the standard envelope or use <code>res.status(code).json(...)</code>:</p>
+        <pre><code>@GET("/api/users/{id}")
+function getUserById(id, res) {
+    if (!userExists(id)) {
+        return {
+            "status": 404,
+            "error": "NotFound",
+            "message": "User not found"
+        };
+    }
+    return res.json({
+        "id": id
+    });
+}</code></pre>
+        <p><code>req.auth.requireRole</code>, <code>requirePermission</code>, <code>requireVerified</code>, and <code>req.requireValid</code> already throw that envelope.</p>
+
+        <h2 id="cors">29.12 CORS and Swagger/OpenAPI</h2>
+        <p>CORS is the browser's cross-origin gate; host-side <code>RestClient</code> ignores it. Primer: <a href="#concept-cors">29.1.1 CORS</a>.</p>
+        <pre><code>var server = new RestServer(8080);
+server.enableCORS(true);
+server.setCORSOrigin("*");
+server.setCORSMethods(["GET", "POST", "OPTIONS"]);
+server.setCORSHeaders(["Content-Type", "Authorization"]);
+server.enableSwagger(true);
+server.start();
+
+// OpenAPI JSON: /swagger.json, /openapi.json, /swagger/openapi.json</code></pre>
+        <p>With Swagger enabled, GET those three paths (same document). Validation constraints from <code>@Validate</code> appear in the generated schemas.</p>
+
+        <h2>29.13 Mounting on HttpServer</h2>
+        <p>For a single listener that serves API routes first, then pages/components/static files, construct a deferred <code>RestServer</code> and <code>mount</code> it. Do not give the API its own port, and do not <code>start()</code> it as a standalone listener before mount.</p>
+        <pre><code>var rest = new RestServer();
+var web = new HttpServer(8080);
+
+function requireAuth(req, res, next) {
+    req.auth.authenticateBearerJwt(jwtSecret);
+    next();
+}
+
+@GET("/api/health")
+function health() {
+    return {
+        "status": "ok"
+    };
+}
+
+web.mount(rest);
+web.enableSession(sessionSecret);
+rest.enableCsrf(csrfSecret);
+rest.setRateLimit(200, 60, "verifiedSubOrIp");
+rest.use(requireAuth, {
+    "except": ["/api/health"]
+});
+web.start();</code></pre>
+        <ul>
+            <li>Configure CSRF, rate limits, and API middleware on the <code>RestServer</code> instance</li>
+            <li>Session cookies often live on <code>HttpServer</code> (pages + API share the listener)</li>
+            <li>Mounted <code>api.start()</code> does not bind a port; it only marks the API as running with the host</li>
+            <li>A <code>RestServer</code> that already has its own listener cannot be mounted</li>
+            <li>Canonical starter: <code>malda new fullstack</code> → <code>Templates/fullstack/backend/app.malda</code></li>
+        </ul>
+
+        <h2>29.14 Interpret vs Transpile</h2>
+        <ul>
+            <li>Name-based binding, <code>@RouteGroup</code> / <code>@Version</code> / <code>@Use</code> / <code>@Validate</code>, and <code>req</code>/<code>res</code> work in both modes</li>
+            <li><code>@PathParam</code> / <code>@QueryParam</code> / <code>@Body</code> renaming is interpret-only (see 29.5.5)</li>
+            <li>In transpile, <code>@GET</code> and <code>@POST</code> are also registered on <code>HttpServer</code>. A compiled process that constructs both servers can see the same GET/POST routes on each</li>
+            <li>Pass middleware to <code>use</code> as a function-name string in transpile: <code>server.use("requireAuth", { "except": ["/api/health"] })</code></li>
+            <li>Route-level <code>@Use</code> always takes a function name string</li>
+        </ul>
+
+        <h2>29.15 Complete Example</h2>
+        <pre><code>function json(str) {
+    return parseJSON(str);
+}
+
+@GET("/api/health")
+function healthCheck() {
+    return json("{\"status\": \"healthy\"}");
+}
+
+@GET("/api/users/{id}")
+function getUserById(id) {
+    var jsonStr = "{\"id\": \"" + id + "\", \"name\": \"Alice\"}";
+    return json(jsonStr);
+}
+
+@POST("/api/users")
+function createUser(body) {
+    var jsonStr = "{\"status\": 201, \"data\": {\"id\": 3, \"name\": \"" + body.name + "\"}}";
+    return json(jsonStr);
+}
+
+var server = new RestServer(8080);
+server.start();
+
+while (server.isRunning) {
+    sleep(1000);
+}</code></pre>
+        <p>Richer starters in the repo:</p>
+        <ul>
+            <li><code>Examples/Web/rest_api_server.malda</code> / <code>Examples/rest_api_example.malda</code> — CRUD + Swagger</li>
+            <li><code>Examples/Web/rest_bearer_jwt.malda</code> — login, Bearer JWT, <code>requireRole</code></li>
+            <li><code>malda new webapi</code> — API-only template</li>
+            <li><code>malda new fullstack</code> — mounted <code>RestServer</code> + <code>HttpServer</code></li>
+        </ul>
+        <h2 id="jwt-security">29.16 Password, JWT, and cookie helpers</h2>
+        <p>These helpers implement the tokens and hashes that this chapter and <a href="27-http-server-html-ui.html">27. HttpServer</a> wire into HTTP. Primers: <a href="#concept-password">password hashing</a>, <a href="#concept-jwt">JWT</a>, <a href="#concept-csrf">CSRF</a>. Handler surface: <a href="#req-auth">29.6.2 req.auth</a>. Name index: <a href="13-built-in-functions.html#jwt-security">13.25</a>.</p>
+        <pre><code>var passwordHash = hashPassword("my-password");              // PBKDF2-SHA256 hash
+var isValid = verifyPassword("my-password", passwordHash);   // true/false
+
+var claims = {"sub": "user-123", "role": "admin"};
+var token = createJwt(claims, "my-jwt-secret", 3600);        // expires in 3600s
+var token2 = createJwt(claims, "my-jwt-secret", {
+  "expiresInSeconds": 3600,
+  "issuer": "malda-core",
+  "audience": "malda-apps",
+  "notBeforeSeconds": 0
+});
+var verifiedClaims = verifyJwt(token2, "my-jwt-secret", {
+  "issuer": "malda-core",
+  "audience": "malda-apps"
+});
+print(verifiedClaims.sub);
+
+var csrfToken = generateCsrfToken("csrf-secret", 3600);
+var csrfOk = verifyCsrfToken(csrfToken, "csrf-secret");      // true/false
+
+var setCookieHeader = createSecureCookie("session", "user-123", "cookie-secret");
+// send with res.header("Set-Cookie", setCookieHeader) or use res.cookie(...)
+var cookieValue = split(split(setCookieHeader, ";")[0], "=")[1];
+var session = readSecureCookie(urlDecode(cookieValue), "cookie-secret");</code></pre>
+        <div class="info-box">
+            <strong>Security function notes:</strong>
+            <ul>
+                <li><code>hashPassword(password, iterations?)</code> uses PBKDF2 with SHA-256 and random salt</li>
+                <li><code>verifyPassword(password, passwordHash)</code> performs constant-time comparison</li>
+                <li><code>createJwt(payload, secret, expiresInSeconds? | options?)</code> signs HS256 tokens and adds <code>iat</code>; options may set <code>expiresInSeconds</code>, <code>issuer</code> (<code>iss</code>), <code>audience</code> (<code>aud</code>), and <code>notBeforeSeconds</code> (<code>nbf</code>)</li>
+                <li><code>verifyJwt(token, secret, options?)</code> validates signature, <code>nbf</code>, <code>exp</code>, and optional expected <code>issuer</code>/<code>audience</code></li>
+                <li><code>verifyJwt</code> throws standardized auth errors for missing, invalid, not-yet-valid, or expired tokens</li>
+                <li>In HTTP/REST handlers prefer <code>req.auth.authenticateBearerJwt(secret)</code> or <code>req.auth.authenticateCookieJwt(cookieName, jwtSecret, cookieSecret?)</code> — they verify the token and populate <code>req.auth</code> claims/roles. Use <code>req.auth.requireRole</code> / <code>requirePermission</code> for authorization. <code>setVerifiedSub</code> remains for ingress/gateway cases without a local JWT.</li>
+                <li><code>generateCsrfToken(secret, ttlSeconds?)</code> creates signed CSRF tokens for form and API mutation flows</li>
+                <li><code>verifyCsrfToken(token, secret)</code> validates signature + expiration and returns boolean</li>
+                <li><code>csrfField(secret, ttlSeconds?)</code> returns a hidden <code>_csrf</code> input HTML fragment for forms (token matches <code>enableCsrf</code>)</li>
+                <li><code>bindForm(body, fields)</code> binds/validates form fields (<code>name</code>, <code>required</code>, <code>trim</code>, <code>minLength</code>/<code>maxLength</code>, <code>pattern: "email"</code>) into <code>{ ok, values, errors }</code></li>
+                <li><code>formErrors(errors)</code> renders an escaped HTML error list</li>
+                <li><code>pageLayout(title, bodyHtml, options?)</code> thin full-document HTML chrome for <code>@PAGE</code> string apps (prefer <code>ui.layout</code> for rich layouts)</li>
+                <li><code>createSecureCookie(name, value, secret, options?)</code> returns a signed <code>Set-Cookie</code> header string with secure defaults</li>
+                <li><code>readSecureCookie(cookieValue, secret)</code> verifies a signed cookie value and returns plaintext or <code>null</code></li>
+            </ul>
+        </div>
+        <div class="see-also">
+            <h3>See Also</h3>
+            <ul>
+                <li><a href="09-functions.html">9. Functions</a> - Function decorators</li>
+                <li><a href="13-built-in-functions.html#jwt-security">13.25 Password, JWT, and request auth</a> — name index</li>
+                <li><a href="26-web-ui.html">26. Web UI Server Components</a> - @ACTION, fragments, and <code>ui.*</code> controls</li>
+                <li><a href="27-http-server-html-ui.html">27. HttpServer &amp; HTML UI Generation</a> - Pages, HTTPS, static files, mount host</li>
+                <li><a href="30-rest-web-client.html">30. REST Web Client</a> - Calling APIs from MALDA with RestClient</li>
+                <li><a href="31-full-stack-development.html">31. Full-Stack Development with MALDA</a> - End-to-end architecture</li>
+            </ul>
+        </div>
+        <div class="nav-footer">
+            <a href="28-browser-javascript-backend.html">← Previous: 28. Browser JavaScript UI Backend</a>
+            <a href="30-rest-web-client.html">Next: 30. REST Web Client→</a>
+        </div>
+
+        <footer>
+            <p>Copyright (c) 2026 Andrea Maldini. Licensed under the <a href="https://opensource.org/license/mit">MIT License</a> or the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>, at your option.</p>
+        </footer>
+    </main>
+    <script src="malda-highlight.js"></script>
+    <script src="navigation.js"></script>
+</body>
+</html>

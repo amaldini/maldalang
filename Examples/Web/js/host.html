@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MALDA JS Backend Host</title>
+</head>
+<body>
+    <h1>MALDA JS backend demo host</h1>
+    <p>Choose which compiled script to run by uncommenting one line below.</p>
+
+    <div id="app"></div>
+
+    <!-- 1) Load MALDA runtime -->
+    <script src="../wwwroot/malda-js-runtime.js"></script>
+
+    <!-- 2) Load one compiled MALDA app -->
+    <script src="./hello_dom.js"></script>
+    <!-- <script src="./counter.js"></script> -->
+    <!-- <script src="./hello_template.generated.js"></script> -->
+    <!-- Games and graphics samples live under Examples/Games/ with their own host pages. -->
+
+    <!-- 3) Bootstrap the compiled app -->
+    <script>
+        if (window.MaldaApp && typeof window.MaldaApp.main === "function") {
+            window.MaldaApp.main();
+        }
+
+        if (window.MaldaApp && typeof window.MaldaApp.bootstrap === "function") {
+            window.MaldaApp.bootstrap("#app");
+        }
+    </script>
+</body>
+</html>

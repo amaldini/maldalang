@@ -1,0 +1,813 @@
+{
+  "examples": [
+    {
+      "name": "JS Canvas Game Bounce",
+      "description": "Playable 2D canvas bounce game using MALDA game.* API (arrow keys + animation loop)",
+      "file": "game_bounce.malda",
+      "track": "student",
+      "difficulty": "intermediate",
+      "minutes": 18,
+      "concepts": [
+        "game loop",
+        "input",
+        "canvas",
+        "animation"
+      ],
+      "prerequisites": [
+        "Web/js/counter.malda"
+      ],
+      "learningGoal": "Branch the browser track into playful interactive programming.",
+      "expectedOutput": "Runs a simple playable 2D bounce game in the browser.",
+      "next": "Games/ray_tracer.malda",
+      "documentationPath": "/?lesson=browser-track#lesson-browser-track",
+      "documentationTitle": "Browser Track",
+      "featured": true
+    },
+    {
+      "name": "JS Canvas Sprite Smoke",
+      "description": "PNG atlas blit, scrolling camera, setCameraZoom, drawImageEx flip/rotate, pushCamera HUD, and a click-to-world marker",
+      "file": "game_sprite_smoke.malda",
+      "track": "student",
+      "difficulty": "intermediate",
+      "minutes": 12,
+      "concepts": [
+        "game.*",
+        "sprites",
+        "camera",
+        "setCameraZoom",
+        "atlas",
+        "drawImageEx",
+        "JavaScript target"
+      ],
+      "prerequisites": [
+        "Games/game_bounce.malda"
+      ],
+      "learningGoal": "Show image handles, atlas source rects, a 2D camera with zoom, drawImageEx flip/rotate, and world-space mouse on the canvas path.",
+      "expectedOutput": "Pans and zooms a PNG tileset with arrow keys, draws atlas frames plus a spinning and a flipped tile, and places a world marker on click.",
+      "next": "Games/malda_platform.malda",
+      "documentationPath": "/?lesson=browser-track#lesson-browser-track",
+      "documentationTitle": "Browser Track"
+    },
+    {
+      "name": "JS Canvas Input Smoke",
+      "description": "Key press/release edges, mouse click edges, multi-touch, and gamepad axes using MALDA game.* input APIs",
+      "file": "game_input_smoke.malda",
+      "track": "student",
+      "difficulty": "intermediate",
+      "minutes": 10,
+      "concepts": [
+        "game.*",
+        "input edges",
+        "touch",
+        "gamepad",
+        "JavaScript target"
+      ],
+      "prerequisites": [
+        "Games/game_bounce.malda"
+      ],
+      "learningGoal": "Show wasKeyPressed/wasKeyReleased, wasMousePressed, getTouches, and gamepad helpers on the canvas path.",
+      "expectedOutput": "Moves with arrows or the left stick, jumps once per Space tap or click, and follows the first touch.",
+      "next": "Games/malda_platform.malda",
+      "documentationPath": "/?lesson=browser-track#lesson-browser-track",
+      "documentationTitle": "Browser Track"
+    },
+    {
+      "name": "JS Canvas Collision Smoke",
+      "description": "Inclusive AABB/circle overlap plus sweepRect CCD against a thin gate using MALDA game.* collision APIs",
+      "file": "game_collision_smoke.malda",
+      "track": "student",
+      "difficulty": "intermediate",
+      "minutes": 8,
+      "concepts": [
+        "game.*",
+        "AABB",
+        "sweepRect",
+        "collision",
+        "JavaScript target"
+      ],
+      "prerequisites": [
+        "Games/game_bounce.malda"
+      ],
+      "learningGoal": "Show overlapRect, overlapCircle, pointInRect, pointInCircle, and sweepRect on the canvas path.",
+      "expectedOutput": "Moves a box into a wall and a circle; the box turns pink on overlap. A fast dart stops on the thin gate; the ghost shows the tunneled end pose.",
+      "next": "Games/malda_platform.malda",
+      "documentationPath": "/?lesson=browser-track#lesson-browser-track",
+      "documentationTitle": "Browser Track"
+    },
+    {
+      "name": "JS Canvas Tile Helpers Smoke",
+      "description": "drawTiles atlas blit, tileAt cell query, and sweepTiles landings on a 2D id grid using MALDA game.* APIs",
+      "file": "game_tiles_smoke.malda",
+      "track": "student",
+      "difficulty": "intermediate",
+      "minutes": 10,
+      "concepts": [
+        "game.*",
+        "tile grid",
+        "drawTiles",
+        "tileAt",
+        "sweepTiles",
+        "JavaScript target"
+      ],
+      "prerequisites": [
+        "Games/game_collision_smoke.malda"
+      ],
+      "learningGoal": "Show Pico-8-style map draw/query plus swept tile collision without a Tiled importer.",
+      "expectedOutput": "Runs a tiny tile cave: green cells are solid, magenta gems collect via tileAt, and the player lands with sweepTiles.",
+      "next": "Games/maldadash.malda",
+      "documentationPath": "/?lesson=browser-track#lesson-browser-track",
+      "documentationTitle": "Browser Track"
+    },
+    {
+      "name": "JS Canvas Sample SFX Smoke",
+      "description": "Overlapping WAV one-shots with game.audioPlaySample that leave the Audio v1 pattern running",
+      "file": "game_audio_sample_smoke.malda",
+      "track": "student",
+      "difficulty": "intermediate",
+      "minutes": 8,
+      "concepts": [
+        "game.*",
+        "audio samples",
+        "Web Audio",
+        "JavaScript target"
+      ],
+      "prerequisites": [
+        "Games/game_bounce.malda"
+      ],
+      "learningGoal": "Show audioPlaySample / audioStopSample overlapping file hits without stopping the v1 pattern or track.",
+      "expectedOutput": "After Space/click to unlock audio, Z and X play two beeps that overlap; S stops the hi sample; A stops samples only.",
+      "next": "Games/malda_platform.malda",
+      "documentationPath": "/?lesson=browser-track#lesson-browser-track",
+      "documentationTitle": "Browser Track"
+    },
+    {
+      "name": "JS Canvas Fixed Timestep + Save Smoke",
+      "description": "game.startFixed catch-up ticks plus a high score that survives reload via game.save/load",
+      "file": "game_fixed_save_smoke.malda",
+      "track": "student",
+      "difficulty": "intermediate",
+      "minutes": 8,
+      "concepts": [
+        "game.*",
+        "fixed timestep",
+        "localStorage",
+        "JavaScript target"
+      ],
+      "prerequisites": [
+        "Games/game_bounce.malda"
+      ],
+      "learningGoal": "Show startFixed(update, render, tickMs) and origin-scoped save/load without copying a dt clamp.",
+      "expectedOutput": "A box moves at a fixed tick. Space raises score and high score; reload keeps the high score. R resets score; D deletes the save.",
+      "next": "Games/malda_platform.malda",
+      "documentationPath": "/?lesson=browser-track#lesson-browser-track",
+      "documentationTitle": "Browser Track"
+    },
+    {
+      "name": "JS Canvas Platform Showcase",
+      "description": "Short side-scroller that uses images, camera, swept AABB, key edges, sample SFX, startFixed, spinning coins, and a facing player",
+      "file": "malda_platform.malda",
+      "track": "showcase",
+      "difficulty": "intermediate",
+      "minutes": 12,
+      "concepts": [
+        "game.*",
+        "sprites",
+        "camera",
+        "AABB",
+        "sweepRect",
+        "key edges",
+        "audio samples",
+        "fixed timestep",
+        "drawImageEx",
+        "JavaScript target"
+      ],
+      "prerequisites": [
+        "Games/game_bounce.malda"
+      ],
+      "learningGoal": "Show G1–G5 game.* helpers in one playable side-scroller that still compiles with --mode js.",
+      "expectedOutput": "Runs a short platformer: atlas tiles, camera follow, sweepRect landings, spinning coins, a player that faces left/right, jump/coin SFX, and a high score that survives reload.",
+      "next": "Games/maldadash.malda",
+      "documentationPath": "/?lesson=browser-track#lesson-browser-track",
+      "documentationTitle": "Browser Track",
+      "featured": true
+    },
+    {
+      "name": "JS Canvas Ray Tracer",
+      "description": "Simple CPU ray tracer (spheres, ground plane, shadows) using game.setPixel and game.blitPixels",
+      "file": "ray_tracer.malda",
+      "track": "showcase",
+      "difficulty": "advanced",
+      "minutes": 20,
+      "concepts": [
+        "game.*",
+        "pixel buffer",
+        "blit",
+        "ray tracing",
+        "JavaScript target"
+      ],
+      "prerequisites": [
+        "Games/game_bounce.malda"
+      ],
+      "learningGoal": "Show that MALDA JavaScript mode can write a full-frame pixel buffer and blit it in one ImageData upload.",
+      "expectedOutput": "Renders a progressive CPU ray-traced scene in the browser.",
+      "next": "Games/three_shader_raytracer.malda",
+      "documentationPath": "/?lesson=browser-track#lesson-browser-track",
+      "documentationTitle": "Browser Track"
+    },
+    {
+      "name": "JS three.js GPU Ray Tracer",
+      "description": "Realtime GLSL tracer with spheres, a cube, a triangular prism, a cylinder, and a cone, using three.createShaderMaterial and three.setUniform",
+      "file": "three_shader_raytracer.malda",
+      "track": "showcase",
+      "difficulty": "advanced",
+      "minutes": 18,
+      "concepts": [
+        "three.*",
+        "GLSL",
+        "shader material",
+        "ray tracing",
+        "JavaScript target"
+      ],
+      "prerequisites": [
+        "Games/ray_tracer.malda"
+      ],
+      "learningGoal": "Show how a CPU MALDA tracer becomes realtime by moving the rays into a curated three.js GLSL shader.",
+      "expectedOutput": "Renders a realtime GPU ray-traced scene in the browser.",
+      "next": "Games/three_shader_billiards.malda",
+      "documentationPath": "/?lesson=browser-track#lesson-browser-track",
+      "documentationTitle": "Browser Track"
+    },
+    {
+      "name": "JS three.js SDF Interpreter",
+      "description": "A raymarching shader compiled once that runs the scene as bytecode from a float data texture: smooth unions, cuts, a tree of bounding spheres, per-ray culling into a local array, and click-to-place shapes picked by the same bytecode on the host",
+      "file": "three_sdf_interpreter.malda",
+      "track": "showcase",
+      "difficulty": "advanced",
+      "minutes": 15,
+      "concepts": [
+        "three.*",
+        "GLSL",
+        "@shader() local arrays",
+        "data texture",
+        "signed distance fields",
+        "JavaScript target"
+      ],
+      "prerequisites": [
+        "Games/three_shader_raytracer.malda"
+      ],
+      "learningGoal": "Show a scene that changes shape without recompiling its shader: the kernel interprets instructions from a data texture, culls them once per ray, and edits only rewrite the texture.",
+      "expectedOutput": "Renders a grid of blended shapes on a checker floor. Clicks drop new shapes or cuts; the status line counts texture uploads while the shader stays compiled once.",
+      "next": "Games/three_shader_billiards.malda",
+      "documentationPath": "/?lesson=browser-track#lesson-browser-track",
+      "documentationTitle": "Browser Track"
+    },
+    {
+      "name": "JS three.js SDF Invaders",
+      "description": "A 3D space-invaders game raymarched by one shader compiled once: invaders, cannon, lasers, bombs, the saucer, goo explosions and shockwaves are bytecode in a float data texture rewritten every frame, and shield hits append CUT instructions that carve glowing craters",
+      "file": "three_sdf_invaders.malda",
+      "track": "showcase",
+      "difficulty": "advanced",
+      "minutes": 15,
+      "concepts": [
+        "three.*",
+        "GLSL",
+        "@shader() local arrays",
+        "data texture",
+        "signed distance fields",
+        "game audio",
+        "JavaScript target"
+      ],
+      "prerequisites": [
+        "Games/three_sdf_interpreter.malda"
+      ],
+      "learningGoal": "Drive a whole game through an SDF interpreter shader: the host rebuilds the program and its tree of bounding spheres each frame, runs the same shield bytecode for collisions, and never recompiles the shader.",
+      "expectedOutput": "Renders a synthwave battlefield with a marching formation of raymarched invaders, destructible shields, a reflective neon floor and a HUD. Enter starts; arrows move, Space fires.",
+      "documentationPath": "/docs/roadmap-games.md",
+      "documentationTitle": "Browser games kit"
+    },
+    {
+      "name": "JS three.js SDF Pac-Man",
+      "description": "A 3D maze chase raymarched by the invaders bytecode shader: walls, dots, the muncher and four ghosts are instructions in a float data texture rewritten every frame. Three mazes rise out of the floor in turn, the actors light the corridors, and there are three cameras",
+      "file": "three_sdf_pacman.malda",
+      "track": "showcase",
+      "difficulty": "advanced",
+      "minutes": 12,
+      "concepts": [
+        "three.*",
+        "GLSL",
+        "@shader() local arrays",
+        "data texture",
+        "signed distance fields",
+        "game audio",
+        "JavaScript target"
+      ],
+      "prerequisites": [
+        "Games/three_sdf_invaders.malda"
+      ],
+      "learningGoal": "Reuse the SDF interpreter for a maze game: the host rebuilds the program and its bounding-sphere tree each frame, and calls the shader's own kernels by name (shapeRadius for the groups, sdGhostBody and sdGem for collisions).",
+      "expectedOutput": "Renders a neon maze on a dark floor. Enter or an arrow starts; arrows or WASD turn, V changes the camera, P pauses. Eat the dots, and the power dots turn the ghosts blue. A cleared maze sinks and the next one rises.",
+      "documentationPath": "/docs/roadmap-games.md",
+      "documentationTitle": "Browser games kit"
+    },
+    {
+      "name": "JS three.js GPU Billiards",
+      "description": "Playable GPU billiards: cue locked to the white ball, mouse-on-table aim, hold-to-charge power, zoom/orbit stop, configurable cushion/ball restitution and felt friction, and a numbered rack traced through three.createShaderMaterial uniforms",
+      "file": "three_shader_billiards.malda",
+      "track": "showcase",
+      "difficulty": "advanced",
+      "minutes": 16,
+      "concepts": [
+        "three.*",
+        "GLSL",
+        "shader material",
+        "ray tracing",
+        "JavaScript target"
+      ],
+      "prerequisites": [
+        "Games/three_shader_raytracer.malda"
+      ],
+      "learningGoal": "Show a classic sphere-and-plane ray-traced scene as a playable GPU @shader() showcase: host MALDA steps 2D physics and pushes ball/cue uniforms.",
+      "expectedOutput": "Renders a playable GPU ray-traced billiard table: aim with the mouse, hold click/Space to charge, sliders for restitution and friction, C to stop orbit, R to rerack.",
+      "next": "Games/three_shader_path_tunnel.malda",
+      "documentationPath": "/?lesson=browser-track#lesson-browser-track",
+      "documentationTitle": "Browser Track"
+    },
+    {
+      "name": "JS three.js Path Tunnel",
+      "description": "ShaderToy-style GPU path-marching tunnel converted to @shader() kernels (Frostbyte, CC-BY-NC-SA-4.0)",
+      "file": "three_shader_path_tunnel.malda",
+      "track": "showcase",
+      "difficulty": "advanced",
+      "minutes": 16,
+      "concepts": [
+        "three.*",
+        "GLSL",
+        "shader material",
+        "ShaderToy",
+        "JavaScript target"
+      ],
+      "prerequisites": [
+        "Games/three_shader_raytracer.malda"
+      ],
+      "learningGoal": "Show a ShaderToy-style volumetric path march written as typed MALDA @shader() functions and compiled with glsl.compile.",
+      "expectedOutput": "Renders a realtime GPU tunnel that flies along a twisting path.",
+      "next": "Games/three_shader_mandelbrot.malda",
+      "documentationPath": "/?lesson=browser-track#lesson-browser-track",
+      "documentationTitle": "Browser Track"
+    },
+    {
+      "name": "JS three.js Infinite Mandelbrot Zoom",
+      "description": "GPU Mandelbrot infinite zoom: host BigInt reference orbit plus scaled perturbation in @shader(), exponential dive into Seahorse Valley, then a looping wrap",
+      "file": "three_shader_mandelbrot.malda",
+      "track": "showcase",
+      "difficulty": "advanced",
+      "minutes": 14,
+      "concepts": [
+        "three.*",
+        "GLSL",
+        "shader material",
+        "Mandelbrot",
+        "perturbation",
+        "JavaScript target"
+      ],
+      "prerequisites": [
+        "Games/three_shader_raytracer.malda"
+      ],
+      "learningGoal": "Show an infinite fractal zoom written as typed MALDA @shader() functions, compiled with glsl.compile, using a BigInt reference orbit and GPU perturbation.",
+      "expectedOutput": "Renders a realtime GPU Mandelbrot that zooms into Seahorse Valley. Sliders set iterate budget and wrap decades; Space pauses; [ ] change speed.",
+      "next": "Games/three_cube.malda",
+      "documentationPath": "/?lesson=browser-track#lesson-browser-track",
+      "documentationTitle": "Browser Track"
+    },
+    {
+      "name": "JS Canvas Game Chess",
+      "description": "Turn-based chess on the primitive-draw track: click/touch moves, legal highlights, castling / en passant / queen promotion, checkmate, optional 1–3 ply CPU (default 1), and a saved position",
+      "file": "chess.malda",
+      "track": "showcase",
+      "difficulty": "advanced",
+      "minutes": 20,
+      "concepts": [
+        "game.*",
+        "turn-based",
+        "mouse",
+        "touch",
+        "pointInRect",
+        "fixed timestep",
+        "localStorage",
+        "minimax",
+        "browser gameplay"
+      ],
+      "prerequisites": [
+        "Games/game_bounce.malda"
+      ],
+      "learningGoal": "Show a complete rules game on fillRect/fillCircle that uses wasMousePressed, pointInRect hit tests, startFixed, and save/load instead of an arcade loop.",
+      "expectedOutput": "Runs a playable chess board: click a piece then a highlighted square, optional computer opponent with ply 1-3, undo, and a position plus score that survive reload.",
+      "next": "Games/maldanoid.malda",
+      "documentationPath": "/?lesson=browser-track#lesson-browser-track",
+      "documentationTitle": "Browser Track"
+    },
+    {
+      "name": "JS Canvas Game Towers of Hanoi",
+      "description": "Click-to-move Towers of Hanoi on the primitive-draw track: select a disk, place it on a legal tower, auto-solve, and cycle the disk count",
+      "file": "towers_of_hanoi.malda",
+      "track": "student",
+      "difficulty": "intermediate",
+      "minutes": 12,
+      "concepts": [
+        "game.*",
+        "recursion",
+        "mouse",
+        "puzzle",
+        "JavaScript target"
+      ],
+      "prerequisites": [
+        "Algorithms/towers_of_hanoi.malda",
+        "Games/game_bounce.malda"
+      ],
+      "learningGoal": "Play the console recursion puzzle on a canvas, with click moves and an auto-solve that replays the recursive solution.",
+      "expectedOutput": "Runs a playable four-disk Hanoi board. Click a disk then a tower; the disk lifts, slides, and drops. A auto-solves, R resets, H cycles 3–5 disks.",
+      "next": "Games/chess.malda",
+      "documentationPath": "/?lesson=browser-track#lesson-browser-track",
+      "documentationTitle": "Browser Track"
+    },
+    {
+      "name": "JS Canvas Game Maldanoid",
+      "description": "Arkanoid-style breakout on the primitive-draw track: calmer aimed serves, velocity-axis brick bounces, combo bar, shaped power-ups, a saved high/combo blob, and showcase autoplay from a 4-12-1 intercept net",
+      "file": "maldanoid.malda",
+      "track": "showcase",
+      "difficulty": "advanced",
+      "minutes": 25,
+      "concepts": [
+        "game.*",
+        "AABB",
+        "key edges",
+        "gamepad",
+        "touch",
+        "fixed timestep",
+        "localStorage",
+        "levels",
+        "effects",
+        "browser gameplay",
+        "neural network",
+        "imitation"
+      ],
+      "prerequisites": [
+        "Games/game_bounce.malda"
+      ],
+      "learningGoal": "Show a full breakout on fillRect/fillCircle that still uses the post-kit game.* loop, overlap helpers, and save/load.",
+      "expectedOutput": "Runs a richer breakout-style browser game: near-vertical serve, HP bars on bricks, combo meter, and a high score plus best combo that survive reload. Showcase autoplay trains a paddle net and plays itself.",
+      "next": "Games/maldadash.malda"
+    },
+    {
+      "name": "JS Canvas Game Maldadash",
+      "description": "Boulder Dash-style cave showcase: drawTiles atlas, followCamera, drawImageEx actors, sweepTiles sparks, sample SFX, startFixed, and a saved high score",
+      "file": "maldadash.malda",
+      "track": "showcase",
+      "difficulty": "advanced",
+      "minutes": 22,
+      "concepts": [
+        "game.*",
+        "tile grid",
+        "drawTiles",
+        "followCamera",
+        "drawImageEx",
+        "sweepTiles",
+        "gamepad",
+        "audio samples",
+        "fixed timestep",
+        "JavaScript target"
+      ],
+      "prerequisites": [
+        "Games/game_tiles_smoke.malda"
+      ],
+      "learningGoal": "Show G1–G17 game.* helpers in one playable tile cave that still compiles with --mode js.",
+      "expectedOutput": "Runs a playable Boulder Dash-style cave: atlas tiles, camera follow, spinning gems, torch lighting, additive sparks, jump-in SFX, and a high score that survives reload.",
+      "documentationPath": "/?lesson=browser-track#lesson-browser-track",
+      "documentationTitle": "Browser Track",
+      "featured": true
+    },
+    {
+      "name": "JS three.js Rotating Cube",
+      "description": "Minimal 3D browser demo using MALDA three.* helpers with a lit cube and animation loop",
+      "file": "three_cube.malda",
+      "track": "showcase",
+      "difficulty": "intermediate",
+      "minutes": 14,
+      "concepts": [
+        "three.*",
+        "3D scene",
+        "render loop",
+        "browser graphics"
+      ],
+      "prerequisites": [
+        "Games/game_bounce.malda"
+      ],
+      "learningGoal": "Introduce MALDA's 3D browser path with a small but visually rich example.",
+      "expectedOutput": "Renders a rotating 3D cube in the browser.",
+      "next": "Games/three_textured.malda",
+      "documentationPath": "/?lesson=browser-track#lesson-browser-track",
+      "documentationTitle": "Browser Track"
+    },
+    {
+      "name": "JS three.js Textured Cube + glTF",
+      "description": "PNG material map, runtime-owned glTF load, and camera lookAt using MALDA three.* helpers",
+      "file": "three_textured.malda",
+      "track": "showcase",
+      "difficulty": "intermediate",
+      "minutes": 12,
+      "concepts": [
+        "three.*",
+        "textures",
+        "glTF",
+        "lookAt",
+        "JavaScript target"
+      ],
+      "prerequisites": [
+        "Games/three_cube.malda"
+      ],
+      "learningGoal": "Show createTexture map, loadGLTF, and lookAt on the curated three.* path without a fourth script tag.",
+      "expectedOutput": "Renders a spinning textured box beside a glTF cube; the camera looks at the pair.",
+      "next": "Games/three_forest.malda",
+      "documentationPath": "/?lesson=browser-track#lesson-browser-track",
+      "documentationTitle": "Browser Track"
+    },
+    {
+      "name": "JS three.js Instanced Forest",
+      "description": "2400 instanced trees and 300 rocks in a few draw calls, with sun shadows that follow the camera and fog that matches the sky",
+      "file": "three_forest.malda",
+      "track": "showcase",
+      "difficulty": "intermediate",
+      "minutes": 15,
+      "concepts": [
+        "three.*",
+        "instancing",
+        "shadows",
+        "fog",
+        "startFixed"
+      ],
+      "prerequisites": [
+        "Games/three_textured.malda"
+      ],
+      "learningGoal": "Draw thousands of copies with createInstancedMesh / setInstance, light them with setLightShadow, and fade the distance with setFog.",
+      "expectedOutput": "Flies around a lit forest; F toggles fog, H toggles shadows, + / - change the tree count.",
+      "next": "Games/three_terrain.malda",
+      "documentationPath": "/?lesson=browser-track#lesson-browser-track",
+      "documentationTitle": "Browser Track"
+    },
+    {
+      "name": "JS three.js Terrain Picking",
+      "description": "A terrain mesh from computed buffers with orbit controls, click-to-paint faces, a raise brush, a render-target minimap, and a water shader composed at runtime",
+      "file": "three_terrain.malda",
+      "track": "showcase",
+      "difficulty": "intermediate",
+      "minutes": 15,
+      "concepts": [
+        "three.*",
+        "buffers",
+        "picking",
+        "orbit controls",
+        "render targets"
+      ],
+      "prerequisites": [
+        "Games/three_forest.malda"
+      ],
+      "learningGoal": "Build geometry from buf.* buffers, update it in place, pick faces with the mouse, orbit the view, and read pixels back from a render target.",
+      "expectedOutput": "Shows a lit terrain; clicks paint faces, shift + click raises the ground, drag orbits, F frames, O switches projection, T reads the minimap.",
+      "next": "Games/maldanoid3d.malda",
+      "documentationPath": "/?lesson=browser-track#lesson-browser-track",
+      "documentationTitle": "Browser Track"
+    },
+    {
+      "name": "JS three.js Maldanoid 3D",
+      "description": "Playable breakout-style 3D demo using MALDA three.* helpers with a lit arena, animated bricks, and browser controls",
+      "file": "maldanoid3d.malda",
+      "track": "showcase",
+      "difficulty": "advanced",
+      "minutes": 25,
+      "concepts": [
+        "3D gameplay",
+        "three.*",
+        "advanced browser app"
+      ],
+      "prerequisites": [
+        "Games/three_cube.malda"
+      ],
+      "learningGoal": "Provide a high-ceiling browser/3D showcase after the learner has seen smaller JS-target examples.",
+      "expectedOutput": "Runs a playable 3D breakout-style browser demo."
+    },
+    {
+      "name": "XOR Decision Boundary",
+      "description": "Train a 2-4-1 XOR MLP then paint the 2D decision surface on a canvas",
+      "file": "xor_decision_boundary.malda",
+      "track": "student",
+      "difficulty": "intermediate",
+      "minutes": 10,
+      "requires": ["offline"],
+      "concepts": [
+        "neural network",
+        "decision boundary",
+        "game.*",
+        "JavaScript target"
+      ],
+      "prerequisites": [
+        "AI_Theory/xor_neural_net.malda"
+      ],
+      "learningGoal": "See the XOR regions a hidden layer carves, instead of only printed accuracies.",
+      "expectedOutput": "Fills a canvas with a blue/yellow XOR field and four training points.",
+      "documentationPath": "/docs/roadmap-neural.md",
+      "documentationTitle": "Neural-nets kit"
+    },
+    {
+      "name": "Softmax decision boundary",
+      "description": "Color the plane by a trained 3-class linear softmax and draw the 2D blobs",
+      "file": "softmax_decision_boundary.malda",
+      "track": "student",
+      "difficulty": "intermediate",
+      "minutes": 10,
+      "requires": ["offline"],
+      "concepts": [
+        "softmax",
+        "decision boundary",
+        "game.*",
+        "JavaScript target"
+      ],
+      "prerequisites": [
+        "AI_Theory/softmax_classifier.malda"
+      ],
+      "learningGoal": "See the three regions a linear softmax cuts, instead of only a printed accuracy.",
+      "expectedOutput": "Fills a canvas with three class colors and the training points.",
+      "documentationPath": "/docs/roadmap-neural.md",
+      "documentationTitle": "Neural-nets kit"
+    },
+    {
+      "name": "Levenberg-Marquardt valley",
+      "description": "Step an exponential curve fit and watch lambda slide the step between Gauss-Newton and gradient descent",
+      "file": "lm_valley.malda",
+      "track": "student",
+      "difficulty": "advanced",
+      "minutes": 15,
+      "requires": ["offline"],
+      "concepts": [
+        "Levenberg-Marquardt",
+        "nonlinear least squares",
+        "cost landscape",
+        "game.*",
+        "JavaScript target"
+      ],
+      "prerequisites": [
+        "Algorithms/levenberg_marquardt.malda"
+      ],
+      "learningGoal": "See every step delta(lambda) the solver could take, and compare LM with Gauss-Newton and gradient descent from a start you click.",
+      "expectedOutput": "Draws the data with residuals, the cost map over (a, b) with the step curve, and a bar per LM attempt.",
+      "documentationPath": "/docs/start-here.md",
+      "documentationTitle": "Start Here"
+    },
+    {
+      "name": "CartPole neural policy",
+      "description": "A small net learns a centering CartPole law: watch the cart return to the mark, then drag the pole with the mouse",
+      "file": "cartpole_neural.malda",
+      "track": "student",
+      "difficulty": "advanced",
+      "minutes": 12,
+      "requires": ["offline"],
+      "concepts": [
+        "neural network",
+        "imitation",
+        "nn.dense",
+        "game.*",
+        "JavaScript target"
+      ],
+      "prerequisites": [
+        "AI_Theory/nn_dense.malda"
+      ],
+      "learningGoal": "See a small policy learn to balance a pole, and knock it off with the mouse.",
+      "expectedOutput": "Animates CartPole while a return chart climbs; mouse drag pushes the pole.",
+      "documentationPath": "/docs/roadmap-neural.md",
+      "documentationTitle": "Neural-nets kit"
+    },
+    {
+      "name": "Grand Prix neural race",
+      "description": "Eight cars share one net and learn to drive simplified layouts of real Grand Prix circuits",
+      "file": "grand_prix_neural.malda",
+      "track": "student",
+      "difficulty": "advanced",
+      "minutes": 15,
+      "requires": ["offline"],
+      "concepts": [
+        "neural network",
+        "imitation",
+        "nn.dense",
+        "game.*",
+        "JavaScript target"
+      ],
+      "prerequisites": [
+        "Games/cartpole_neural.malda"
+      ],
+      "learningGoal": "Watch a small policy take over from a coach on a closed racing line, and drive one of the cars yourself.",
+      "expectedOutput": "Renders a circuit and a grid. The neural-share bar rises as the loss falls.",
+      "next": "Games/three_shader_race_car_neural.malda",
+      "documentationPath": "/docs/roadmap-neural.md",
+      "documentationTitle": "Neural-nets kit"
+    },
+    {
+      "name": "3D GPU neural race",
+      "description": "Eight cars share a 12-20-2 net and learn curved Grand Prix circuits drawn by a GPU ray tracer, with climbs and drops on hilly tracks like Spa and Mount Panorama",
+      "file": "three_shader_race_car_neural.malda",
+      "track": "student",
+      "difficulty": "advanced",
+      "minutes": 15,
+      "requires": ["offline"],
+      "concepts": [
+        "neural network",
+        "imitation",
+        "nn.dense",
+        "three.*",
+        "GLSL",
+        "ray tracing",
+        "JavaScript target"
+      ],
+      "prerequisites": [
+        "Games/three_shader_raytracer.malda",
+        "Games/grand_prix_neural.malda"
+      ],
+      "learningGoal": "Watch a small policy take over from a pure-pursuit coach that also sees slip and grip, then drive any car from the cockpit.",
+      "expectedOutput": "Renders Monza, Spa, Monaco, or the Mount Panorama hill climb as a lit 3D scene. The net blends in as the loss falls.",
+      "documentationPath": "/docs/roadmap-neural.md",
+      "documentationTitle": "Neural-nets kit"
+    },
+    {
+      "name": "3D GPU neural race in traffic",
+      "description": "The neural race with up to 56 road cars that keep their lane, slow in the bends and give way to racers, who see them through three car rays and learn to overtake, plus Malda City, a street circuit through blocks of buildings with traffic lights the road cars stop at. Every car reaches the ray tracer through one float data texture with a tree of bounding spheres, so the traffic count changes without recompiling the shader",
+      "file": "three_shader_race_traffic.malda",
+      "track": "showcase",
+      "difficulty": "advanced",
+      "minutes": 15,
+      "requires": ["offline"],
+      "concepts": [
+        "three.*",
+        "GLSL",
+        "data texture",
+        "bounding volume tree",
+        "ray tracing",
+        "neural network",
+        "JavaScript target"
+      ],
+      "prerequisites": [
+        "Games/three_shader_race_car_neural.malda",
+        "Games/three_sdf_interpreter.malda"
+      ],
+      "learningGoal": "Hand a ray tracer a scene that changes size every frame: write the vehicles and a tree of GROUP instructions into a data texture, and let each ray skip the groups it cannot hit.",
+      "expectedOutput": "Renders the 3D Grand Prix with road cars in two lanes. G toggles the traffic, [ ] change how many, B turns the group skip off to show its cost; the HUD counts the ray program and blue flags.",
+      "documentationPath": "/docs/roadmap-games.md",
+      "documentationTitle": "Browser games kit"
+    },
+    {
+      "name": "Handwritten digits CNN",
+      "description": "Draw a digit on a 16×16 page. Four convolutions and a small dense head learn a marker font, then read your ink",
+      "file": "digits_cnn.malda",
+      "track": "student",
+      "difficulty": "advanced",
+      "minutes": 12,
+      "requires": ["offline"],
+      "concepts": [
+        "convolution",
+        "neural network",
+        "handwriting",
+        "game.*",
+        "JavaScript target"
+      ],
+      "prerequisites": [
+        "AI_Theory/conv_classifier.malda",
+        "AI_Theory/mnist_digits.malda"
+      ],
+      "learningGoal": "Watch a small conv net learn ten glyphs, then draw a digit and teach a miss.",
+      "expectedOutput": "Shows a paper pad, class bars, kernels, and ReLU maps. Holdout reaches 10/10, then the pad classifies ink.",
+      "documentationPath": "/docs/roadmap-neural.md",
+      "documentationTitle": "Neural-nets kit"
+    },
+    {
+      "name": "Spoken reward",
+      "description": "Paint a desire or name it in a sentence. A small net learns the field, and a creature climbs what the net believes",
+      "file": "spoken_reward.malda",
+      "track": "student",
+      "difficulty": "advanced",
+      "minutes": 10,
+      "requires": ["offline"],
+      "concepts": [
+        "neural network",
+        "nn.dense",
+        "reward",
+        "game.*",
+        "JavaScript target"
+      ],
+      "prerequisites": [
+        "AI_Theory/nn_dense.malda",
+        "Games/xor_decision_boundary.malda"
+      ],
+      "learningGoal": "Watch a sentence change the reward while the net, and the creature, catch up a moment later.",
+      "expectedOutput": "Draws a belief field, four colored orbs, and a creature that climbs the net. Buttons and a typed line rewrite the law.",
+      "documentationPath": "/docs/roadmap-neural.md",
+      "documentationTitle": "Neural-nets kit"
+    }
+  ]
+}

@@ -1,0 +1,180 @@
+var root = dom.query("#app");
+
+if (root == null) {
+    println("No #app container found.");
+} else {
+    dom.clear(root);
+
+    var title = dom.create("h1");
+    dom.setText(title, "MALDA Game: Collision smoke");
+    dom.append(root, title);
+
+    var hint = dom.create("p");
+    dom.setText(hint, "Arrows move the green box (overlapRect / overlapCircle). Yellow dot is the mouse. Space fires a fast dart: the ghost is the discrete end pose (tunnels); the orange dart stops on sweepRects against the wall and the thin gate.");
+    dom.append(root, hint);
+
+    var px = 72.0;
+    var py = 150.0;
+    var pw = 32.0;
+    var ph = 32.0;
+    var speed = 220;
+
+    var wallX = 260.0;
+    var wallY = 110.0;
+    var wallW = 90.0;
+    var wallH = 90.0;
+
+    var gateX = 430.0;
+    var gateY = 40.0;
+    var gateW = 8.0;
+    var gateH = 280.0;
+
+    var cx = 540.0;
+    var cy = 180.0;
+    var cr = 36.0;
+
+    var dartX = 40.0;
+    var dartY = 56.0;
+    var dartW = 14.0;
+    var dartH = 10.0;
+    var dartLive = false;
+    var dartWait = 0.0;
+    var dartHit = false;
+    var ghostX = 40.0;
+    var ghostOn = false;
+
+    var hitWall = false;
+    var hitCircle = false;
+    var mouseInWall = false;
+    var mouseInCircle = false;
+
+    function fireDart() {
+        dartX = 40.0;
+        dartY = 56.0;
+        dartLive = true;
+        dartHit = false;
+        ghostOn = false;
+    }
+
+    function update(dtMs) {
+        var step = (speed * dtMs) / 1000;
+        if (game.isKeyDown("arrowleft")) {
+            px = px - step;
+        }
+        if (game.isKeyDown("arrowright")) {
+            px = px + step;
+        }
+        if (game.isKeyDown("arrowup")) {
+            py = py - step;
+        }
+        if (game.isKeyDown("arrowdown")) {
+            py = py + step;
+        }
+
+        hitWall = game.overlapRect(px, py, pw, ph, wallX, wallY, wallW, wallH);
+        hitCircle = game.overlapCircle(px + (pw / 2), py + (ph / 2), pw / 2, cx, cy, cr);
+        mouseInWall = game.pointInRect(game.getMouseX(), game.getMouseY(), wallX, wallY, wallW, wallH);
+        mouseInCircle = game.pointInCircle(game.getMouseX(), game.getMouseY(), cx, cy, cr);
+
+        if (game.wasKeyPressed(" ")) {
+            fireDart();
+            dartWait = 1800;
+        }
+
+        dartWait = dartWait - dtMs;
+        if (!dartLive && dartWait <= 0) {
+            fireDart();
+            dartWait = 1800;
+        }
+
+        if (dartLive) {
+            var ddx = (9000 * dtMs) / 1000;
+            ghostX = dartX + ddx;
+            ghostOn = true;
+            var obstacles = [
+                { "x": wallX, "y": wallY, "w": wallW, "h": wallH },
+                { "x": gateX, "y": gateY, "w": gateW, "h": gateH }
+            ];
+            var contact = game.sweepRects(dartX, dartY, dartW, dartH, ddx, 0, obstacles);
+            if (contact.hit) {
+                dartX = contact.x;
+                dartLive = false;
+                dartHit = true;
+            } else {
+                dartX = contact.x;
+                if (dartX > 640) {
+                    dartLive = false;
+                    ghostOn = false;
+                }
+            }
+        }
+    }
+
+    function render() {
+        game.clear();
+        game.fillRect(wallX, wallY, wallW, wallH, "#445566");
+        game.strokeRect(wallX, wallY, wallW, wallH, "#88aacc", 2);
+        game.fillRect(gateX, gateY, gateW, gateH, "#cc8844");
+        game.fillCircle(cx, cy, cr, "#334466");
+
+        var color = "#33cc66";
+        if (hitWall || hitCircle) {
+            color = "#ee6688";
+        }
+        game.fillRect(px, py, pw, ph, color);
+
+        game.fillCircle(game.getMouseX(), game.getMouseY(), 4, "#ffee88");
+
+        if (ghostOn) {
+            game.setAlpha(0.35);
+            game.fillRect(ghostX, dartY, dartW, dartH, "#ffffff");
+            game.setAlpha(1);
+        }
+        if (dartLive || dartHit) {
+            var dartColor = "#ffaa33";
+            if (dartHit) {
+                dartColor = "#ffee88";
+            }
+            game.fillRect(dartX, dartY, dartW, dartH, dartColor);
+        }
+
+        var overlapText = "free";
+        if (hitWall && hitCircle) {
+            overlapText = "rect+circle";
+        } else {
+            if (hitWall) {
+                overlapText = "rect";
+            }
+            if (hitCircle) {
+                overlapText = "circle";
+            }
+        }
+
+        var mouseText = "mouse out";
+        if (mouseInWall && mouseInCircle) {
+            mouseText = "mouse in both";
+        } else {
+            if (mouseInWall) {
+                mouseText = "mouse in rect";
+            }
+            if (mouseInCircle) {
+                mouseText = "mouse in circle";
+            }
+        }
+
+        var dartText = "dart idle";
+        if (dartLive) {
+            dartText = "dart flying";
+        }
+        if (dartHit) {
+            dartText = "dart swept";
+        }
+
+        game.drawText("overlap " + overlapText + "  " + mouseText + "  " + dartText, 12, 24, "#ffffff", "14px monospace");
+        game.drawText("Inclusive AABB for overlap. sweepRects stops the fast dart on the nearest wall or gate.", 12, 44, "#99ddee", "12px monospace");
+    }
+
+    game.createCanvas(640, 360, "#app");
+    game.setBackground("#151b24");
+    game.start(update, render);
+}

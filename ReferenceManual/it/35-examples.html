@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Indice degli esempi MALDA: First Look, catalogo Examples/, un snippet per traccia e scaffolding">
+    <title>35. Esempi - Manuale di riferimento MALDA</title>
+    <link rel="stylesheet" href="../styles.css">
+    <link rel="stylesheet" href="../syntax.css">
+    <link rel="stylesheet" href="../print.css" media="print">
+</head>
+<body>
+    <header>
+        <h1>Manuale di riferimento MALDA&trade;</h1>
+        <p>Il linguaggio di programmazione AI-First - Versione 1.0.51</p>
+    </header>
+    <nav></nav>
+    <main>
+        <div class="breadcrumbs"><a href="index.html">Indice</a> <span>/</span> <span>35. Esempi</span></div>
+        <h1>35. Esempi</h1>
+        <div class="info-box">
+            <strong>Questo capitolo è un indice, non un secondo tutorial.</strong> I principianti dovrebbero usare <a href="learn.html">Imparare MALDA</a>. 35.0 è il sample caratteristico offline. 35.1 mappa le cartelle di <code>Examples/</code> sui capitoli. 35.2–35.5 sono un snippet per traccia (agente, game, UI, property). Lo scaffolding è <a href="#scaffold">35.6</a>. I listing completi stanno in <a href="../../Examples/README.md">Examples/README.md</a>.
+            Il corso core termina all'eval offline del prompt (<code>Examples/Basics/prompt_eval.malda</code>), non al gradebook. Dopo, segui <a href="learn.html#after-core">Imparare MALDA — Dopo il percorso core</a>.
+        </div>
+        <h2 id="first-look">35.0 First Look</h2>
+        <p>Costrutti caratteristici, senza API key. Stesso programma di <code>Examples/Basics/first_look.malda</code> e del Quick Start in Indice. <code>-&gt; Review</code> lega il prompt allo schema. Senza <code>await</code> la chiamata è un template reso; <code>validate("Review", …)</code> è lo stesso controllo che <code>await</code> eseguirebbe sul JSON del modello. Sintassi dello schema: <a href="04-data-types.html#schema">4.6</a>.</p>
+        <pre><code data-run="true" data-expect="Review this javascript code:\n\nfunction add(a, b) { return a + b; }\nschema ok: Looks fine">schema Review {
+    summary: string;
+    issues: string[];
+}
+
+prompt codeReview(code, language) -> Review {
+    system: "You are an expert reviewer of {language}.",
+    user: "Review this {language} code:\n\n{code}"
+}
+
+var rendered = codeReview("function add(a, b) { return a + b; }", "javascript");
+io.print(rendered.user);
+
+var checked = validate("Review", {
+    "summary": "Looks fine",
+    "issues": []
+});
+if (checked.ok) {
+    io.print("schema ok: " + checked.data.summary);
+} else {
+    io.print("schema failed: " + checked.error);
+}</code></pre>
+        <h2 id="catalog">35.1 Catalogo Examples</h2>
+        <p>Il <code>metadata.json</code> di ogni cartella può etichettare <code>requires</code>: <code>offline</code> (default), <code>network</code>, <code>api-key</code> o <code>db</code>. Hello World è <code>Examples/Basics/hello_world.malda</code> — capitolo <a href="12-input-output.html">12</a>, non un secondo listing qui. Lo starter completo è <code>Examples/Basics/complete_starter_program.malda</code>. Il mini progetto del corso è <code>Examples/Basics/gradebook.malda</code>. Il corso core termina a <code>Examples/Basics/prompt_eval.malda</code>.</p>
+        <table>
+            <thead>
+                <tr><th>Cartella</th><th>Focus</th><th>Requires tipici</th><th>Capitolo</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><code>Basics/</code></td><td>Sintassi, controllo di flusso, funzioni, <code>schema</code> + <code>validate</code></td><td>offline</td><td><a href="03-lexical-structure.html">3</a>–<a href="12-input-output.html">12</a>, <a href="04-data-types.html#schema">4.6</a></td></tr>
+                <tr><td><code>Algorithms/</code></td><td>Hanoi, search, sort, DP, RANSAC</td><td>offline</td><td><a href="08-control-structures.html">8</a>, <a href="09-functions.html">9</a></td></tr>
+                <tr><td><code>OOP/</code></td><td>Classi e ereditarietà</td><td>offline</td><td><a href="11-classes-objects.html">11</a></td></tr>
+                <tr><td><code>Prompts/</code></td><td><code>prompt</code>, pipe RAG, <code>evalPrompt</code></td><td>api-key (la maggior parte)</td><td><a href="10-prompts.html">10</a></td></tr>
+                <tr><td><code>Agents/</code>, <code>AI_LLM/</code></td><td>Agenti, tool, client LLM</td><td>api-key</td><td><a href="19-agent-orchestration.html">19</a></td></tr>
+                <tr><td><code>Web/</code></td><td>HttpServer, REST, <code>ui.*</code>, JS DOM</td><td>network / offline</td><td><a href="25-web-ui-hub.html">25</a>–<a href="31-full-stack-development.html">31</a></td></tr>
+                <tr><td><code>Games/</code></td><td><code>game.*</code> / <code>three.*</code> (target JS)</td><td>offline</td><td><a href="28-browser-javascript-backend.html">28</a></td></tr>
+                <tr><td><code>Workflows/</code></td><td><code>workflow</code> / <code>step</code> durevoli</td><td>offline</td><td><a href="23-durable-workflows.html">23</a></td></tr>
+                <tr><td><code>Testing/</code></td><td><code>malda test</code>, property</td><td>offline</td><td><a href="36-property-testing.html">36</a></td></tr>
+                <tr><td><code>Actors/</code></td><td><code>spawn</code> / <code>send</code> / <code>on</code></td><td>offline</td><td><a href="18-actors.html">18</a></td></tr>
+                <tr><td><code>ACP/</code>, <code>MCP/</code></td><td>Agent / Model Context Protocol</td><td>network / api-key</td><td><a href="22-acp.html">22</a>, <a href="21-mcp-server.html">21</a></td></tr>
+                <tr><td><code>Databases/</code>, <code>Graphs/</code>, <code>VectorDB/</code></td><td>SQL, grafi, embedding</td><td>db / offline</td><td><a href="17-database.html">17</a>, <a href="15-graphs.html">15</a>, <a href="16-vectordb.html">16</a></td></tr>
+                <tr><td><code>Memory/</code>, <code>Tools/</code>, <code>Plan/</code></td><td>GraphMemory, tool su file, plan</td><td>api-key / offline</td><td><a href="20-graph-memory.html">20</a>, <a href="19-agent-orchestration.html">19</a></td></tr>
+                <tr><td><code>Assistant/</code>, <code>Arduino/</code></td><td>Assistente + skill; sketch dispositivi</td><td>api-key / hardware</td><td><a href="34-personal-assistant.html">34</a>, <a href="33-device-integration.html">33</a></td></tr>
+            </tbody>
+        </table>
+        <p>Altre cartelle (<code>AI_Theory/</code>, <code>SpectreConsole/</code>, …) sono in <code>Examples/README.md</code>. Il kit reti neurali (<code>math.matmul</code>, percettrone / XOR / softmax, <code>OnnxModel</code>) è <a href="14-neural-nets.html">14. Reti neurali</a>. La convoluzione è <a href="14-neural-nets.html#conv2d">14.11.6</a>. Una rete fatta di reti più piccole è <a href="14-neural-nets.html#compose">14.10.1</a>. Pipe RAG: <code>Examples/Prompts/rag_pipeline.malda</code> — capitoli <a href="10-prompts.html">10</a> e <a href="16-vectordb.html">16</a>, non un dump qui.</p>
+        <h2 id="agent">35.2 Agente</h2>
+        <p>Solo host: serve un client LLM. Stessa idea di <code>Examples/Agents/</code>. Linguaggio: <a href="19-agent-orchestration.html">19. Orchestrazione di agenti</a>.</p>
+        <pre><code>var client = new OpenRouterClient();
+var agent = new Agent(
+    "Assistant",
+    "helper",
+    "You are a helpful assistant.",
+    client
+);
+
+var response = agent.think("What is 2+2?");
+io.print(response.content);</code></pre>
+        <h2 id="game">35.3 Game</h2>
+        <p>Solo target JavaScript. Anteprima con <code>malda play app.malda</code> (reload live salvo <code>--no-watch</code>). Canvas / <code>three.*</code> / <code>@shader()</code> restano in <a href="28-browser-javascript-backend.html">28</a>. Stesso paddle di <code>Examples/Games/game_bounce.malda</code>:</p>
+        <pre><code>var x = 100;
+var speed = 220;
+
+function update(dtMs) {
+    var step = (speed * dtMs) / 1000;
+    if (game.isKeyDown("arrowleft")) {
+        x = x - step;
+    }
+    if (game.isKeyDown("arrowright")) {
+        x = x + step;
+    }
+}
+
+function render() {
+    game.clear();
+    game.fillRect(x, 140, 40, 40, "#33cc66");
+    game.drawText("Use arrows", 10, 24, "#ffffff", "14px monospace");
+}
+
+game.createCanvas(640, 360, "#app");
+game.setBackground("#202830");
+game.start(update, render);</code></pre>
+        <p>Crea il canvas prima di disegnare. Scala il movimento con <code>dtMs</code>. Carica <code>malda-js-runtime.js</code> prima dello script compilato. Biliardo GPU giocabile: <a href="39-appendix-gpu-billiards.html">39</a>.</p>
+        <h2 id="ui">35.4 UI guidata dal server</h2>
+        <p>API del linguaggio: <a href="26-web-ui.html">26</a> (parti da <a href="25-web-ui-hub.html">25</a>). Sample offline in <code>Examples/Web/</code>: <code>ui_event_loop.malda</code>, <code>ui_counter_dashboard.malda</code>, <code>ui_form_workflow.malda</code>.</p>
+        <pre><code>var tree = ui.column({
+    "children": [
+        ui.text({ "text": "Hello" }),
+        ui.button({ "id": "ok", "text": "OK" })
+    ]
+});
+ui.mount("root", tree);
+ui.render();</code></pre>
+        <h2 id="property">35.5 Property test</h2>
+        <pre><code>property intIdentity(x) {
+    return (x + 0) == x;
+}</code></pre>
+        <pre><code>malda test --iterations 80 --seed 1337
+malda test --format ci
+malda test --write-regression --regression-dir ./artifacts/regressions</code></pre>
+        <p>Guida completa: <a href="36-property-testing.html">36. Property testing</a>. Sample: <code>Examples/Testing/</code>.</p>
+        <h2 id="scaffold">35.6 Scaffolding</h2>
+        <p>Indice CLI: <a href="02-tools.html#cli-index">2.0</a>. Flusso full-stack: <a href="31-full-stack-development.html">31</a>.</p>
+        <pre><code>malda new webapi my-api
+malda new fullstack my-app
+malda new game my-game
+malda new game my-scores --fullstack
+malda new agent my-agent
+malda new webapi my-api --name SalesPortal
+malda new fullstack . --force
+malda new webapi api-lite --no-tests</code></pre>
+        <p>Gli starter generati includono le convenzioni di default di <code>malda test</code> e placeholder di config. Il passo successivo del template <code>game</code> è <code>malda play app.malda</code>. <code>malda new game --fullstack</code> è un'API punteggi compilata con <code>--mode fullstack</code>, non <code>malda play</code>. Il template <code>agent</code> è offline e cap-confined; il passo successivo è <code>malda app.malda</code>.</p>
+        <div class="see-also">
+            <h3>Vedi anche</h3>
+            <ul>
+                <li><a href="04-data-types.html#schema">4.6 Schema</a> — <code>schema { }</code> + <code>validate</code></li>
+                <li><a href="11-classes-objects.html">11. Classi e oggetti</a> — walkthrough OOP (<code>Examples/OOP/</code>)</li>
+                <li><a href="17-database.html">17. Supporto database</a> — SQLite, Postgres, SQL Server</li>
+                <li><a href="19-agent-orchestration.html">19. Orchestrazione di agenti</a> — agenti e tool</li>
+                <li><a href="26-web-ui.html">26. Componenti server Web UI</a> — <code>ui.*</code></li>
+                <li><a href="28-browser-javascript-backend.html">28. Backend UI JavaScript nel browser</a> — <code>game.*</code> / <code>three.*</code></li>
+                <li><a href="36-property-testing.html">36. Property testing</a> — shrinking e regressioni</li>
+            </ul>
+        </div>
+        <div class="nav-footer">
+            <a href="34-personal-assistant.html">← Precedente: 34. Assistente personale e CLI</a>
+            <a href="36-property-testing.html">Successivo: 36. Property testing→</a>
+        </div>
+
+        <footer>
+            <p>Copyright (c) 2026 Andrea Maldini. Licensed under the <a href="https://opensource.org/license/mit">MIT License</a> or the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>, a tua scelta.</p>
+        </footer>
+    </main>
+    <script src="../malda-highlight.js"></script>
+    <script src="../navigation.js"></script>
+</body>
+</html>

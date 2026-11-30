@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="MALDA Data Types - Primitive types, type system, objects">
+    <title>4. Data Types - MALDA Reference Manual</title>
+    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="syntax.css">
+    <link rel="stylesheet" href="print.css" media="print">
+</head>
+<body>
+    <header>
+        <h1>MALDA&trade; Reference Manual</h1>
+        <p>The AI-First Programming Language - Version 1.0.51</p>
+    </header>
+
+    <nav></nav>
+
+    <main>
+        <div class="breadcrumbs"><a href="index.html">Home</a> <span>/</span> <span>4. Data Types</span></div>
+
+        <h1>4. Data Types</h1>
+
+        <p>MALDA is a dynamically-typed language with support for primitive types, arrays, and objects. Variables can hold values of any type, and types are inferred from values. Learning the language? Start at <a href="learn.html">Learn MALDA</a>.</p>
+
+        <h2>4.1 Primitive Types</h2>
+
+        <p>MALDA supports four primitive data types:</p>
+
+        <h3>Integer (int)</h3>
+        <p>32-bit signed integers. Examples:</p>
+        <pre><code>42
+-10
+0
+12345</code></pre>
+
+        <h3>Float (float)</h3>
+        <p>64-bit floating-point numbers. Examples:</p>
+        <pre><code>3.14
+-0.5
+2.0
+1e-5</code></pre>
+
+        <h3>String (string)</h3>
+        <p>Sequences of characters enclosed in double quotes (<code>"..."</code>) or single quotes (<code>'...'</code>). Both forms are equivalent. Examples:</p>
+        <pre><code>"Hello, World!"
+'Hello, World!'
+"Line 1\nLine 2"
+'Line 1\nLine 2'
+"Tab\tseparated"
+"It's a test"        // Using double quotes when string contains single quote
+'He said "hello"'    // Using single quotes when string contains double quote</code></pre>
+
+        <h3>Boolean (bool)</h3>
+        <p>Logical values: <code>true</code> or <code>false</code>.</p>
+
+        <h2>4.2 Type System</h2>
+
+        <h3>Dynamic Typing</h3>
+        <p>Variables in MALDA are dynamically typed - they can hold values of any type, and the type is determined at runtime:</p>
+        <pre><code>var x = 10;        // x is an integer
+x = "Hello";      // x is now a string
+x = 3.14;         // x is now a float
+x = true;         // x is now a boolean</code></pre>
+
+        <h3>Type Inference</h3>
+        <p>Variable types are automatically inferred from their initial values:</p>
+        <pre><code>var name = "Alice";     // Inferred as string
+var age = 25;          // Inferred as integer
+var pi = 3.14159;     // Inferred as float
+var isActive = true;   // Inferred as boolean</code></pre>
+
+        <h3>Type Coercion</h3>
+        <p>MALDA automatically converts between compatible types in certain contexts:</p>
+
+        <h4>Integer ↔ Float Conversion</h4>
+        <p>Integers are automatically converted to floats when needed:</p>
+        <pre><code>var x = 10;        // integer
+var y = 3.14;     // float
+var sum = x + y;   // x is converted to float, result is 13.14</code></pre>
+
+        <h4>String Concatenation</h4>
+        <p>When using the <code>+</code> operator with strings, non-string values are converted to strings:</p>
+        <pre><code>var name = "Alice";
+var age = 25;
+var message = "Name: " + name + ", Age: " + age;
+// message = "Name: Alice, Age: 25"</code></pre>
+
+        <h4>Explicit Type Conversion</h4>
+        <p>Use built-in functions for explicit type conversion (see <a href="13-built-in-functions.html">Built-in Functions</a>):</p>
+        <pre><code>var num = int("123");      // Convert string to integer
+var floatVal = float("3.14");  // Convert string to float
+var str = string(42);     // Convert number to string</code></pre>
+        <p><code>int()</code> of a string that is not a decimal integer in the 32-bit range gives <code>0</code>: <code>int("abc")</code>, <code>int("3.5")</code> and <code>int("1e3")</code> are all <code>0</code>, while <code>int(" 7 ")</code> is <code>7</code>. Use <code>toIntOrNull</code> to tell a bad input apart from a real zero.</p>
+
+        <h2>4.3 Object Types</h2>
+
+        <h3>Class Instances</h3>
+        <p>Objects are instances of classes. They are created using the <code>new</code> keyword:</p>
+        <pre><code>class Person {
+    public var name;
+    public var age;
+    
+    function Person(name, age) {
+        this.name = name;
+        this.age = age;
+    }
+}
+
+var person = new Person("Alice", 25);  // person is an object</code></pre>
+
+        <p>See <a href="11-classes-objects.html">Classes & Objects</a> for more information.</p>
+
+        <h3>Null</h3>
+        <p><code>null</code> is a special value representing the absence of an object. It can be assigned to any object variable:</p>
+        <pre><code>var obj = null;
+
+if (obj == null) {
+    print("Object is null");
+}</code></pre>
+
+        <div class="warning-box">
+            <strong>Warning:</strong> Accessing members of <code>null</code> causes a runtime error.
+        </div>
+
+        <h3>Reference Types</h3>
+        <p>Objects are reference types - when you assign an object to a variable, both variables refer to the same object:</p>
+        <pre><code>var person1 = new Person("Alice", 25);
+var person2 = person1;  // person2 refers to the same object
+person2.name = "Bob";
+print(person1.name);    // Prints "Bob" (same object)</code></pre>
+
+        <h2 id="dictionaries">4.4 Dictionaries</h2>
+
+        <p>Dictionaries are mutable key–value maps with <strong>string keys</strong> and values of any type. They are useful for configuration objects, dynamic maps, and aggregating data.</p>
+
+        <h3>Dictionary Literals</h3>
+        <p>Dictionaries are created with the <code>dict { ... }</code> literal syntax:</p>
+        <pre><code data-run="true" data-expect="1\ntrue">var d = dict { "a": 1, "b": 2 };
+print(d["a"]);
+print(d["missing"] == null);</code></pre>
+
+        <h3>Dictionary Methods</h3>
+        <p>Dictionaries are objects with built-in methods:</p>
+        <pre><code data-run="true" data-expect="10\ntrue\nfalse">var d = dict { "x": 10 };
+d.set("y", 20);
+io.print(d.get("x"));
+io.print(d.containsKey("y"));
+io.print(d.containsKey("z"));</code></pre>
+        <pre><code>var d = dict { "x": 10 };
+
+// get(key) – returns value or null
+print(d.get("x"));        // 10
+print(d.get("missing"));  // null
+
+// set(key, value) – sets and returns the same dictionary
+d.set("y", 20);
+print(d["y"]);            // 20
+
+// remove(key) – removes entry and returns true/false
+print(d.remove("y"));     // true
+
+// containsKey(key) – membership test
+print(d.containsKey("x"));   // true
+
+// keys() – array of string keys
+var keys = d.keys();
+print(keys.length);
+
+// values() – array of values
+var values = d.values();
+print(values.length);
+
+// entries() – array of [key, value] pairs
+var entries = d.entries();
+var first = entries[0];   // [key, value]
+print(first[0]);          // key
+print(first[1]);          // value</code></pre>
+
+        <p>In transpiled executables, dictionary literals are backed by <code>Dictionary&lt;string, object?&gt;</code> but expose the same behavior as in the interpreter.</p>
+        <div class="info-box">
+            <strong>First-read stop.</strong> Sum types and <code>schema</code> are below. Return to <a href="learn.html">Learn MALDA</a> if this is your first pass. First Look uses <code>schema</code> when you want that construct.
+        </div>
+
+        <h2 id="sum-types">4.5 Sum Types (Tagged Unions)</h2>
+
+        <p>Sum types let you define a value that can be one of several variants, each carrying optional payload data. They are useful for structured results (e.g. success vs error) and protocol-style data.</p>
+
+        <h3>Type Declaration</h3>
+        <p>Declare a sum type with <code>type</code>, a type name, and one or more constructors separated by <code>|</code>. Each constructor has a name and optional parameters. Parameters may be name-only or carry a payload type (the same <code>SchemaType</code> form as schema fields: primitives, <code>[]</code>, <code>?</code>, schema or sum-type names):</p>
+        <pre><code>type Result = Ok(value) | Err(message);
+type Intent = Search(query: string) | Buy(sku: string, qty: int) | Help();</code></pre>
+        <p>Name-only constructors stay valid (<code>Search(query)</code>) and remain untyped in the generated JSON Schema. Mixing typed and untyped arms in one <code>type</code> is allowed. Payload types are <strong>not</strong> prompt-parameter typing — write <code>prompt greet(name)</code>, never <code>prompt greet(name: string)</code> — see <a href="10-prompts.html">10. Prompts</a>.</p>
+        <p>Constructor names (e.g. <code>Ok</code>, <code>Err</code>) become global functions that build values of that variant. The type name is also a namespace of those constructors (<code>Result.Ok(42)</code>). The same type name cannot also be a <code>schema</code>. When two <code>type</code>s share a constructor tag, IDE/LSP reports <code>malda-types</code> (Warning; Error under <code>--strict-types</code>) and bare <code>Ok(...)</code> uses the last declaration — write <code>r.Ok(...)</code> / <code>r2.Ok(...)</code> to choose. <code>validate("Result", taggedDict)</code> checks the JSON wire shape (<code>{"tag":"Ok","value":…}</code>) without turning the dict into a variant — see <a href="13-built-in-functions.html#validate">validate()</a>. Use <a href="13-built-in-functions.html#asVariant"><code>asVariant("Result", dict)</code></a> when you need a variant for <code>match</code> without <code>await prompt</code>, or <a href="13-built-in-functions.html#evalPrompt"><code>evalPrompt</code></a> to fixture-test a typed prompt. When a payload is typed, <code>validate</code>, <code>asVariant</code>, typed prompts, and <code>evalPrompt</code> reject JSON that does not match (for example <code>qty: "x"</code> against <code>qty: int</code>).</p>
+
+        <h3>Constructing Values</h3>
+        <p>Call a constructor like a function, or qualify it with the type name. Both return a tagged value carrying the arguments as payload:</p>
+        <pre><code>var r = Ok(42);           // variant Ok with payload 42
+var e = Result.Err("failed");
+var n = None();           // variant None with no payload</code></pre>
+        <pre><code data-run="true" data-expect="r: Ciao">type r = Ok(msg) | Err(msg);
+type r2 = Ok(msg) | Warning(msg);
+var x = r.Ok("Ciao");
+var label = match x {
+    case Ok(msg): "r: " + msg;
+    case Err(msg): "err: " + msg;
+};
+print(label);</code></pre>
+
+        <h3>Matching on Variants</h3>
+        <p>Use <code>match</code> with <strong>variant patterns</strong>: <code>ConstructorName(binding, ...)</code>. The pattern matches if the value is that variant and binds the payload to the given names. A bare constructor name (<code>case None:</code>) matches that variant without binding payloads (implicit <code>_</code> per slot).</p>
+        <pre><code data-run="true" data-expect="ok: 5">type Result = Ok(value) | Err(message);
+function divide(a, b) {
+    if (b == 0) return Err("divide by zero");
+    return Ok(a / b);
+}
+var r = divide(10, 2);
+var result = match r {
+    case Ok(v): "ok: " + v;
+    case Err(msg): "error: " + msg;
+};
+print(result);   // "ok: 5"</code></pre>
+        <p>See <a href="08-control-structures.html">8. Control Structures</a> for the full <code>match</code> syntax. The stdlib modules <code>result</code> and <code>option</code> wrap the same <code>Ok</code>/<code>Err</code> and <code>Some</code>/<code>None</code> tags without a <code>type</code> declaration — see <a href="13-built-in-functions.html#result-option">13.19.1</a>.</p>
+
+        <h2 id="schema">4.6 Schema declarations</h2>
+        <p>A <code>schema</code> names a JSON object shape. It is not a class: there is no constructor, no methods, and <code>parseJSON</code> never rebuilds one. The same name cannot also be a sum <code>type</code> or an <code>api</code>. Interpreter, C# transpile, and JavaScript all run <code>schema</code> + <code>validate</code>. Live <code>await prompt … -&gt; Schema</code> is host-only — see <a href="10-prompts.html">10. Prompts</a>.</p>
+        <pre><code>schema Answer {
+    text: string;
+    sources: string[];
+    score: float?;
+}
+
+schema Address {
+    city: string;
+}
+
+schema Person {
+    name: string;
+    address: Address;
+}</code></pre>
+        <p>Field types are JSON primitives (<code>string</code>, <code>int</code>, <code>float</code>, <code>bool</code>, <code>object</code>, <code>array</code>), arrays such as <code>string[]</code> or <code>Address[]</code>, another declared schema name (nested objects expand inline), or a declared sum type (<code>intent: Intent</code> / <code>Intent[]</code> — tagged JSON <code>oneOf</code>). Append <code>?</code> for optional fields. Unknown field type names and cyclic references error when the schema is resolved. Same files: <code>Examples/Basics/schema_nested_validate.malda</code>, <code>Examples/Basics/schema_sumtype_validate.malda</code>.</p>
+        <p><code>validate("Answer", value)</code> checks a value you already have. A mismatch is <strong>not</strong> an exception: the result is <code>{ ok: true, data }</code> or <code>{ ok: false, error }</code>. An unknown name throws. Success <code>data</code> is the original value (a tagged dict stays a dict). Use <a href="13-built-in-functions.html#asVariant"><code>asVariant</code></a> when you need a variant for <code>match</code>.</p>
+        <pre><code data-run="true" data-expect="ok">schema Answer {
+    text: string;
+    sources: string[];
+}
+
+var candidate = dict { "text": "ok", "sources": ["a.md"] };
+var checked = validate("Answer", candidate);
+if (checked.ok) {
+    print(checked.data.text);
+}</code></pre>
+        <p><code>parseJSON(text)</code> is a plain JSON reader. <code>parseJson(text, "Answer")</code> parses and validates against a registered schema and <strong>throws</strong> on mismatch. Prompt <code>-&gt; Answer</code>, Mode B/C, and <code>evalPrompt</code> stay in <a href="10-prompts.html">10.6–10.7</a>.</p>
+
+        <h2 id="type-checking">4.7 Type Checking</h2>
+
+        <p>While MALDA is dynamically typed, you can inspect types at runtime with built-in helpers (see <a href="13-built-in-functions.html">Built-in Functions</a>):</p>
+        <pre><code>var x = 10;
+
+// Preferred: type tag from typeOf()
+if (typeOf(x) == "int") {
+    print("x is an integer");
+}
+
+// Any numeric value (integer or float)
+if (isNumber(x)) {
+    print("x is a number");
+}
+
+// Check for null
+if (x == null) {
+    print("x is null");
+}</code></pre>
+        <p><code>typeOf()</code> returns canonical kind tags such as <code>"int"</code>, <code>"float"</code>, <code>"string"</code>, <code>"bool"</code>, <code>"array"</code>, <code>"dict"</code> (for <code>dict { }</code>), <code>"object"</code> (class instances), <code>"variant"</code> (sum-type values), <code>"task"</code>, <code>"function"</code>, <code>"class"</code>, <code>"actor"</code>, or <code>"null"</code>. Constructor names (e.g. <code>Ok</code>) are not <code>typeOf</code> tags — use <code>match</code>. Use <code>isTag(x, "integer")</code> during migration if older literal names are still in use.</p>
+
+        <div class="see-also">
+            <h3>See Also</h3>
+            <ul>
+                <li><a href="05-variables.html">5. Variables</a> - How to declare and use variables</li>
+                <li><a href="06-arrays.html">6. Arrays</a> - Array data structures</li>
+                <li><a href="15-graphs.html">15. Graphs</a> - Graph data structures</li>
+                <li><a href="11-classes-objects.html">11. Classes & Objects</a> - Creating custom object types</li>
+                <li><a href="13-built-in-functions.html">13. Built-in Functions</a> - Type conversion functions</li>
+                <li><a href="10-prompts.html">10. Prompts</a> — <code>await</code> + <code>-&gt; Schema</code> (Mode A/B/C)</li>
+                <li><a href="13-built-in-functions.html#validate">13.7.1 validate</a> — <code>validate</code> / <code>asVariant</code> / <code>evalPrompt</code></li>
+                <li><a href="35-examples.html#first-look">35.0 First Look</a> — offline <code>prompt</code> + <code>schema</code> + <code>validate</code></li>
+            </ul>
+        </div>
+
+        <div class="nav-footer">
+            <a href="03-lexical-structure.html">← Previous: 3. Lexical Structure</a>
+            <a href="05-variables.html">Next: 5. Variables→</a>
+        </div>
+
+        <footer>
+            <p>Copyright (c) 2026 Andrea Maldini. Licensed under the <a href="https://opensource.org/license/mit">MIT License</a> or the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>, at your option.</p>
+        </footer>
+    </main>
+
+    <script src="malda-highlight.js"></script>
+
+    <script src="navigation.js"></script>
+</body>
+</html>

@@ -1,0 +1,164 @@
+{
+  "name": "malda-language",
+  "displayName": "MALDA Language Support",
+  "description": "Language support for MALDA (.malda) via the MALDA Language Server, plus interpret-mode debug (F5) via malda debug-adapter.",
+  "version": "0.1.0",
+  "publisher": "maldalang",
+  "engines": {
+    "vscode": "^1.74.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters",
+    "Formatters",
+    "Debuggers"
+  ],
+  "activationEvents": [
+    "onLanguage:malda",
+    "onCommand:malda.runFile",
+    "onDebugResolve:malda"
+  ],
+  "main": "./src/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "malda.runFile",
+        "title": "MALDA: Run File",
+        "icon": "$(play)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "malda.runFile",
+          "when": "resourceLangId == malda",
+          "group": "navigation"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "malda.runFile",
+          "when": "resourceLangId == malda",
+          "group": "navigation"
+        }
+      ]
+    },
+    "languages": [
+      {
+        "id": "malda",
+        "aliases": ["MALDA", "malda"],
+        "extensions": [".malda"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "malda",
+        "scopeName": "source.malda",
+        "path": "./syntaxes/malda.tmLanguage.json"
+      }
+    ],
+    "breakpoints": [
+      {
+        "language": "malda"
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "malda",
+        "label": "MALDA",
+        "languages": ["malda"],
+        "configurationAttributes": {
+          "launch": {
+            "required": ["program"],
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "Path to the .malda program to interpret. Use ${file} for the active editor.",
+                "default": "${file}"
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Stored launch arguments (not a language-level argv in v1).",
+                "default": []
+              },
+              "cwd": {
+                "type": "string",
+                "description": "Working directory for the debuggee.",
+                "default": "${fileDirname}"
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "description": "Pause on the first stoppable statement.",
+                "default": false
+              },
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Optional environment variables for the debuggee process.",
+                "default": {}
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "malda",
+            "request": "launch",
+            "name": "Debug MALDA file",
+            "program": "${file}"
+          }
+        ],
+        "configurationSnippets": [
+          {
+            "label": "MALDA: Debug file",
+            "description": "Launch the current .malda file in the interpret-mode debugger.",
+            "body": {
+              "type": "malda",
+              "request": "launch",
+              "name": "Debug MALDA file",
+              "program": "${file}"
+            }
+          }
+        ]
+      }
+    ],
+    "configuration": {
+      "title": "MALDA",
+      "properties": {
+        "maldaLanguageServer.path": {
+          "type": "string",
+          "default": "malda-lsp",
+          "description": "Path to the MALDA language server executable (malda-lsp or malda-lsp.exe). Use full path if not on PATH. Separate from malda.cli.path (debug adapter)."
+        },
+        "maldaLanguageServer.trace": {
+          "type": "string",
+          "enum": ["off", "messages", "verbose"],
+          "default": "off",
+          "description": "Traces the communication between the editor and the language server."
+        },
+        "malda.types.strict": {
+          "type": "boolean",
+          "default": true,
+          "description": "When true (default), type-hint mismatches and unknown hints are reported as Errors. When false, mismatches are Warnings and unknown hints are Information (lenient). Does not enable CLI --strict-types extras (match exhaustiveness, @pure, bounds)."
+        },
+        "malda.cli.path": {
+          "type": "string",
+          "default": "malda",
+          "description": "Path to the MALDA CLI used for interpret-mode debug (`malda debug-adapter`). Default is `malda` on PATH. Use a full path to a built CLI if needed (for example artifacts/malda-cli/malda or malda.exe). Separate from maldaLanguageServer.path (LSP)."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "node -e \"\""
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.0"
+  }
+}

@@ -1,0 +1,811 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="MALDA reti neurali - che cos'è una rete, come impara, layer densi, convoluzione e reti fatte di reti più piccole">
+    <title>14. Reti neurali - Manuale di riferimento MALDA</title>
+    <link rel="stylesheet" href="../styles.css">
+    <link rel="stylesheet" href="../syntax.css">
+    <link rel="stylesheet" href="../print.css" media="print">
+</head>
+<body>
+    <header>
+        <h1>Manuale di riferimento MALDA&trade;</h1>
+        <p>Il linguaggio di programmazione AI-First - Versione 1.0.51</p>
+    </header>
+    <nav></nav>
+    <main>
+        <div class="breadcrumbs"><a href="index.html">Indice</a> <span>/</span> <span>14. Reti neurali</span></div>
+
+        <h1>14. Reti neurali</h1>
+
+        <p>Leggi questo capitolo per vedere che cos'è una rete neurale e come ne impara una piccola, o per realizzarne una dentro un programma MALDA. <a href="#what-a-net-is">14.1</a> è l'idea, senza chiamate di libreria. Un'immagine riusa un kernel piccolo (<a href="#conv2d">14.11.6</a>). Una rete più grande è una pila di reti più piccole (<a href="#compose">14.10.1</a>). I programmi in <code>Examples/AI_Theory/</code> si allenano offline, senza chiave API. Il capitolo è facoltativo. Saltarlo lascia invariati prompt, agenti e il resto di MALDA.</p>
+
+        <h2 id="what-a-net-is">14.1 Che cos'è una rete neurale</h2>
+        <p>Una rete neurale è una funzione da una lista di numeri a un'altra lista di numeri. È fatta di unità. Ogni unità moltiplica i suoi ingressi per pesi memorizzati, aggiunge un bias e passa quella somma attraverso un'attivazione. Pesi e bias sono numeri ordinari che tieni tu. L'allenamento cambia quei numeri. La forma della funzione resta ferma.</p>
+        <p>Una rete serve quando la regola è più facile da mostrare che da scrivere. Quattro righe di AND stanno in una tabella. Un'immagine, l'angolo di un palo o il carattere successivo di una parola no: gli ingressi sono troppi, e vuoi comunque una risposta per un ingresso che non hai elencato. I pesi sono un'ipotesi compatta di quella regola, adattata agli esempi che hai elencato. Gli esempi di questo capitolo stanno in una pagina. Una rete più grande esegue lo stesso ciclo.</p>
+
+        <h3 id="one-unit">14.1.1 Un'unità</h3>
+        <p>Un'unità legge un vettore <code>x</code>, tiene un peso per ogni componente e tiene un bias. La somma pesata è <code>z = math.dot(x, w) + b</code>. L'attivazione legge <code>z</code> e scrive l'uscita dell'unità.</p>
+        <p>Un'attivazione a gradino restituisce <code>1</code> quando <code>z &gt;= 0</code> e <code>0</code> altrimenti. Quell'unità è un percettrone. I pesi sotto realizzano AND. Entrambi gli ingressi devono essere <code>1</code> perché la somma pesata più il bias <code>-1.5</code> sia almeno <code>0</code>. Le quattro stampe sono i quattro angoli, nell'ordine <code>[0, 0]</code>, <code>[0, 1]</code>, <code>[1, 0]</code>, <code>[1, 1]</code>.</p>
+        <pre><code data-run="true" data-expect="0\n0\n0\n1">function stepUnit(x, w, b) {
+    var z = math.dot(x, w) + b;
+    if (z >= 0.0) {
+        return 1;
+    }
+    return 0;
+}
+var w = [1.0, 1.0];
+var b = -1.5;
+print(stepUnit([0.0, 0.0], w, b));
+print(stepUnit([0.0, 1.0], w, b));
+print(stepUnit([1.0, 0.0], w, b));
+print(stepUnit([1.0, 1.0], w, b));</code></pre>
+        <p><code>Examples/AI_Theory/perceptron.malda</code> cerca pesi come questi. AND e OR escono giusti. XOR resta sbagliato. Le due uscite che dovrebbero essere <code>1</code> stanno su angoli opposti, e un solo taglio rettilineo ne lascia una sul lato <code>0</code>. Un layer nascosto, con una piega fra lui e l'uscita, può metterle entrambe. Quel programma è <code>xor_neural_net.malda</code>, una rete 2-4-1: 2 ingressi, 4 unità in mezzo, 1 uscita.</p>
+
+        <h3 id="layers">14.1.2 Layer</h3>
+        <p>Un layer è più unità che condividono l'ingresso e tengono pesi distinti. La sua uscita è un numero per unità. Il layer successivo legge quel vettore come sua <code>x</code>. Il target lo scrivi per l'ultimo layer. I layer di mezzo sono nascosti. I loro valori sono quelli che fanno combaciare l'ultimo layer.</p>
+        <p>Fra i layer, un'attivazione piega la somma. ReLU tiene la parte positiva e sostituisce il resto con <code>0</code>. La sigmoid schiaccia la somma in un intervallo vicino a <code>0</code> e <code>1</code>. Quella piega è il motivo per cui un layer successivo può combinare i tagli fatti da un layer precedente. Una pila di prodotti semplici, senza piega in mezzo, collassa in un solo prodotto, e un solo prodotto è ancora un taglio rettilineo. I nomi e le formule sono in <a href="#activations">14.4</a>.</p>
+
+        <h3 id="training">14.1.3 Allenamento, poi uso della rete</h3>
+        <p>Usare la rete è un passo forward. Gli ingressi attraversano ogni layer fino all'uscita, e i pesi restano fermi. Quel passo, finito l'allenamento, è l'inferenza.</p>
+        <p>L'allenamento è il ciclo che sposta i pesi. Scegli una loss, un numero piccolo quando l'uscita coincide con l'esempio. Per un numero che volevi, l'errore al quadrato basta (<code>nn.mse</code> in <a href="#losses">14.6</a>). Per un'etichetta di classe, la loss è alta quando la rete mette la sua confidenza sulla classe sbagliata. Per un solo peso, il gradiente è di quanto quella loss cresce quando il peso cresce di poco. Sottrai una frazione del gradiente dal peso. La frazione è il learning rate.</p>
+        <p>Ogni peso incontra il resto della rete come due numeri: l'ingresso che ha moltiplicato, e la pendenza che arriva dall'unità successiva. La regola della catena scrive la pendenza dell'intera rete come il prodotto di quelle pendenze locali. Parti dall'uscita e moltiplica all'indietro verso l'ingresso. Quel prodotto è la backpropagation.</p>
+        <p>Un ingresso e due unità lineari. L'ingresso è <code>2</code>. Il peso nascosto è <code>3</code> e il bias nascosto è <code>0</code>, quindi l'unità nascosta scrive <code>6</code>. Il peso d'uscita è <code>0.5</code> e il bias d'uscita è <code>0</code>, quindi la previsione è <code>3</code>. Il target è <code>1</code>. Il passo usa la derivata di metà dell'errore al quadrato, cioè <code>pred − target</code>, qui <code>3 − 1 = 2</code>. <a href="#losses">14.6</a> chiama quella pendenza <code>nn.mseGrad</code>. Entrambe le unità sono lineari, quindi la derivata di ciascuna attivazione è <code>1</code>. Nel prodotto resta il numero che il peso ha moltiplicato, per la pendenza che arriva dall'unità dopo. Il peso d'uscita ha moltiplicato <code>6</code>, quindi il suo gradiente è <code>6 × 2 = 12</code>. La previsione era <code>0.5</code> volte l'uscita nascosta, quindi la pendenza che arriva all'unità nascosta è <code>2 × 0.5 = 1</code>. Il peso nascosto ha moltiplicato l'ingresso <code>2</code>, quindi il suo gradiente è <code>2 × 1 = 2</code>. Un learning rate volte <code>12</code> si toglie dal peso d'uscita, e un learning rate volte <code>2</code> si toglie dal peso nascosto. Lo snippet stampa l'uscita nascosta, la previsione, il gradiente del peso d'uscita, la pendenza sull'uscita nascosta e il gradiente del peso nascosto. Gli stessi numeri, come due chiamate di libreria, sono in <a href="#second-layer">14.5.1</a>. <code>Examples/AI_Theory/chain_rule.malda</code> verifica questo prodotto su una curva.</p>
+        <pre><code data-run="true" data-expect="6\n3\n12\n1\n2">var x = 2.0;
+var w1 = 3.0;
+var b1 = 0.0;
+var hidden = w1 * x + b1;
+var w2 = 0.5;
+var b2 = 0.0;
+var pred = w2 * hidden + b2;
+var dPred = pred - 1.0;
+var dW2 = hidden * dPred;
+var dHidden = w2 * dPred;
+var dW1 = x * dHidden;
+print(int(hidden));
+print(int(pred));
+print(int(dW2));
+print(int(dHidden));
+print(int(dW1));</code></pre>
+        <p>Un passaggio sugli esempi è un'epoca. Lo ripeti. Quando ti fermi, un passo forward è la funzione allenata. <code>Examples/AI_Theory/</code> scrive questo ciclo nell'ordine di <a href="#examples">14.7</a>. Da <a href="#math-layout">14.2</a> in poi, lo stesso ciclo è <code>nn.dense</code> per il forward e <code>nn.denseBackward</code> per i gradienti di un layer. I pesi restano tuoi.</p>
+
+        <p>Pesi e bias restano array tuoi. <code>nn.dense</code> è un prodotto di matrici, più quel bias, poi un'attivazione. <code>nn.denseBackward</code> restituisce i tre gradienti di quel solo layer e si ferma. Non registra un nastro di autograd e non modifica i tuoi array. Tu sottrai <code>learningRate</code> volte ciascun gradiente, oppure passi una pila fissa di layer a <a href="#sequential">14.10</a>, che applica lo stesso passo al posto tuo.</p>
+        <p>Una rete più profonda è la stessa coppia di chiamate impilata. Il backward del layer di uscita viene per primo. Il suo <code>dInput</code> è il gradiente upstream del layer sotto. Entrambi i layer hanno bisogno della <code>pre</code> restituita nel forward, perché la derivata dell'attivazione si calcola lì.</p>
+        <p>Questo capitolo ricalcola un forward, un backward, un batch di due righe, il passaggio fra due layer, entrambe le loss, un passo di policy e un passo di <code>Sequential.fit</code>. Le tabelle delle firme sono <a href="#signatures">14.9</a> e <a href="#sequential">14.10</a>. <a href="#examples">14.7</a> è l'ordine dei programmi offline in <code>Examples/AI_Theory/</code>, che scrivono gli stessi prodotti con variabili con nome prima che un helper li nasconda.</p>
+
+        <h2 id="math-layout">14.2 Cosa resta su <code>math</code></h2>
+        <p>L'algebra lineare resta su <code>math</code>. Una matrice di pesi è <code>[in, out]</code>: una riga per unità di ingresso, una colonna per unità di uscita, lo stesso layout di <code>math.matmul(x, weights)</code>. Le dimensioni interne devono coincidere, quindi un vettore di lunghezza 2 moltiplica una matrice con 2 righe. Il prodotto sotto è la parte lineare del layer in <a href="#reading-the-matrix">14.3.1</a>, prima del bias <code>[0.25, -0.5]</code>. Attivazioni e layer stanno su <code>nn</code>. Scrivi <code>nn.relu</code>, non <code>relu</code>: non c'è un alias piatto.</p>
+        <table>
+        <thead>
+        <tr><th>Chiamata</th><th>Ruolo</th></tr>
+        </thead>
+        <tbody>
+        <tr><td><code>math.dot</code> / <code>matmul</code> / <code>transpose</code></td><td>Vettori e matrici. Solo su <code>math</code></td></tr>
+        <tr><td><code>math.sigmoid</code> / <code>tanh</code> / <code>softmax</code></td><td>Anche come <code>nn.sigmoid</code> / <code>tanh</code> / <code>softmax</code></td></tr>
+        <tr><td><code>nn.relu</code> / <code>mse</code> / <code>crossEntropyFromLogits</code></td><td>Solo su <code>nn</code>. Non esiste <code>math.relu</code></td></tr>
+        </tbody>
+        </table>
+        <pre><code data-run="true" data-expect="5\n25\n-10">print(math.dot([1.0, 2.0], [3.0, 1.0]));
+print(int(math.matmul([1.0, 2.0], [[0.5, -1.0], [1.0, 0.0]])[0] * 10));
+print(int(math.matmul([1.0, 2.0], [[0.5, -1.0], [1.0, 0.0]])[1] * 10));</code></pre>
+
+        <h2 id="dense">14.3 Un layer denso</h2>
+        <p><code>nn.dense(x, weights, bias?, activation?)</code> accetta un campione come vettore, oppure più campioni come matrice con una riga per campione. Il bias ha un numero per uscita. Se lo ometti, il bias è zero. La chiamata restituisce <code>{ pre, out }</code>.</p>
+        <p><code>pre</code> è la pre-attivazione, la parte lineare prima della non linearità: <code>pre = xW + b</code> (oppure <code>XW + b</code> per un batch). <code>out</code> è <code>activation(pre)</code>. Senza attivazione, o con <code>"linear"</code>, <code>out</code> è una copia di <code>pre</code> e la derivata locale è <code>1</code>. Conserva <code>pre</code>. Il backward calcola la derivata dell'attivazione lì, non su <code>out</code>.</p>
+
+        <h3 id="reading-the-matrix">14.3.1 Leggere la matrice</h3>
+        <p>Prendi <code>x = [1, 2]</code>, pesi <code>[[0.5, -1], [1, 0]]</code> e bias <code>[0.25, -0.5]</code>. La colonna 0 della matrice sono i pesi verso la prima uscita: <code>0.5</code> dal primo ingresso e <code>1</code> dal secondo. La colonna 1 sono i pesi verso la seconda uscita: <code>-1</code> e <code>0</code>.</p>
+        <p>La prima pre-attivazione è <code>1×0.5 + 2×1 + 0.25 = 2.75</code>. La seconda è <code>1×(-1) + 2×0 + (-0.5) = -1.5</code>. ReLU lascia <code>2.75</code> e sostituisce <code>-1.5</code> con <code>0</code>, quindi <code>out</code> è <code>[2.75, 0]</code>.</p>
+        <pre><code data-run="true" data-expect="275\n-150\n275\n0">var layer = nn.dense([1.0, 2.0], [[0.5, -1.0], [1.0, 0.0]], [0.25, -0.5], "relu");
+print(int(layer.pre[0] * 100));
+print(int(layer.pre[1] * 100));
+print(int(layer.out[0] * 100));
+print(int(layer.out[1]));</code></pre>
+        <h3 id="batch">14.3.2 Un batch</h3>
+        <p>Se passi una matrice, ogni riga è un campione. Gli stessi pesi e lo stesso bias valgono per ogni riga. <code>pre</code> e <code>out</code> tengono quel layout per righe, quindi <code>pre[0]</code> è il primo campione. Due copie di <code>[1, 2]</code> producono ciascuna la pre-attivazione <code>[2.75, -1.5]</code> di <a href="#reading-the-matrix">14.3.1</a>.</p>
+        <p>Il backward corrispondente somma sulle righe. Ogni riga ha <code>dZ = [1, 0]</code>, quindi il gradiente del bias è <code>[2, 0]</code> e quello dei pesi è <code>[[2, 0], [4, 0]]</code>, il doppio del gradiente su un solo campione. <code>dInput</code> resta una riga per campione: la prima riga è ancora <code>[0.5, 1]</code>. Dividi per il numero di righe quando vuoi una media. Un learning rate tarato su un campione è grande su molte righe, a meno di scalarlo.</p>
+        <pre><code data-run="true" data-expect="275\n-150\n2\n0\n2\n4\n0\n5\n1">var x = [[1.0, 2.0], [1.0, 2.0]];
+var w = [[0.5, -1.0], [1.0, 0.0]];
+var layer = nn.dense(x, w, [0.25, -0.5], "relu");
+var back = nn.denseBackward(x, w, [[1.0, 1.0], [1.0, 1.0]], "relu", layer.pre);
+print(int(layer.pre[0][0] * 100));
+print(int(layer.pre[0][1] * 100));
+print(int(back.dBias[0]));
+print(int(back.dBias[1]));
+print(int(back.dWeights[0][0]));
+print(int(back.dWeights[1][0]));
+print(int(back.dWeights[0][1]));
+print(int(back.dInput[0][0] * 10));
+print(int(back.dInput[0][1]));</code></pre>
+
+        <h2 id="activations">14.4 Attivazioni</h2>
+        <p><code>nn.dense</code> accetta questi nomi. La chiamata <code>nn.d*</code> corrispondente è la derivata rispetto alla pre-attivazione <code>z</code>. In <code>z = 0</code> la derivata di ReLU è <code>0</code> (il test è <code>z &gt; 0</code>).</p>
+        <table>
+        <thead>
+        <tr><th>Nome</th><th>Valore</th><th>Derivata in <code>z</code></th></tr>
+        </thead>
+        <tbody>
+        <tr><td><code>linear</code></td><td><code>z</code></td><td><code>1</code>. Nel backward puoi omettere <code>pre</code></td></tr>
+        <tr><td><code>relu</code></td><td><code>z</code> se <code>z &gt; 0</code>, altrimenti <code>0</code></td><td><code>1</code> oppure <code>0</code></td></tr>
+        <tr><td><code>leakyRelu</code></td><td><code>z</code> se <code>z &gt; 0</code>, altrimenti <code>alpha × z</code></td><td><code>1</code> oppure <code>alpha</code>. Dentro <code>dense</code>, alpha è <code>0.01</code></td></tr>
+        <tr><td><code>elu</code></td><td><code>z</code> se <code>z &gt; 0</code>, altrimenti <code>alpha × (exp(z) − 1)</code></td><td><code>1</code> oppure <code>alpha × exp(z)</code>. Dentro <code>dense</code>, alpha è <code>1</code></td></tr>
+        <tr><td><code>sigmoid</code></td><td><code>1 / (1 + exp(−z))</code></td><td><code>s × (1 − s)</code> con <code>s = sigmoid(z)</code>. Una pre-attivazione oltre circa <code>±20</code> satura, e la derivata è <code>0</code></td></tr>
+        <tr><td><code>tanh</code></td><td><code>tanh(z)</code></td><td><code>1 − tanh(z)²</code></td></tr>
+        <tr><td><code>silu</code></td><td><code>z × sigmoid(z)</code></td><td><code>nn.dSilu</code></td></tr>
+        <tr><td><code>softplus</code></td><td><code>log(1 + exp(z))</code>, che per <code>z</code> positivo grande si avvicina a <code>z</code></td><td><code>sigmoid(z)</code></td></tr>
+        <tr><td><code>gelu</code></td><td>l'approssimazione tanh di GELU</td><td><code>nn.dGelu</code></td></tr>
+        </tbody>
+        </table>
+        <p>Le chiamate <code>nn.leakyRelu(x, alpha?)</code> e <code>nn.elu(x, alpha?)</code> accettano un alpha opzionale. <code>nn.dense</code> no: usa sempre i default sopra. <code>sigmoid</code>, <code>tanh</code> e <code>softmax</code> stanno anche su <code>math</code> e chiamano le stesse funzioni.</p>
+        <p>Conserva <code>pre</code> perché molte di queste derivate sono un test su <code>z</code>, e <code>out</code> ha già piegato quel test. La derivata di ReLU in <code>0</code> è <code>0</code>. In <code>3</code> è <code>1</code>. La sigmoid in <code>0</code> vale <code>0.5</code>, e la sua derivata lì è <code>0.25</code>. Una pre-attivazione oltre circa <code>±20</code> rende quella derivata <code>0</code>, ed è per questo che una pila profonda di sigmoid ha bisogno di una scala iniziale piccola (<a href="#track-check">14.7.3</a>).</p>
+        <pre><code data-run="true" data-expect="0\n1\n50\n25">print(int(nn.dRelu(0.0)));
+print(int(nn.dRelu(3.0)));
+print(int(nn.sigmoid(0.0) * 100));
+print(int(nn.dSigmoid(0.0) * 100));</code></pre>
+
+        <h2 id="backward">14.5 Un passo di backward</h2>
+        <p><code>nn.denseBackward(x, weights, upstream, activation?, pre?)</code> restituisce <code>{ dInput, dWeights, dBias }</code>. <code>upstream</code> è il gradiente della loss rispetto a <code>out</code>, un numero per uscita, con la stessa forma di <code>out</code>. Il layer moltiplica quel vettore per la derivata dell'attivazione in <code>pre</code> e chiama il risultato <code>dZ</code>. Poi:</p>
+        <ul>
+            <li><code>dBias</code> è <code>dZ</code>. In batch è la somma delle righe.</li>
+            <li><code>dWeights[i][j]</code> è l'ingresso <code>i</code> per <code>dZ[j]</code>. È il prodotto esterno fra l'ingresso e <code>dZ</code>.</li>
+            <li><code>dInput[i]</code> è la somma sulle uscite di <code>dZ[j] × weights[i][j]</code>. Quel vettore è l'upstream che riceve il layer precedente.</li>
+        </ul>
+        <p>Sullo stesso layer di <a href="#reading-the-matrix">14.3.1</a>, la derivata di ReLU è <code>1</code> in <code>2.75</code> e <code>0</code> in <code>-1.5</code>. Un upstream <code>[1, 1]</code> diventa quindi <code>dZ = [1, 0]</code>. Il gradiente del bias è <code>[1, 0]</code>. Il gradiente dei pesi è <code>[[1, 0], [2, 0]]</code> perché gli ingressi sono <code>1</code> e <code>2</code>. Il gradiente dell'ingresso è <code>[0.5, 1]</code>: l'unità spenta scarta la seconda colonna di <code>W</code> prima di quel prodotto. Lo snippet stampa <code>dInput[0] × 10</code>, le due componenti del bias, poi <code>dWeights[0][0]</code>, <code>dWeights[1][0]</code> e <code>dWeights[0][1]</code>.</p>
+        <pre><code data-run="true" data-expect="5\n1\n0\n1\n2\n0">var x = [1.0, 2.0];
+var w = [[0.5, -1.0], [1.0, 0.0]];
+var layer = nn.dense(x, w, [0.25, -0.5], "relu");
+var back = nn.denseBackward(x, w, [1.0, 1.0], "relu", layer.pre);
+print(int(back.dInput[0] * 10));
+print(int(back.dBias[0]));
+print(int(back.dBias[1]));
+print(int(back.dWeights[0][0]));
+print(int(back.dWeights[1][0]));
+print(int(back.dWeights[0][1]));</code></pre>
+        <h3 id="second-layer">14.5.1 Un secondo layer</h3>
+        <p>Il backward del layer di uscita viene per primo. Il suo <code>dInput</code> è l'upstream del layer nascosto, e l'<code>out</code> del forward nascosto è la <code>x</code> che il layer di uscita ha visto. Entrambi i layer hanno bisogno della <code>pre</code> che hanno restituito.</p>
+        <pre><code>var hidden = nn.dense(x, w1, b1, "sigmoid");
+var out = nn.dense(hidden.out, w2, b2, "sigmoid");
+var upstream = nn.mseGrad(out.out, [target]);
+var backOut = nn.denseBackward(hidden.out, w2, upstream, "sigmoid", out.pre);
+var backHidden = nn.denseBackward(x, w1, backOut.dInput, "sigmoid", hidden.pre);</code></pre>
+        <p><code>Examples/AI_Theory/xor_neural_net.malda</code> scrive quei prodotti con variabili con nome. <code>Examples/AI_Theory/nn_dense.malda</code> allena la stessa rete XOR 2-4-1 con le due chiamate sopra.</p>
+        <p>Sono le due unità lineari di <a href="#training">14.1.3</a>. Su una coppia lineare ogni derivata locale è <code>1</code>, quindi il passaggio è il prodotto stesso. L'ingresso è <code>2</code>, il peso nascosto è <code>3</code> e il bias nascosto è <code>0</code>, quindi l'uscita nascosta è <code>6</code>. Il peso d'uscita è <code>0.5</code> e il bias d'uscita è <code>0</code>, quindi la previsione è <code>3</code>. Il target è <code>1</code>, e <code>nn.mseGrad</code> vale <code>3 − 1 = 2</code>. Il gradiente del peso d'uscita è <code>6 × 2 = 12</code>. Il <code>dInput</code> d'uscita è <code>2 × 0.5 = 1</code>, e quell'<code>1</code> è l'upstream del layer nascosto. Il gradiente del peso nascosto è <code>2 × 1 = 2</code>. Lo snippet stampa l'uscita nascosta, la previsione, il gradiente del peso d'uscita, l'upstream nascosto e il gradiente del peso nascosto.</p>
+        <pre><code data-run="true" data-expect="6\n3\n12\n1\n2">var x = [2.0];
+var w1 = [[3.0]];
+var b1 = [0.0];
+var hidden = nn.dense(x, w1, b1, "linear");
+var w2 = [[0.5]];
+var b2 = [0.0];
+var out = nn.dense(hidden.out, w2, b2, "linear");
+var upstream = nn.mseGrad(out.out, [1.0]);
+var backOut = nn.denseBackward(hidden.out, w2, upstream, "linear", out.pre);
+var backHidden = nn.denseBackward(x, w1, backOut.dInput, "linear", hidden.pre);
+print(int(hidden.out[0]));
+print(int(out.out[0]));
+print(int(backOut.dWeights[0][0]));
+print(int(backOut.dInput[0]));
+print(int(backHidden.dWeights[0][0]));</code></pre>
+
+        <h3 id="weight-update">14.5.2 Il passo sui pesi</h3>
+        <p>Non c'è un ottimizzatore built-in. Dopo i backward, sottrai <code>learningRate</code> volte <code>dWeights</code> dalla matrice dei pesi e <code>learningRate</code> volte <code>dBias</code> dal bias, elemento per elemento. Il gradiente del bias in batch è una somma, quindi un learning rate tarato su un campione è grande su molte righe, a meno di scalarlo.</p>
+        <p>Prendi un ingresso <code>2</code>, peso <code>1</code>, bias <code>0</code> e target <code>6</code>, con attivazione lineare. L'uscita del forward è <code>2</code>. <code>nn.mseGrad</code> vale <code>2 − 6 = −4</code>. Il gradiente del peso è <code>2 × −4 = −8</code> e quello del bias è <code>−4</code>. Un learning rate di <code>0.25</code> porta il peso a <code>1 − 0.25 × (−8) = 3</code> e il bias a <code>1</code>. Il forward successivo è <code>3 × 2 + 1 = 7</code>, più vicino a <code>6</code>. Lo snippet stampa la prima uscita, il gradiente del peso, il peso aggiornato, il bias aggiornato e l'uscita dopo il passo.</p>
+        <pre><code data-run="true" data-expect="2\n-8\n3\n1\n7">var w = [[1.0]];
+var b = [0.0];
+var layer = nn.dense([2.0], w, b, "linear");
+var back = nn.denseBackward([2.0], w, nn.mseGrad(layer.out, [6.0]), "linear", layer.pre);
+var lr = 0.25;
+print(int(layer.out[0]));
+print(int(back.dWeights[0][0]));
+w[0][0] = w[0][0] - lr * back.dWeights[0][0];
+b[0] = b[0] - lr * back.dBias[0];
+print(int(w[0][0]));
+print(int(b[0]));
+var again = nn.dense([2.0], w, b, "linear");
+print(int(again.out[0]));</code></pre>
+
+        <h2 id="losses">14.6 Loss</h2>
+        <p>Su due numeri, <code>nn.mse(pred, target)</code> è la differenza al quadrato. Su due vettori della stessa lunghezza è la media di quei quadrati. <code>nn.mse(2, 0)</code> vale <code>4</code>. <code>nn.mse([2, 0], [0, 0])</code> vale <code>2</code>, la media di <code>4</code> e <code>0</code>.</p>
+        <p><code>nn.mseGrad(pred, target)</code> è <code>pred − target</code> elemento per elemento. È la derivata di <code>1/2 (pred − target)²</code>, il termine che <code>nn_dense.malda</code> accumula come loss dell'epoca. La derivata del valore che restituisce <code>nn.mse</code> è il doppio su un solo numero, e in più è divisa per la lunghezza su un vettore. Passa <code>mseGrad</code> a <code>denseBackward</code> come <code>upstream</code> quando l'ultimo layer è un'uscita di regressione.</p>
+        <pre><code data-run="true" data-expect="4\n2\n2">print(int(nn.mse(2.0, 0.0)));
+print(int(nn.mseGrad(2.0, 0.0)));
+print(int(nn.mse([2.0, 0.0], [0.0, 0.0])));</code></pre>
+        <h3 id="classification">14.6.1 Classificazione</h3>
+        <p><code>nn.crossEntropyFromLogits(logits, targetIndex)</code> è <code>logSumExp(logits) − logits[targetIndex]</code>, lo stesso numero di <code>−log(softmax(logits)[targetIndex])</code>. <code>nn.softmaxGrad(logits, target)</code> è <code>softmax(logits)</code> meno un vettore one-hot su quell'indice di classe, oppure meno un vettore numerico della stessa lunghezza. Quel gradiente è l'<code>upstream</code> di un layer di classificazione la cui attivazione forward era <code>"linear"</code>: la softmax sta nella loss, non è una seconda non linearità su <code>pre</code>.</p>
+        <p>Due logit uguali <code>[0, 0]</code> e la classe target <code>0</code> danno una softmax <code>[0.5, 0.5]</code>. La loss è <code>−log(0.5)</code>, e <code>int(loss × 1000)</code> stampa <code>693</code>. Il gradiente è <code>[−0.5, 0.5]</code>. I logit <code>[2, 0]</code> preferiscono già la classe <code>0</code>, quindi la stessa scala stampa una loss di <code>126</code> e componenti di gradiente <code>−11</code> e <code>11</code> (il troncamento di circa <code>±0.119</code>). Lascia l'ultimo layer <code>"linear"</code> e passa <code>softmaxGrad</code> come <code>upstream</code>.</p>
+        <pre><code data-run="true" data-expect="693\n-5\n5\n126\n-11\n11">var flat = nn.crossEntropyFromLogits([0.0, 0.0], 0);
+var flatGrad = nn.softmaxGrad([0.0, 0.0], 0);
+print(int(flat * 1000));
+print(int(flatGrad[0] * 10));
+print(int(flatGrad[1] * 10));
+var peaked = nn.crossEntropyFromLogits([2.0, 0.0], 0);
+var peakedGrad = nn.softmaxGrad([2.0, 0.0], 0);
+print(int(peaked * 1000));
+print(int(peakedGrad[0] * 100));
+print(int(peakedGrad[1] * 100));</code></pre>
+
+        <h3 id="policy">14.6.2 Un ritorno al posto di un'etichetta</h3>
+        <p>A un classificatore viene data la classe giusta. Una policy campiona un'azione da <code>softmax(logits)</code>, e l'ambiente risponde con un ritorno. Quel ritorno è l'insegnante.</p>
+        <p><code>nn.softmaxGrad(logits, action)</code> è ancora <code>softmax</code> meno un one-hot. Su un esempio etichettato l'one-hot è la classe vera, e quel gradiente è l'<code>upstream</code>. In REINFORCE l'one-hot è l'azione appena campionata, e moltiplichi il gradiente per il ritorno <code>G</code> prima di <code>denseBackward</code>. La quantità che scendi è <code>−G × log π(azione)</code>. Un <code>G</code> positivo rende quell'azione più probabile con la sottrazione di <a href="#weight-update">14.5.2</a>. Un <code>G</code> negativo la rende meno probabile. Un <code>G</code> pari a <code>0</code> lascia i pesi dove sono.</p>
+        <p>Su un solo passo il ritorno è la ricompensa. Su un episodio più lungo, <code>G</code> a un passo è la somma delle ricompense da quel passo fino alla fine, scontata se vuoi un fattore sotto <code>1</code>. Quella somma sta in una variabile tua.</p>
+        <p>Un passo, coi numeri. Lo stato è <code>1</code>. Pesi e bias sono zero, quindi entrambi i logit sono <code>0</code> e entrambe le azioni hanno probabilità <code>0.5</code>. L'azione campionata è <code>1</code> e il ritorno è <code>1</code>. <code>nn.softmaxGrad</code> sull'azione <code>1</code> è <code>[0.5, −0.5]</code>. Moltiplicato per il ritorno, quel vettore è l'upstream. Un learning rate di <code>1</code> porta la riga dei pesi a <code>[−0.5, 0.5]</code> e il bias alla stessa coppia. Il forward successivo sullo stato <code>1</code> preferisce l'azione <code>1</code>. <code>int(probabilità × 100)</code> vale <code>88</code>. Lo snippet stampa l'upstream per 10, la riga dei pesi aggiornata per 10 e quella probabilità.</p>
+        <pre><code data-run="true" data-expect="5\n-5\n-5\n5\n88">var x = [1.0];
+var w = [[0.0, 0.0]];
+var b = [0.0, 0.0];
+var layer = nn.dense(x, w, b, "linear");
+var grad = nn.softmaxGrad(layer.out, 1);
+var upstream = [grad[0] * 1.0, grad[1] * 1.0];
+var back = nn.denseBackward(x, w, upstream, "linear", layer.pre);
+print(int(upstream[0] * 10));
+print(int(upstream[1] * 10));
+w[0][0] = w[0][0] - 1.0 * back.dWeights[0][0];
+w[0][1] = w[0][1] - 1.0 * back.dWeights[0][1];
+b[0] = b[0] - 1.0 * back.dBias[0];
+b[1] = b[1] - 1.0 * back.dBias[1];
+print(int(w[0][0] * 10));
+print(int(w[0][1] * 10));
+var again = nn.dense(x, w, b, "linear");
+var probs = math.softmax(again.out);
+print(int(probs[1] * 100));</code></pre>
+        <p>Un numero che sottrai a <code>G</code> e che ignora l'azione è una baseline. La scelta usuale è la media dei ritorni visti finora. L'aggiornamento atteso è lo stesso, e una lunga serie di ricompense <code>+1</code> smette di arrivare a scala piena. <code>Examples/AI_Theory/reinforce_bandit.malda</code> è quel ciclo su una rete 1-4-2. Lo stato è <code>+1</code> o <code>−1</code>. L'azione <code>1</code> è quella giusta per <code>+1</code>, e l'azione <code>0</code> è quella giusta per <code>−1</code>. Il layer nascosto è <code>tanh</code>, i logit sono <code>linear</code>, e l'upstream è <code>softmaxGrad</code> per <code>ricompensa − baseline</code>.</p>
+        <p><code>malda play Examples/Games/cartpole_neural.malda</code> adatta una rete sul canvas a un punteggio di angolo del palo, velocità angolare, posizione del carrello e velocità del carrello. Una forza di <code>±10</code> N si vede molti passi dopo, quindi quella demo breve tiene il punteggio come insegnante. Il bandit è il programma in cui il ritorno arriva nello stesso passo. <code>malda play Examples/Games/grand_prix_neural.malda</code> adatta lo stesso strato denso a un coach di guida su tracciati semplificati di circuiti di Gran Premio. <code>malda play Examples/Games/spoken_reward.malda</code> adatta una rete 4-12-1, su x, y, x² e y², a una ricompensa che dipingi o nomini in una frase. La creatura sale sulla rete, quindi continua per un momento nella direzione vecchia dopo che la frase cambia.</p>
+
+        <h2 id="examples">14.7 Esempi</h2>
+        <p>Gli stessi tre movimenti attraversano ogni file. Una loss, o un ritorno, dà un nome all'upstream. <code>nn.denseBackward</code> trasforma quell'upstream in <code>dInput</code>, <code>dWeights</code> e <code>dBias</code>. Sottrai il learning rate per ciascun gradiente, oppure tieni una velocità, un tetto o i momenti di Adam e poi sottrai. Un secondo layer riceve il <code>dInput</code> del primo. Un classificatore passa <code>nn.softmaxGrad</code> di una classe nota. Una policy passa lo stesso vettore per un ritorno (<a href="#policy">14.6.2</a>). Una convoluzione, una ricorrenza e una testa di attenzione cambiano quali numeri si moltiplicano. Il passo resta tuo.</p>
+        <p>Leggi i file nell'ordine sotto. Ognuno fissa il RNG quando estrae i pesi, gira offline e non ha bisogno di una chiave API. Le chiamate di questo capitolo bastano per leggerli. Quello che cambia da un file all'altro è l'idea: un layer nascosto, un glifo tenuto fuori, una velocità che tieni tu, un kernel condiviso, una testa di attenzione.</p>
+        <p>La stessa cartella contiene anche <code>svm_linear.malda</code> e <code>sarsa_cliff.malda</code>. Sono un classificatore a margine e un cliff tabellare, non una pila densa.</p>
+
+        <h3 id="track-xor">14.7.1 Un neurone, poi un layer nascosto</h3>
+        <p><code>chain_rule.malda</code> è un prodotto, e il motivo per cui la backpropagation moltiplica le derivate locali. <code>perceptron.malda</code> è un neurone: AND e OR sono separabili, XOR no. <code>xor_neural_net.malda</code> aggiunge il layer nascosto come rete 2-4-1 e dà un nome a ogni prodotto, così <code>dZ</code>, <code>dWeights</code> e <code>dInput</code> restano variabili. <code>nn_dense.malda</code> allena la stessa rete con <code>nn.dense</code> e <code>nn.denseBackward</code>, compreso il passo in place del learning rate di <a href="#weight-update">14.5.2</a>. <code>sequential_xor.malda</code> è la stessa rete XOR tramite <code>Sequential.fit</code>.</p>
+
+        <h3 id="track-class">14.7.2 Un classificatore</h3>
+        <p><code>softmax_classifier.malda</code> separa tre classi in 2D. La loss è <code>nn.crossEntropyFromLogits</code> e l'upstream è <code>nn.softmaxGrad</code>, come in <a href="#classification">14.6.1</a>. <code>mnist_digits.malda</code> usa dieci glifi 5×5 nella forma MNIST. Il <code>nn.dense</code> nascosto è <code>"relu"</code>. I dieci logit sono <code>"linear"</code>. <code>glyph_holdout.malda</code> allena quei dieci glifi, poi valuta una copia con due pixel invertiti. Il train è perfetto. L'holdout no, perché quei flip scambiano l'8 con il 9. Non c'è un download di MNIST.</p>
+        <p><code>reinforce_bandit.malda</code> tiene <code>nn.softmaxGrad</code> e passa l'azione campionata come indice. La scala è il ritorno meno una baseline (<a href="#policy">14.6.2</a>). Lo stato è <code>+1</code> o <code>−1</code>, il layer nascosto è <code>tanh</code> e i due logit sono <code>linear</code>.</p>
+
+        <h3 id="track-check">14.7.3 Controllare il gradiente e la scala</h3>
+        <p><code>gradcheck_dense.malda</code> sposta ogni peso di un campione ReLU con una differenza centrale e lo confronta con <code>nn.denseBackward</code>. <code>init_scale.malda</code> è un forward attraverso una pila profonda. Un'estrazione uniforme larga satura le sigmoid, quindi la derivata locale di <a href="#activations">14.4</a> crolla. Dividere per <code>sqrt(in)</code> (Xavier) tiene quella pila reattiva. L'estrazione He tiene una pila ReLU più piccola della stessa estrazione uniforme. <code>new Dense</code> usa <code>1/sqrt(inFeatures)</code> di default.</p>
+
+        <h3 id="track-step">14.7.4 Il passo che scrivi ancora tu</h3>
+        <p>Momentum, un tetto sulla lunghezza e Adam sono programmi. Non sono built-in. Ognuno parte dalla sottrazione di <a href="#weight-update">14.5.2</a>. <code>momentum_valley.malda</code> tiene una velocità su una quadratica ripida in un asse. <code>grad_clip.malda</code> usa una quadratica più ripida: senza tetto la magnitudine cresce; un tetto sulla lunghezza del gradiente cammina verso zero. <code>adam_valley.malda</code> tiene <code>m</code>, <code>v</code> e il contatore del passo. Il passo corretto per il bias finisce vicino all'origine, mentre l'SGD semplice resta lontano.</p>
+
+        <h3 id="track-shapes">14.7.5 Forme che non sono una sola chiamata densa</h3>
+        <p>Il layout è la lezione. <code>rnn_delay.malda</code> mostra una ricorrenza sigmoid che riduce il gradiente, poi una piccola rete tanh che ricorda il bit di tre passi prima. <code>conv_stroke.malda</code> riusa un kernel 3×3 a ogni finestra di un trattino 5×5, e ogni finestra aggiunge l'upstream per il pixel sotto quel peso (<a href="#conv">14.11.1</a>). <code>conv_classifier.malda</code> allena gli stessi trattini con <code>new Conv(3)</code> e un <code>Dense</code> sigmoid. La mappa 3×3 viene appiattita, e <code>Dense.backward</code> viene rimodellata in <code>Conv.backward</code>. <code>cnn_basic_layers.malda</code> percorre una mappa CHW attraverso <code>Conv2D</code>, <code>Activation</code>, il pooling e <code>Flatten</code> (<a href="#conv2d">14.11.6</a>). <code>cnn_composable.malda</code> impila due di quei blocchi dentro un <code>Sequential</code> esterno e allena il classificatore con <code>nn.mseGrad</code> (<a href="#compose">14.10.1</a>, <a href="#conv-net">14.11.7</a>). <code>parallel_compose.malda</code> somma due rami e affianca due vettori, con un salto <code>Identity</code> (<a href="#parallel">14.10.2</a>). <code>residual_dropout.malda</code> mette un salto accanto a una pila sigmoid profonda, poi una maschera solo in training che la valutazione non applica.</p>
+
+        <h3 id="track-attention">14.7.6 Da una riga a un blocco decoder</h3>
+        <p><code>embed_row.malda</code> scrive il gradiente nella riga di embedding scelta e lascia ferme le altre righe. <code>next_char.malda</code> è un bigramma su una parola ripetuta: la loss è <code>nn.crossEntropyFromLogits</code>, e il gradiente del denso torna in quella sola riga. <code>next_char_mlp.malda</code> è il caso che un bigramma non sa nominare. Entrambi i campioni finiscono su <code>a</code>, un successore è <code>b</code>, l'altro è <code>c</code>, e un layer nascosto ReLU sulle due righe di embedding li nomina entrambi. <code>layer_norm.malda</code> toglie la media e divide per la deviazione standard così un prodotto profondo resta vicino a 1, poi controlla la scala con una differenza centrale.</p>
+        <p><code>attention_step.malda</code> è una testa. I punteggi sono <code>QK^T / sqrt(d)</code>. L'allenamento mette la massa su un token segnato, poi una maschera causale impedisce alla posizione 0 di leggere la posizione 2. <code>positional_encoding.malda</code> aggiunge sinusoidi fisse: la posizione 0 è <code>sin(0)</code> e <code>cos(0)</code>, e la posizione 1 coincide con <code>sin(1)</code> e <code>cos(1)</code>. <code>sentence_decoder.malda</code> è un blocco causale: token più sinusoide, attenzione residua, una lettura lineare. Fa overfitting di <code>abca</code> su <code>bcab</code>, e il gradiente del denso è limitato prima del passo.</p>
+        <p><code>attention_is_all_you_need.malda</code> è il passo dopo quel blocco. Resta su <code>math.matmul</code> e aggiunge l'attenzione multi-testa, le stesse sinusoidi e l'encoder-decoder. <code>microgpt.malda</code> è un modello a caratteri piccolo sullo stesso percorso. <code>embedding_2d.malda</code> proietta un embedding hash ed elenca i vicini di VectorDB. <code>onnx_inspect.malda</code> carica <code>new OnnxModel(path)</code> su un piccolo modello identità: ispezione e un forward, sull'host, senza passo di training. <code>malda play Examples/Games/xor_decision_boundary.malda</code> disegna il campo XOR. <code>malda play Examples/Games/softmax_decision_boundary.malda</code> disegna le tre regioni softmax. <code>malda play Examples/Games/cartpole_neural.malda</code> adatta una policy sul canvas a un punteggio di palo e carrello. <code>malda play Examples/Games/grand_prix_neural.malda</code> adatta quella policy a un coach di guida su otto circuiti di Gran Premio. <code>malda play Examples/Games/spoken_reward.malda</code> adatta una rete 4-12-1 a una ricompensa dipinta o detta, e la creatura segue la rete anziché la ricompensa. Il ritorno in sé è <a href="#policy">14.6.2</a>.</p>
+
+        <h2 id="backends">14.8 Backend</h2>
+        <p>Interprete, transpile C# e JavaScript eseguono tutti <code>math.dot</code> / <code>matmul</code> / <code>transpose</code>, <code>nn.*</code>, <code>new Dense</code> / <code>new Sequential</code> / <code>new Parallel</code> / <code>new Identity</code> e le classi di layer in <a href="#other-layers">14.11</a>. <code>OnnxModel</code> è solo host. Nel core non ci sono un tipo tensore, un nastro di autograd, né <code>Adam</code> o un data loader. I nomi <code>nn</code> non hanno un alias piatto: scrivi <code>nn.relu</code>, non <code>relu</code>.</p>
+
+        <h2 id="signatures">14.9 Firme</h2>
+        <p>Arietà e valori di ritorno. Il modello del layer è il resto di questo capitolo. Interprete, transpile C# e JavaScript eseguono tutti <code>nn.*</code>. Non c'è un alias piatto.</p>
+        <table class="sigs">
+        <thead>
+        <tr><th>Argomenti</th><th>Restituisce</th><th>Note</th></tr>
+        </thead>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>nn.relu(x)</code></td></tr>
+        <tr><td>1 argument: (x)</td><td>—</td><td>scalare o elementwise 1D/2D; max(0, x). Solo su <code>nn</code></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>nn.sigmoid(x)</code> / <code>tanh</code></td></tr>
+        <tr><td>1 argument: (x)</td><td>—</td><td>stesse funzioni di <code>math.sigmoid</code> / <code>tanh</code>; scalare o elementwise 1D/2D</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>nn.leakyRelu(x, alpha?)</code></td></tr>
+        <tr><td>1-2 arguments: (x, alpha?)</td><td>—</td><td>alpha di default <code>0.01</code></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>nn.elu(x, alpha?)</code></td></tr>
+        <tr><td>1-2 arguments: (x, alpha?)</td><td>—</td><td>alpha di default <code>1</code></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>nn.gelu(x)</code></td></tr>
+        <tr><td>1 argument: (x)</td><td>—</td><td>approssimazione tanh</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>nn.silu(x)</code></td></tr>
+        <tr><td>1 argument: (x)</td><td>—</td><td><code>x * sigmoid(x)</code></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>nn.softplus(x)</code></td></tr>
+        <tr><td>1 argument: (x)</td><td>—</td><td><code>log(1 + exp(x))</code> stabile</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>nn.softmax(array, temperature?)</code></td></tr>
+        <tr><td>1-2 arguments: (array, temperature?)</td><td>array</td><td>stessa funzione di <code>math.softmax</code></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>nn.mse(pred, target)</code></td></tr>
+        <tr><td>2 arguments: (pred, target)</td><td>float</td><td>scalari o vettori 1D della stessa lunghezza; errore quadratico medio. Solo su <code>nn</code></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>nn.crossEntropyFromLogits(logits, targetIndex)</code></td></tr>
+        <tr><td>2 arguments: (logits, targetIndex)</td><td>float</td><td>loss di classificazione da logit e indice di classe. Solo su <code>nn</code></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>nn.dRelu(x)</code> / <code>dLeakyRelu</code> / <code>dElu</code> / <code>dGelu</code> / <code>dSilu</code> / <code>dSoftplus</code> / <code>dSigmoid</code> / <code>dTanh</code></td></tr>
+        <tr><td>stessi argomenti dell'attivazione</td><td>—</td><td>derivata rispetto alla pre-attivazione. <code>dSigmoid(z) = s*(1-s)</code> con <code>s = sigmoid(z)</code></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>nn.dense(x, weights, bias?, activation?)</code></td></tr>
+        <tr><td>2-4 arguments: (x, weights, bias?, activation?)</td><td><code>{ pre, out }</code></td><td>vettore o matrice batch in ingresso; la lunghezza del bias è il numero di uscite. Nomi: <code>relu</code>, <code>leakyRelu</code>, <code>elu</code>, <code>gelu</code>, <code>silu</code>, <code>softplus</code>, <code>sigmoid</code>, <code>tanh</code>, <code>linear</code>. Dentro <code>dense</code>, <code>leakyRelu</code> e <code>elu</code> usano l'alpha di default</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>nn.denseBackward(x, weights, upstream, activation?, pre?)</code></td></tr>
+        <tr><td>3-5 arguments: (x, weights, upstream, activation?, pre?)</td><td><code>{ dInput, dWeights, dBias }</code></td><td><code>upstream</code> è dL/d(out). Passa la <code>pre</code> del forward se l'attivazione non è lineare. Il gradiente del bias in batch è la somma sul batch</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>nn.mseGrad(pred, target)</code></td></tr>
+        <tr><td>2 arguments: (pred, target)</td><td>stesso rango di <code>pred</code></td><td><code>pred - target</code> elemento per elemento, gradiente di <code>1/2 (pred - target)^2</code>. Non è il gradiente di <code>nn.mse</code>, che fa la media</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>nn.softmaxGrad(logits, target)</code></td></tr>
+        <tr><td>2 arguments: (logits, target)</td><td>array</td><td><code>softmax(logits) - oneHot(target)</code> se <code>target</code> è un indice di classe, oppure meno un vettore numerico della stessa lunghezza</td></tr>
+        </tbody>
+        </table>
+        <pre><code data-run="true" data-expect="1\n-2\n25\n275\n0">print(int(nn.relu(-2.0) + nn.relu(1.0)));
+print(int(nn.leakyRelu(-2.0) * 100));
+print(int(nn.dSigmoid(0.0) * 100));
+var layer = nn.dense([1.0, 2.0], [[0.5, -1.0], [1.0, 0.0]], [0.25, -0.5], "relu");
+print(int(layer.out[0] * 100));
+print(int(layer.out[1]));</code></pre>
+
+        <h2 id="sequential">14.10 Sequential</h2>
+        <p><code>new Dense(inFeatures, outFeatures, activation?, scale?)</code> possiede una matrice di pesi <code>[in, out]</code> e un bias. La scala di default è <code>1/sqrt(inFeatures)</code>, estratta dallo stesso generatore di <code>math.seed</code>. Passa <code>0</code> quando vuoi zeri e scriverai tu le componenti. <code>forward(x)</code> restituisce il vettore di uscita e ricorda <code>pre</code> e l'ingresso. <code>backward(upstream)</code> chiama <code>nn.denseBackward</code> e tiene <code>dWeights</code> e <code>dBias</code>. <code>sgd(lr)</code> sottrae quei gradienti sul posto. L'ingresso è un vettore, non un batch. Chiama <code>forward</code> prima di <code>backward</code>, e <code>backward</code> prima di <code>sgd</code>.</p>
+        <p><code>new Sequential([layer, ...])</code> impila qualsiasi layer che abbia <code>forward</code> e <code>backward</code>, compreso un <code>Sequential</code> annidato. Quella rete annidata è un layer della rete esterna (<a href="#compose">14.10.1</a>). <code>sgd</code> salta un layer che non ha <code>sgd</code>. <code>forward</code>, <code>backward</code> e <code>sgd</code> percorrono la pila. <code>backward</code> parte dall'ultimo layer, quindi passi solo il gradiente della loss. <code>fit(inputs, targets, epochs, lr, loss?)</code> è SGD online: ogni campione è un forward, un backward e un <code>sgd</code> prima del campione successivo. Restituisce la loss media dell'ultima epoca, misurata prima dei passi di quell'epoca. <code>loss</code> è <code>"mse"</code> (il default; un target è un numero o un vettore) oppure <code>"crossEntropy"</code> (un indice di classe; l'ultimo layer resta <code>"linear"</code>). <code>fit</code> si aspetta un'uscita vettoriale. Non è un nastro, e non è Adam.</p>
+        <p>Lo snippet costruisce un layer lineare 1-a-1 di zeri e fa il fit di un campione, ingresso <code>[1]</code> e target <code>2</code>, per un'epoca con learning rate <code>0.5</code>. La loss riportata è <code>4</code>, l'errore al quadrato della predizione zero. Il passo poi porta peso e bias a <code>1</code>, quindi il forward successivo di <code>[1]</code> vale <code>2</code>. Le stampe sono quella loss, peso e bias per 100, e il forward per 100. Le prime tre righe sono un layer a parte: peso <code>2</code> e bias <code>1</code> sull'ingresso <code>3</code> stampano <code>7</code>.</p>
+        <p><code>nn.sequential([[in, out, activation?, scale?], ...])</code> costruisce lo stesso <code>Sequential</code>. <code>Examples/AI_Theory/sequential_xor.malda</code> allena la rete XOR 2-4-1 in questo modo. <code>nn_dense.malda</code> scrive ancora ogni passo a mano.</p>
+        <table class="sigs">
+        <thead>
+        <tr><th>Argomenti</th><th>Restituisce</th><th>Note</th></tr>
+        </thead>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>new Dense(inFeatures, outFeatures, activation?, scale?)</code></td></tr>
+        <tr><td>2-4 argomenti</td><td><code>Dense</code></td><td>proprietà <code>weights</code>, <code>bias</code>, <code>activation</code>, <code>inFeatures</code>, <code>outFeatures</code>. I nomi di attivazione sono quelli di <code>nn.dense</code>, default <code>linear</code></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>Dense.forward(x)</code> / <code>backward(upstream)</code> / <code>sgd(lr)</code></td></tr>
+        <tr><td>1 argomento</td><td>vettore, vettore, null</td><td><code>backward</code> richiede un <code>forward</code> precedente. <code>sgd</code> richiede un <code>backward</code> precedente</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>new Sequential(layers)</code> / <code>nn.sequential(layers)</code></td></tr>
+        <tr><td>1 argomento</td><td><code>Sequential</code></td><td><code>new Sequential</code> riceve layer con <code>forward</code> e <code>backward</code>. <code>nn.sequential</code> riceve ancora righe <code>[in, out, activation?, scale?]</code> e costruisce layer <code>Dense</code></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>Sequential.fit(inputs, targets, epochs, lr, loss?)</code></td></tr>
+        <tr><td>4-5 argomenti</td><td>float</td><td>loss media dell'ultima epoca. <code>loss</code> è <code>mse</code> o <code>crossEntropy</code></td></tr>
+        </tbody>
+        </table>
+        <pre><code data-run="true" data-expect="7\n4\n100\n100\n200">var layer = new Dense(1, 1, "linear", 0.0);
+layer.weights[0][0] = 2.0;
+layer.bias[0] = 1.0;
+print(int(layer.forward([3.0])[0]));
+var fitLayer = new Dense(1, 1, "linear", 0.0);
+var net = new Sequential([fitLayer]);
+var loss = net.fit([[1.0]], [2.0], 1, 0.5);
+print(int(loss));
+print(int(fitLayer.weights[0][0] * 100));
+print(int(fitLayer.bias[0] * 100));
+print(int(fitLayer.forward([1.0])[0] * 100));</code></pre>
+
+        <h3 id="compose">14.10.1 Composizione da reti più piccole</h3>
+        <p>Un <code>Sequential</code> è un layer. Un altro <code>Sequential</code> può contenerlo. La rete esterna chiama quel figlio come un solo layer. <code>forward</code> chiama <code>forward</code> su ogni figlio e passa l'uscita di quel figlio al figlio successivo. <code>backward</code> parte dall'ultimo figlio e passa il gradiente che quel figlio restituisce al figlio precedente. <code>sgd</code> chiama <code>sgd</code> su ogni figlio. Un <code>Sequential</code> annidato fa la stessa passeggiata sui propri layer, quindi un solo <code>sgd</code> esterno aggiorna ogni peso dell'albero. <code>layers</code> sulla rete esterna è la lista dei figli che hai passato.</p>
+        <p><code>nn.sequential([[in, out, activation?, scale?], ...])</code> costruisce un <code>Sequential</code> di layer <code>Dense</code> da quelle righe. Un blocco convoluzionale, un classificatore, o un misto di classi di layer è <code>new Sequential([...])</code>. <code>fit</code> percorre lo stesso albero. L'ultimo layer deve restituire un vettore, perché la loss confronta quel vettore con il target. Una pila che finisce ancora su una mappa non ha un vettore per <code>mse</code> o <code>crossEntropy</code>. Chiudi la rete con <code>Flatten</code> o un pool globale, poi un <code>Dense</code>, quando vuoi che <code>fit</code> alleni un'immagine. <code>Examples/AI_Theory/cnn_composable.malda</code> costruisce due blocchi conv e un classificatore come tre valori <code>Sequential</code>, li mette in un <code>Sequential</code> esterno, e allena con <code>forward</code>, <code>nn.mseGrad</code>, <code>backward</code> e <code>sgd</code>, così può contare le etichette corrette lungo il percorso. La forma di quella rete è <a href="#conv-net">14.11.7</a>.</p>
+        <p>Lo snippet sono due reti lineari di un'unità. Lo stem moltiplica per <code>2</code>. La head moltiplica per <code>3</code> e aggiunge <code>1</code>. L'ingresso <code>4</code> diventa <code>8</code>, poi <code>25</code>. <code>layers.length</code> è <code>2</code>. Un upstream di <code>1</code> e un learning rate di <code>1</code> portano il peso della head da <code>3</code> a <code>−5</code>, perché quel peso ha moltiplicato <code>8</code>. Il peso dello stem passa da <code>2</code> a <code>−10</code>: la head ha mandato un upstream di <code>3</code>, e lo stem ha moltiplicato l'ingresso <code>4</code>.</p>
+        <pre><code data-run="true" data-expect="2\n25\n-5\n-10">var hidden = new Dense(1, 1, "linear", 0.0);
+hidden.weights[0][0] = 2.0;
+hidden.bias[0] = 0.0;
+var stem = new Sequential([hidden]);
+var outLayer = new Dense(1, 1, "linear", 0.0);
+outLayer.weights[0][0] = 3.0;
+outLayer.bias[0] = 1.0;
+var head = new Sequential([outLayer]);
+var net = new Sequential([stem, head]);
+print(net.layers.length);
+print(int(net.forward([4.0])[0]));
+net.backward([1.0]);
+net.sgd(1.0);
+print(int(outLayer.weights[0][0]));
+print(int(hidden.weights[0][0]));</code></pre>
+
+        <h3 id="parallel">14.10.2 Parallel</h3>
+        <p><code>new Parallel([branch, ...], merge)</code> dà lo stesso ingresso a ogni ramo, poi unisce le uscite. Un ramo è qualsiasi layer con <code>forward</code> e <code>backward</code>, compreso un <code>Sequential</code>. I rami sono almeno due. <code>merge</code> è <code>"add"</code> o <code>"concat"</code>. <code>add</code> vuole la stessa forma su ogni ramo. <code>concat</code> affianca i vettori, oppure affianca mappe CHW sull'asse dei canali, oppure affianca mappe NCHW sull'asse dei canali dentro il batch. Gli altri assi devono coincidere. <code>backward</code> su <code>add</code> manda quello stesso upstream a ogni ramo e somma i gradienti che quei rami restituiscono. <code>backward</code> su <code>concat</code> spezza l'upstream lungo l'asse unito, poi somma i gradienti nell'ingresso. <code>sgd</code> chiama <code>sgd</code> su ogni ramo che lo ha. Chiama <code>forward</code> prima di <code>backward</code>.</p>
+        <p><code>new Identity()</code> restituisce l'ingresso da <code>forward</code> e l'upstream da <code>backward</code>. Non ha pesi e non ha <code>sgd</code>. Un blocco residuale è <code>new Parallel([block, new Identity()], "add")</code>. <code>Examples/AI_Theory/parallel_compose.malda</code> controlla la somma, il salto, il vettore unito e una pila di canali. <code>residual_dropout.malda</code> nomina quella somma nel programma stesso.</p>
+        <p>Lo snippet sono due unità lineari sull'ingresso <code>4</code>. Il peso sinistro è <code>2</code>, quindi quel ramo emette <code>8</code>. Il peso destro è <code>3</code>, quindi quel ramo emette <code>12</code>. <code>add</code> stampa <code>20</code>. Un upstream di <code>1</code> e un learning rate di <code>1</code> sottraggono <code>4</code> da ogni peso, perché ogni peso ha moltiplicato l'ingresso <code>4</code>. I pesi stampano <code>−2</code> e <code>−1</code>. Il peso del salto è <code>0.5</code>, quindi il residuale stampa <code>6</code>: <code>2</code> dal blocco e <code>4</code> da <code>Identity</code>. Una coppia nuova di quegli stessi pesi, unita con <code>concat</code>, stampa <code>8</code> poi <code>12</code>. Un upstream di <code>[1, 10]</code> sottrae <code>4</code> dal peso sinistro e <code>40</code> dal peso destro, quindi quei pesi stampano <code>−2</code> e <code>−37</code>.</p>
+        <table class="sigs">
+        <thead>
+        <tr><th>Argomenti</th><th>Restituisce</th><th>Note</th></tr>
+        </thead>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>new Parallel(branches, merge)</code></td></tr>
+        <tr><td>2 argomenti</td><td><code>Parallel</code></td><td><code>merge</code> è <code>add</code> o <code>concat</code>. Almeno due rami. Proprietà <code>branches</code>, <code>merge</code></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>Parallel.forward(x)</code> / <code>backward(upstream)</code> / <code>sgd(lr)</code></td></tr>
+        <tr><td>1 argomento</td><td>tensore, tensore, null</td><td><code>backward</code> ha bisogno di un <code>forward</code> precedente</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>new Identity()</code></td></tr>
+        <tr><td>nessun argomento</td><td><code>Identity</code></td><td><code>forward</code> restituisce l'ingresso. <code>backward</code> restituisce l'upstream. Niente <code>sgd</code></td></tr>
+        </tbody>
+        </table>
+        <pre><code data-run="true" data-expect="20\n-2\n-1\n6\n8\n12\n-2\n-37">var left = new Dense(1, 1, "linear", 0.0);
+left.weights[0][0] = 2.0;
+left.bias[0] = 0.0;
+var right = new Dense(1, 1, "linear", 0.0);
+right.weights[0][0] = 3.0;
+right.bias[0] = 0.0;
+var added = new Parallel([left, right], "add");
+print(int(added.forward([4.0])[0]));
+added.backward([1.0]);
+added.sgd(1.0);
+print(int(left.weights[0][0]));
+print(int(right.weights[0][0]));
+var skip = new Dense(1, 1, "linear", 0.0);
+skip.weights[0][0] = 0.5;
+skip.bias[0] = 0.0;
+var residual = new Parallel([skip, new Identity()], "add");
+print(int(residual.forward([4.0])[0]));
+var catLeft = new Dense(1, 1, "linear", 0.0);
+catLeft.weights[0][0] = 2.0;
+catLeft.bias[0] = 0.0;
+var catRight = new Dense(1, 1, "linear", 0.0);
+catRight.weights[0][0] = 3.0;
+catRight.bias[0] = 0.0;
+var wide = new Parallel([catLeft, catRight], "concat");
+var joined = wide.forward([4.0]);
+print(int(joined[0]));
+print(int(joined[1]));
+wide.backward([1.0, 10.0]);
+wide.sgd(1.0);
+print(int(catLeft.weights[0][0]));
+print(int(catRight.weights[0][0]));</code></pre>
+
+        <h3 id="state">14.10.3 Salvare e caricare i pesi</h3>
+        <p>Ogni layer ha <code>state()</code> e <code>load(state)</code>. <code>state()</code> restituisce un oggetto semplice: <code>type</code> è il nome della classe, ogni array di parametri sta sotto il nome della sua proprietà (<code>weights</code> e <code>bias</code> su <code>Dense</code> e <code>Conv2D</code>, <code>kernel</code> su <code>Conv</code>, <code>table</code> su <code>Embedding</code>, <code>weightsXh</code>, <code>weightsHh</code> e <code>bias</code> su <code>Rnn</code>, <code>gamma</code> e <code>beta</code> su <code>LayerNorm</code>, <code>query</code> e <code>key</code> su <code>Attention</code>, e <code>gamma</code>, <code>beta</code>, <code>runningMean</code> e <code>runningVar</code> su <code>BatchNorm2D</code>), e un <code>Sequential</code> o un <code>Parallel</code> aggiunge <code>layers</code> o <code>branches</code> con lo stato di ogni figlio. Un layer senza parametri dà solo il suo <code>type</code>. Gli array sono copie, quindi l'addestramento dopo <code>state()</code> non cambia i numeri salvati.</p>
+        <p><code>load(state)</code> ricopia quei numeri negli array esistenti. Non costruisce layer: prima costruisci la rete nello stesso modo, poi carica. Controlla ogni <code>type</code>, ogni numero di figli e ogni lunghezza di array prima di scrivere, quindi uno stato per un'altra forma solleva un errore e lascia la rete com'era. Gli iperparametri come l'attivazione, lo stride o il tasso di dropout vengono dal costruttore, non dallo stato. <code>BatchNorm2D</code> mantiene la sua modalità <code>train()</code> / <code>eval()</code>.</p>
+        <p>Per conservare una rete tra un'esecuzione e l'altra, scrivi <code>toJSON(net.state())</code> con <code>io.writeFile</code>, poi passa <code>parseJSON(io.readFile(path))</code> a <code>load</code>. Un gioco nel browser può incorporare quel testo JSON nel programma e caricarlo all'avvio. <code>Examples/AI_Theory/save_load_state.malda</code> addestra XOR, carica lo stato in una rete estratta da un altro seed e mostra uno stato rifiutato.</p>
+        <p>Lo snippet salva un layer con peso <code>3</code>, sovrascrive il peso con <code>5</code> e ricarica lo stato. La copia salvata stampa ancora <code>3</code>, e così il layer dopo <code>load</code>. Lungo la strada lo stato passa per il testo JSON, come farebbe passando per un file. Un layer a due uscite rifiuta quello stato, e il suo peso resta <code>0</code>.</p>
+        <table class="sigs">
+        <thead>
+        <tr><th>Argomenti</th><th>Restituisce</th><th>Note</th></tr>
+        </thead>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>layer.state()</code></td></tr>
+        <tr><td>nessun argomento</td><td>oggetto</td><td><code>type</code>, copie degli array di parametri, e <code>layers</code> / <code>branches</code> per i contenitori</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>layer.load(state)</code></td></tr>
+        <tr><td>1 argomento</td><td>null</td><td>stessi tipi e forme di <code>state()</code> su questa rete. Controlla tutto prima di scrivere</td></tr>
+        </tbody>
+        </table>
+        <pre><code data-run="true" data-expect="3\n3\n0">var layer = new Dense(2, 1, "linear", 0.0);
+layer.weights[0][0] = 3.0;
+var saved = layer.state();
+layer.weights[0][0] = 5.0;
+layer.load(parseJSON(toJSON(saved)));
+print(int(saved["weights"][0][0]));
+print(int(layer.weights[0][0]));
+var wide = new Dense(2, 2, "linear", 0.0);
+try {
+    wide.load(saved);
+} catch (e) {
+    print(int(wide.weights[0][0]));
+}</code></pre>
+
+        <h2 id="other-layers">14.11 Altri layer</h2>
+        <p>Queste classi tengono lo stesso contratto di <code>Dense</code>. I parametri restano tuoi. <code>forward</code> ricorda l'ingresso che ha visto. <code>backward</code> tiene i gradienti. <code>sgd(lr)</code> li sottrae sul posto. Non registrano un nastro, e non sostituiscono i file scritti a mano in <a href="#examples">14.7</a>.</p>
+
+        <h3 id="conv">14.11.1 Conv</h3>
+        <p><code>new Conv(size, scale?)</code> possiede un kernel quadrato, un canale, convoluzione valid, senza bias. La scala di default è <code>1/size</code>. <code>forward(image)</code> restituisce una matrice più piccola dell'immagine di <code>size - 1</code> per lato. <code>backward(upstream)</code> memorizza un gradiente del kernel e restituisce il gradiente dell'immagine, una matrice della stessa forma dell'immagine. Il gradiente del kernel non è un campo. Un passo di <code>1</code> lo sottrae, quindi ogni nuova componente è la vecchia meno quel gradiente. <code>Examples/AI_Theory/conv_classifier.malda</code> allena questo layer più un <code>Dense</code> sigmoid sui trattini 5×5 di <code>conv_stroke.malda</code>. La mappa viene appiattita, e il gradiente d'ingresso del denso viene rimodellato in <code>backward</code>.</p>
+        <p>Ogni cella del kernel è il peso di <a href="#training">14.1.3</a>, condiviso da ogni finestra. Alla finestra <code>(oy, ox)</code> la cella <code>(ky, kx)</code> ha moltiplicato <code>image[oy + ky][ox + kx]</code>, e la pendenza che arriva da quella finestra è <code>upstream[oy][ox]</code>. Il gradiente del kernel in <code>(ky, kx)</code> è la somma di quei prodotti. Il gradiente dell'immagine è l'altro prodotto di <a href="#backward">14.5</a>: ogni finestra aggiunge <code>upstream[oy][ox] × kernel[ky][kx]</code> sui pixel che ha coperto. Le finestre che si sovrappongono si sommano. Il gradiente del kernel usa l'ingresso e l'upstream. Il gradiente dell'immagine usa il kernel e l'upstream.</p>
+        <p>Su una rampa 3×3 e il kernel <code>[[1, 0], [0, 1]]</code>, l'uscita è <code>[[6, 8], [12, 14]]</code>. Un upstream di uni visita quattro finestre. La cella <code>(0, 0)</code> stava su <code>1</code>, <code>2</code>, <code>4</code> e <code>5</code>, quindi il suo gradiente è <code>12</code>. La cella <code>(0, 1)</code> stava su <code>2</code>, <code>3</code>, <code>5</code> e <code>6</code>, quindi il suo gradiente è <code>16</code>. La cella <code>(1, 0)</code> stava su <code>4</code>, <code>5</code>, <code>7</code> e <code>8</code>, quindi il suo gradiente è <code>24</code>. La cella <code>(1, 1)</code> stava su <code>5</code>, <code>6</code>, <code>8</code> e <code>9</code>, quindi il suo gradiente è <code>28</code>. Un passo di <code>1</code> porta i due uni a <code>−11</code> e <code>−27</code>, e i due zeri a <code>−16</code> e <code>−24</code>.</p>
+        <p>Quelle quattro finestre scrivono anche il gradiente dell'immagine. La finestra in alto a sinistra aggiunge <code>1</code> in <code>(0, 0)</code> e in <code>(1, 1)</code>, dove il kernel vale <code>1</code>. La finestra in basso a destra aggiunge <code>1</code> in <code>(1, 1)</code> e in <code>(2, 2)</code>. Il centro è <code>2</code> perché entrambe le finestre ci arrivano. L'angolo <code>(0, 2)</code> resta <code>0</code>, perché l'unica cella del kernel che lo copre è uno <code>0</code>. La mappa è <code>[[1, 1, 0], [1, 2, 1], [0, 1, 1]]</code>. Lo snippet stampa l'uscita in alto a sinistra, l'uscita in basso a destra, il gradiente dell'immagine in <code>(0, 0)</code>, <code>(1, 1)</code> e <code>(0, 2)</code>, poi il kernel dopo il passo.</p>
+        <pre><code data-run="true" data-expect="6\n14\n1\n2\n0\n-11\n-16\n-24\n-27">var conv = new Conv(2, 0.0);
+conv.kernel[0][0] = 1.0;
+conv.kernel[0][1] = 0.0;
+conv.kernel[1][0] = 0.0;
+conv.kernel[1][1] = 1.0;
+var feat = conv.forward([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]]);
+var dImage = conv.backward([[1.0, 1.0], [1.0, 1.0]]);
+print(int(feat[0][0]));
+print(int(feat[1][1]));
+print(int(dImage[0][0]));
+print(int(dImage[1][1]));
+print(int(dImage[0][2]));
+conv.sgd(1.0);
+print(int(conv.kernel[0][0]));
+print(int(conv.kernel[0][1]));
+print(int(conv.kernel[1][0]));
+print(int(conv.kernel[1][1]));</code></pre>
+        <p><code>conv_stroke.malda</code> scrive quello stesso prodotto per nove pesi, <code>learningRate × (acc − target) × pixel</code>, con <code>pixel</code> la cella dell'immagine sotto il peso. Sottrae dentro il ciclo delle finestre, quindi la finestra successiva vede un kernel che la finestra precedente ha già spostato. <code>Conv.backward</code> somma prima ogni finestra, e <code>sgd</code> sottrae una volta.</p>
+
+        <h3 id="embedding">14.11.2 Embedding</h3>
+        <p><code>new Embedding(rows, dim, scale?)</code> possiede una tabella. La scala di default è <code>1/sqrt(dim)</code>. <code>forward(index)</code> restituisce una copia di quella riga. <code>backward(upstream)</code> tiene un gradiente solo per quella riga. <code>sgd</code> lo scrive lì e lascia ferme le altre righe. L'indice è un intero. Una riga <code>3</code> e un upstream <code>1</code> con learning rate <code>0.5</code> diventa <code>2.5</code>.</p>
+        <pre><code data-run="true" data-expect="3\n25\n9">var emb = new Embedding(2, 1, 0.0);
+emb.table[0][0] = 3.0;
+emb.table[1][0] = 9.0;
+print(int(emb.forward(0)[0]));
+emb.backward([1.0]);
+emb.sgd(0.5);
+print(int(emb.table[0][0] * 10));
+print(int(emb.table[1][0]));</code></pre>
+
+        <h3 id="rnn">14.11.3 Rnn</h3>
+        <p><code>new Rnn(inputSize, hiddenSize, activation?, scale?)</code> possiede <code>weightsXh</code> <code>[input, hidden]</code>, <code>weightsHh</code> <code>[hidden, hidden]</code> e un bias. L'attivazione di default è <code>tanh</code>. La scala di default è <code>1/sqrt(inputSize)</code>. <code>forward(sequence)</code> parte dallo stato nascosto zero e restituisce un vettore nascosto per passo. <code>backward(upstreams)</code> vuole un vettore di gradiente per passo e cammina dalla fine, sommando nei tre gradienti dei parametri. La matrice restituita è un gradiente di ingresso per passo. Con una cella lineare, peso <code>1</code> e ingressi <code>2</code> poi <code>3</code>, gli hidden sono <code>2</code> e <code>3</code>. Un upstream <code>1</code> sul primo passo e un learning rate <code>0.5</code> portano il peso di ingresso a <code>0</code>.</p>
+        <pre><code data-run="true" data-expect="2\n3\n0">var rnn = new Rnn(1, 1, "linear", 0.0);
+rnn.weightsXh[0][0] = 1.0;
+rnn.weightsHh[0][0] = 0.0;
+rnn.bias[0] = 0.0;
+var hs = rnn.forward([[2.0], [3.0]]);
+print(int(hs[0][0]));
+print(int(hs[1][0]));
+rnn.backward([[1.0], [0.0]]);
+rnn.sgd(0.5);
+print(int(rnn.weightsXh[0][0]));</code></pre>
+
+        <h3 id="layer-norm">14.11.4 LayerNorm</h3>
+        <p><code>new LayerNorm(features)</code> possiede <code>gamma</code>, che parte da <code>1</code>, e <code>beta</code>, che parte da <code>0</code>. <code>forward(x)</code> toglie la media, divide per la deviazione standard (epsilon <code>0.00001</code> dentro la radice), poi applica <code>gamma</code> e <code>beta</code>. <code>backward(upstream)</code> restituisce il gradiente dell'ingresso e tiene <code>dGamma</code> e <code>dBeta</code>. Su <code>[1, 3]</code> con entrambi i beta a <code>5</code>, le uscite sommano a <code>10</code>. Un upstream <code>[1, 0]</code> e un passo di <code>1</code> portano <code>gamma[0]</code> a circa <code>2</code> e <code>beta[0]</code> da <code>5</code> a <code>4</code>.</p>
+        <pre><code data-run="true" data-expect="100\n1999\n4">var ln = new LayerNorm(2);
+ln.beta[0] = 5.0;
+ln.beta[1] = 5.0;
+var y = ln.forward([1.0, 3.0]);
+print(int((y[0] + y[1]) * 10));
+ln.backward([1.0, 0.0]);
+ln.sgd(1.0);
+print(int(ln.gamma[0] * 1000));
+print(int(ln.beta[0]));</code></pre>
+
+        <h3 id="attention">14.11.5 Attention</h3>
+        <p><code>new Attention(length, dim, scale?)</code> possiede <code>query</code> e <code>key</code>, ciascuna <code>[length, dim]</code>. La scala dei punteggi è <code>1/sqrt(dim)</code> di default. Passa un numero quando vuoi un altro moltiplicatore. L'estrazione iniziale di <code>query</code> e <code>key</code> usa comunque <code>1/sqrt(dim)</code>. <code>forward(value, mask?)</code> calcola <code>softmax(scale · QK^T)</code> e moltiplica per <code>value</code>. Una voce della maschera sotto <code>0.5</code> sostituisce quel punteggio con un negativo grande prima della softmax, e quella posizione non riceve un gradiente sul punteggio. Dopo <code>forward</code>, <code>probs</code> è la matrice di attenzione. <code>backward(upstream)</code> tiene i gradienti di <code>query</code> e <code>key</code> e restituisce il gradiente di <code>value</code>. Con scala <code>1</code> e query e key a zero, i due valori <code>2</code> e <code>6</code> vengono mediati a <code>4</code>. La maschera causale <code>[[1, 0], [0, 1]]</code> tiene <code>2</code> e <code>6</code>.</p>
+        <pre><code data-run="true" data-expect="4\n4\n2\n6\n0">var head = new Attention(2, 1, 1.0);
+head.query[0][0] = 0.0;
+head.query[1][0] = 0.0;
+head.key[0][0] = 0.0;
+head.key[1][0] = 0.0;
+var plain = head.forward([[2.0], [6.0]]);
+var causal = head.forward([[2.0], [6.0]], [[1.0, 0.0], [0.0, 1.0]]);
+print(int(plain[0][0]));
+print(int(plain[1][0]));
+print(int(causal[0][0]));
+print(int(causal[1][0]));
+print(int(head.probs[0][1] * 1000));</code></pre>
+
+        <h3 id="conv2d">14.11.6 Convoluzione</h3>
+        <p>Un layer denso su un'immagine appiattita tiene un peso per pixel. Una convoluzione tiene un kernel piccolo e lo fa scorrere. Ogni finestra moltiplica quegli stessi numeri, quindi un tratto che il kernel ha imparato in alto a sinistra è lo stesso tratto in basso a destra. <code>Conv</code> in <a href="#conv">14.11.1</a> è quello scorrimento su un canale, senza bias. <code>Conv2D</code> è lo stesso scorrimento con più canali di ingresso, più canali di uscita, un bias, uno stride e un padding. Ognuno di quei kernel tiene i due prodotti di <a href="#conv">14.11.1</a>. Le somme sono <a href="#conv-backward">più sotto</a>.</p>
+        <p>Un campione è CHW: una lista di canali, ogni canale una lista di righe, ogni riga una lista di numeri. <code>input[0][0][0]</code> è un numero, e <code>forward</code> restituisce CHW. Un batch è una lista di campioni, NCHW, quindi <code>input[0][0][0]</code> è una riga e <code>forward</code> restituisce NCHW. Una lista che contiene una sola mappa CHW è un batch di uno, e il risultato resta NCHW. Lo snippet stampa l'angolo di un'immagine CHW, il numero <code>1</code>, e la lunghezza di quello stesso angolo quando l'immagine sta dentro un batch, che è <code>2</code>.</p>
+        <pre><code data-run="true" data-expect="1\n2">var picture = [[[1.0, 2.0], [3.0, 4.0]]];
+var batched = [picture];
+print(int(picture[0][0][0]));
+print(batched[0][0][0].length);</code></pre>
+        <p><code>new Conv2D(inChannels, outChannels, kernelSize, stride?, padding?, scale?)</code> possiede pesi <code>[inChannels, outChannels, kernel, kernel]</code> e un bias di lunghezza <code>outChannels</code>. Una cella di uscita è il bias di quel canale di uscita più, per ogni canale di ingresso, il prodotto scalare del kernel di quel canale con la finestra sotto. Il kernel che legge il canale di ingresso <code>ic</code> e scrive il canale di uscita <code>oc</code> è <code>weights[ic][oc]</code>. La finestra della riga di uscita <code>oh</code> e della colonna <code>ow</code> parte da <code>oh * stride - padTop</code> e <code>ow * stride - padLeft</code>. Una cella che cade fuori dall'immagine contribuisce <code>0</code>. Lo stride di default è <code>1</code>, il padding di default è <code>"valid"</code>, e la scala di default è <code>1/sqrt(inChannels * kernel * kernel)</code>. Passa <code>0</code> per un kernel di zeri e scrivi tu le componenti. Chiama <code>forward</code> prima di <code>backward</code>.</p>
+        <p><code>"valid"</code> non usa padding. L'altezza di uscita è <code>(height - kernelSize) / stride + 1</code>, con la divisione troncata, e la stessa formula per la larghezza. Un'immagine 3×3, kernel <code>2</code>, stride <code>1</code>, è 2×2, la mappa dello snippet della rampa più sotto. Un'immagine più piccola del kernel fallisce. <code>"same"</code> pone l'altezza di uscita a <code>ceil(height / stride)</code>, scritto <code>(height + stride - 1) / stride</code>, e lo stesso per la larghezza. Il kernel può sporgere dal bordo. Il pad in alto è metà delle righe extra, troncata, quindi una riga residua di zeri sta in basso. Una colonna residua sta a destra. Con un kernel dispari e stride <code>1</code>, <code>"same"</code> mantiene altezza e larghezza.</p>
+        <p>Su una rampa 4×4 e un kernel 3×3 che vale <code>1</code> solo al centro, <code>"valid"</code> è 2×2 e gli angoli sono <code>6</code> e <code>11</code>, i centri delle quattro finestre. <code>"same"</code> con stride <code>1</code> tiene 4×4, e la cella in alto a sinistra è <code>1</code>, l'angolo dell'immagine, perché il centro di quella finestra cade sull'angolo. Un kernel 2×2 con stride <code>2</code> e i pesi diagonali <code>[[1, 0], [0, 1]]</code> avanza senza sovrapposizione. La finestra in alto a sinistra è <code>1 + 6 = 7</code> e quella in basso a destra è <code>11 + 16 = 27</code>. Le stampe sono l'altezza valid, quei due angoli, l'altezza same, l'angolo in alto a sinistra di same, l'altezza con stride 2, e i due angoli con stride 2.</p>
+        <pre><code data-run="true" data-expect="2\n6\n11\n4\n1\n2\n7\n27">var image = [[[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0], [9.0, 10.0, 11.0, 12.0], [13.0, 14.0, 15.0, 16.0]]];
+var valid = new Conv2D(1, 1, 3, 1, "valid", 0.0);
+valid.weights[0][0][1][1] = 1.0;
+valid.bias[0] = 0.0;
+var yv = valid.forward(image);
+print(yv[0].length);
+print(int(yv[0][0][0]));
+print(int(yv[0][1][1]));
+var same = new Conv2D(1, 1, 3, 1, "same", 0.0);
+same.weights[0][0][1][1] = 1.0;
+same.bias[0] = 0.0;
+var ys = same.forward(image);
+print(ys[0].length);
+print(int(ys[0][0][0]));
+var stepped = new Conv2D(1, 1, 2, 2, "valid", 0.0);
+stepped.weights[0][0][0][0] = 1.0;
+stepped.weights[0][0][1][1] = 1.0;
+stepped.bias[0] = 0.0;
+var ys2 = stepped.forward(image);
+print(ys2[0].length);
+print(int(ys2[0][0][0]));
+print(int(ys2[0][1][1]));</code></pre>
+        <p>La rampa 3×3 di <a href="#conv">14.11.1</a>, come un canale, con lo stesso kernel diagonale 2×2. L'uscita in alto a sinistra è <code>1 + 5 = 6</code>. Quella in basso a destra è <code>5 + 9 = 14</code>. <code>MaxPool2D(2)</code> di quella mappa 2×2 tiene <code>14</code>.</p>
+        <pre><code data-run="true" data-expect="6\n14\n14">var conv = new Conv2D(1, 1, 2, 1, "valid", 0.0);
+conv.weights[0][0][0][0] = 1.0;
+conv.weights[0][0][0][1] = 0.0;
+conv.weights[0][0][1][0] = 0.0;
+conv.weights[0][0][1][1] = 1.0;
+conv.bias[0] = 0.0;
+var y = conv.forward([[[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]]]);
+var pool = new MaxPool2D(2);
+var pooled = pool.forward(y);
+print(int(y[0][0][0]));
+print(int(y[0][1][1]));
+print(int(pooled[0][0][0]));</code></pre>
+        <p id="conv-backward"><code>backward(upstream)</code> riceve una mappa nella forma restituita da <code>forward</code>, e restituisce il gradiente dell'ingresso nel layout visto da <code>forward</code>, CHW o NCHW. Memorizza un gradiente dei pesi di forma <code>[inChannels, outChannels, kernel, kernel]</code> e un gradiente del bias di lunghezza <code>outChannels</code>. Non c'è un campo per nessuno dei due. <code>sgd(lr)</code> li sottrae sul posto, e richiede un <code>backward</code> precedente. Una cella di uscita sul canale <code>oc</code>, alla riga <code>oh</code> e alla colonna <code>ow</code>, porta un numero di upstream <code>grad</code>. La finestra parte dove partiva la finestra del forward.</p>
+        <ul>
+            <li>Il gradiente del bias del canale <code>oc</code> guadagna <code>grad</code>, una volta per quella cella di uscita.</li>
+            <li>Per ogni canale di ingresso <code>ic</code> e ogni cella del kernel <code>(kh, kw)</code> che cade sull'immagine, il gradiente del peso in <code>weights[ic][oc][kh][kw]</code> guadagna <code>grad</code> per la cella di ingresso sotto.</li>
+            <li>Quella stessa coppia aggiunge <code>grad</code> per il peso sul gradiente dell'ingresso in quella cella.</li>
+        </ul>
+        <p>Una cella che cade fuori dall'immagine non aggiunge nulla e non riceve nulla. Le finestre che si sovrappongono si sommano, sul kernel e sull'immagine. Un batch somma il gradiente dei pesi e il gradiente del bias sui campioni. Ogni campione tiene il proprio gradiente d'ingresso. Dividi tu per il numero di campioni quando vuoi una media, come in <a href="#batch">14.3.2</a>.</p>
+        <p>Un kernel 1×1 è il prodotto denso di <a href="#backward">14.5</a>. Un canale di ingresso, peso <code>3</code>, bias <code>0</code> e pixel <code>2</code> scrivono <code>6</code>. Un upstream di <code>4</code> rende il gradiente del peso <code>4 × 2 = 8</code>, il gradiente del bias <code>4</code> e il gradiente dell'ingresso <code>4 × 3 = 12</code>. Un passo di <code>1</code> porta il peso da <code>3</code> a <code>−5</code> e il bias da <code>0</code> a <code>−4</code>. Un secondo canale di uscita con peso <code>5</code> e upstream <code>1</code> scrive <code>10</code> nel forward. Il suo kernel riceve <code>1 × 2 = 2</code>, quindi il passo lascia quel peso a <code>3</code>. Il peso del primo canale va comunque a <code>−5</code>. L'unica cella di ingresso riceve entrambi i canali: <code>4 × 3 + 1 × 5 = 17</code>. Due canali di ingresso si dividono nell'altro senso. Il canale <code>0</code> tiene <code>2</code> con peso <code>1</code>, il canale <code>1</code> tiene <code>3</code> con peso <code>4</code>, e l'uscita è <code>14</code>. Un upstream di <code>1</code> dà a quei kernel i gradienti <code>2</code> e <code>3</code>, quindi il passo li lascia a <code>−1</code> e <code>1</code>. Il gradiente dell'ingresso è il peso attraverso cui quel canale ha scritto: <code>1</code> sul canale <code>0</code> e <code>4</code> sul canale <code>1</code>. Lo snippet stampa l'uscita a un canale, il suo gradiente d'ingresso, il peso e il bias; poi i due valori dei canali di uscita, il gradiente d'ingresso condiviso, entrambi i pesi ed entrambi i bias; poi l'uscita a due ingressi, i gradienti dei due canali di ingresso ed entrambi i pesi.</p>
+        <pre><code data-run="true" data-expect="6\n12\n-5\n-4\n6\n10\n17\n-5\n3\n-4\n-1\n14\n1\n4\n-1\n1">var dot = new Conv2D(1, 1, 1, 1, "valid", 0.0);
+dot.weights[0][0][0][0] = 3.0;
+dot.bias[0] = 0.0;
+var y = dot.forward([[[2.0]]]);
+var dIn = dot.backward([[[4.0]]]);
+print(int(y[0][0][0]));
+print(int(dIn[0][0][0]));
+dot.sgd(1.0);
+print(int(dot.weights[0][0][0][0]));
+print(int(dot.bias[0]));
+var outs = new Conv2D(1, 2, 1, 1, "valid", 0.0);
+outs.weights[0][0][0][0] = 3.0;
+outs.weights[0][1][0][0] = 5.0;
+outs.bias[0] = 0.0;
+outs.bias[1] = 0.0;
+var yOut = outs.forward([[[2.0]]]);
+var dOut = outs.backward([[[4.0]], [[1.0]]]);
+print(int(yOut[0][0][0]));
+print(int(yOut[1][0][0]));
+print(int(dOut[0][0][0]));
+outs.sgd(1.0);
+print(int(outs.weights[0][0][0][0]));
+print(int(outs.weights[0][1][0][0]));
+print(int(outs.bias[0]));
+print(int(outs.bias[1]));
+var ins = new Conv2D(2, 1, 1, 1, "valid", 0.0);
+ins.weights[0][0][0][0] = 1.0;
+ins.weights[1][0][0][0] = 4.0;
+ins.bias[0] = 0.0;
+var yIn = ins.forward([[[2.0]], [[3.0]]]);
+var dChan = ins.backward([[[1.0]]]);
+print(int(yIn[0][0][0]));
+print(int(dChan[0][0][0]));
+print(int(dChan[1][0][0]));
+ins.sgd(1.0);
+print(int(ins.weights[0][0][0][0]));
+print(int(ins.weights[1][0][0][0]));</code></pre>
+        <p>La rampa 3×3 di <a href="#conv">14.11.1</a>, con lo stesso kernel diagonale e un upstream di uni, restituisce lo stesso gradiente dell'immagine: <code>1</code> in alto a sinistra, <code>2</code> al centro, <code>0</code> in <code>(0, 2)</code>. Il peso d'angolo passa da <code>1</code> a <code>−11</code>. <code>Conv</code> non ha bias. Qui il gradiente del bias è la somma dei quattro uni di upstream, quindi un passo di <code>1</code> porta il bias da <code>0</code> a <code>−4</code>. Due copie di quella rampa, passate come NCHW, lasciano il centro del primo campione a <code>2</code>. Il peso d'angolo si sposta di <code>24</code>, il doppio di <code>12</code>, da <code>1</code> a <code>−23</code>. Il bias si sposta di <code>8</code>, il doppio di <code>4</code>, da <code>0</code> a <code>−8</code>.</p>
+        <p>Il padding è un ingresso zero. Un'immagine 1×1 di <code>7</code>, un kernel 3×3 e <code>"same"</code> tengono un'uscita 1×1. La finestra sporge da ogni lato, e solo la cella centrale del kernel vede il <code>7</code>. Con quel centro a <code>1</code>, la cella del forward è <code>7</code> e un upstream di <code>1</code> rende il gradiente del centro <code>7</code>. Le otto celle che hanno visto solo padding tengono gradiente <code>0</code>. L'unica cella dell'immagine riceve <code>1 × 1</code>. Un passo di <code>1</code> porta il centro da <code>1</code> a <code>−6</code>, lascia un angolo a <code>0</code> e porta il bias da <code>0</code> a <code>−1</code>. Lo snippet stampa il gradiente dell'immagine della rampa in quelle tre celle, il peso d'angolo e il bias; poi il centro del batch, il peso d'angolo e il bias; poi l'uscita con padding, il suo gradiente d'ingresso, il peso centrale, un peso d'angolo e il bias.</p>
+        <pre><code data-run="true" data-expect="1\n2\n0\n-11\n-4\n2\n-23\n-8\n7\n1\n-6\n0\n-1">var conv = new Conv2D(1, 1, 2, 1, "valid", 0.0);
+conv.weights[0][0][0][0] = 1.0;
+conv.weights[0][0][0][1] = 0.0;
+conv.weights[0][0][1][0] = 0.0;
+conv.weights[0][0][1][1] = 1.0;
+conv.bias[0] = 0.0;
+var picture = [[[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]]];
+var dIn = conv.forward(picture);
+dIn = conv.backward([[[1.0, 1.0], [1.0, 1.0]]]);
+print(int(dIn[0][0][0]));
+print(int(dIn[0][1][1]));
+print(int(dIn[0][0][2]));
+conv.sgd(1.0);
+print(int(conv.weights[0][0][0][0]));
+print(int(conv.bias[0]));
+var batch = new Conv2D(1, 1, 2, 1, "valid", 0.0);
+batch.weights[0][0][0][0] = 1.0;
+batch.weights[0][0][0][1] = 0.0;
+batch.weights[0][0][1][0] = 0.0;
+batch.weights[0][0][1][1] = 1.0;
+batch.bias[0] = 0.0;
+var up = [[[[1.0, 1.0], [1.0, 1.0]]], [[[1.0, 1.0], [1.0, 1.0]]]];
+var dBatch = batch.forward([picture, picture]);
+dBatch = batch.backward(up);
+print(int(dBatch[0][0][1][1]));
+batch.sgd(1.0);
+print(int(batch.weights[0][0][0][0]));
+print(int(batch.bias[0]));
+var pad = new Conv2D(1, 1, 3, 1, "same", 0.0);
+pad.weights[0][0][1][1] = 1.0;
+pad.bias[0] = 0.0;
+var yPad = pad.forward([[[7.0]]]);
+var dPad = pad.backward([[[1.0]]]);
+print(int(yPad[0][0][0]));
+print(int(dPad[0][0][0]));
+pad.sgd(1.0);
+print(int(pad.weights[0][0][1][1]));
+print(int(pad.weights[0][0][0][0]));
+print(int(pad.bias[0]));</code></pre>
+        <p>Uno stride uguale alla dimensione del kernel mette le finestre una accanto all'altra. Sulla rampa 4×4, lo stesso kernel diagonale 2×2 e stride <code>2</code>, un upstream di uni copre ogni cella dell'immagine con una sola finestra. La cella in alto a sinistra riceve l'<code>1</code> del kernel. La cella accanto sta sotto uno <code>0</code> del kernel, quindi il suo gradiente d'immagine è <code>0</code>. La cella del kernel <code>(0, 0)</code> ha sommato <code>1 + 3 + 9 + 11 = 24</code>. La cella del kernel <code>(1, 1)</code> ha sommato <code>6 + 8 + 14 + 16 = 44</code>. Un passo di <code>1</code> porta quegli uni a <code>−23</code> e <code>−43</code>. Il gradiente del bias è di nuovo i quattro uni di upstream, quindi il bias va a <code>−4</code>. Lo snippet stampa le due celle dell'immagine, i due uni del kernel e il bias.</p>
+        <pre><code data-run="true" data-expect="1\n0\n-23\n-43\n-4">var stepped = new Conv2D(1, 1, 2, 2, "valid", 0.0);
+stepped.weights[0][0][0][0] = 1.0;
+stepped.weights[0][0][0][1] = 0.0;
+stepped.weights[0][0][1][0] = 0.0;
+stepped.weights[0][0][1][1] = 1.0;
+stepped.bias[0] = 0.0;
+var image = [[[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0], [9.0, 10.0, 11.0, 12.0], [13.0, 14.0, 15.0, 16.0]]];
+var dStep = stepped.forward(image);
+dStep = stepped.backward([[[1.0, 1.0], [1.0, 1.0]]]);
+print(int(dStep[0][0][0]));
+print(int(dStep[0][0][1]));
+stepped.sgd(1.0);
+print(int(stepped.weights[0][0][0][0]));
+print(int(stepped.weights[0][0][1][1]));
+print(int(stepped.bias[0]));</code></pre>
+
+        <h3 id="conv-net">14.11.7 Una rete convoluzionale</h3>
+        <p>Una rete convoluzionale è un <code>Sequential</code>. I primi layer leggono una mappa. L'ultimo layer restituisce un vettore, quindi le loss di <a href="#losses">14.6</a> valgono ancora. In mezzo la mappa si rimpicciolisce e il numero di canali di solito cresce. Raggruppa quei layer in reti più piccole con <a href="#compose">14.10.1</a>.</p>
+        <p>Un blocco in <code>Examples/AI_Theory/cnn_composable.malda</code> è a sua volta un <code>Sequential</code>: <code>Conv2D</code> con padding <code>"same"</code>, <code>BatchNorm2D</code>, <code>Activation("relu")</code>, <code>Dropout2D</code> e <code>MaxPool2D(2)</code>. Con un kernel dispari e stride <code>1</code>, <code>"same"</code> mantiene altezza e larghezza. Il pool di <code>2</code>, il cui stride di default è la dimensione del pool, dimezza poi ogni lato. Una mappa 5×5 con quel pool è 2×2. La dimensione usa la formula <code>"valid"</code>, quindi una riga o una colonna residua resta fuori da ogni finestra.</p>
+        <p><code>Activation(name)</code> applica un nome di <a href="#activations">14.4</a> a ogni cella di un vettore o di una mappa annidata. Una pila di convoluzioni senza una piega in mezzo collassa in un solo filtro lineare, per la stessa ragione per cui una pila di prodotti semplici lo fa in <a href="#layers">14.1.2</a>. <code>BatchNorm2D(numFeatures, momentum?, eps?)</code> porta ogni canale a media <code>0</code> e varianza <code>1</code>, sul batch e sulle celle spaziali, poi moltiplica per <code>gamma</code> (che parte da <code>1</code>) e aggiunge <code>beta</code> (che parte da <code>0</code>). I default sono momentum <code>0.1</code> ed epsilon <code>0.00001</code>. <code>train()</code> usa il batch e aggiorna <code>runningMean</code> e <code>runningVar</code>. Prima di qualsiasi forward in training quei valori correnti sono <code>0</code> e <code>1</code>. <code>eval()</code> usa i valori correnti. <code>backward</code> richiede un <code>forward</code> in training. <code>Dropout2D(p)</code>, con <code>p</code> in <code>[0, 1)</code>, tiene ogni elemento con probabilità <code>1 - p</code> durante il training e moltiplica gli elementi tenuti per <code>1 / (1 - p)</code>. <code>eval()</code>, e <code>p</code> uguale a <code>0</code>, copiano la mappa. Non ha <code>sgd</code>.</p>
+        <p><code>Flatten</code> percorre i numeri annidati nell'ordine in cui sono memorizzati, canale poi riga poi colonna, e restituisce un vettore. <code>backward</code> riscrive quel vettore nella forma vista da <code>forward</code>. <code>GlobalAvgPool2D</code> e <code>GlobalMaxPool2D</code> riducono ogni canale a un numero: un vettore se l'ingresso era CHW, e <code>[batch, channels]</code> se era NCHW. <code>MaxPool2D</code> manda l'upstream alla cella che teneva il massimo. Un pareggio tiene la cella precedente, da sinistra a destra, poi dall'alto in basso. <code>AvgPool2D</code> scrive la media della finestra. Il suo <code>backward</code> somma l'upstream, diviso per l'area della finestra, in ogni cella. Le finestre che si sovrappongono si sommano. Pool e flatten non hanno <code>sgd</code>. Il <code>backward</code> di un pool riceve solo l'upstream. La dimensione spaziale è quella memorizzata da <code>forward</code>.</p>
+        <p>Il classificatore è un altro <code>Sequential</code>: <code>Flatten</code>, un <code>Dense</code> con <code>"relu"</code>, e un <code>Dense</code> con punteggi <code>"linear"</code>. <code>cnn_composable.malda</code> usa un'immagine 8×8 a un canale. Il primo blocco ha 4 canali di uscita, quindi il pool produce 4×4×4. Il secondo blocco ha 8 canali di uscita, quindi il pool successivo produce 2×2×8, cioè 32 numeri. Il classificatore è <code>Dense(32, 8, "relu")</code> poi <code>Dense(8, 2, "linear")</code>. Il <code>Sequential</code> esterno sono quei due blocchi e il classificatore. <code>layers.length</code> sulla rete esterna è <code>3</code>. Un <code>forward</code> percorre tutti e tre. Un <code>backward</code> parte dal classificatore. Un <code>sgd</code> aggiorna ogni layer dell'albero che ha <code>sgd</code>. Il ciclo di allenamento passa <code>nn.mseGrad</code> di un target one-hot. <code>fit</code> fa quella passeggiata quando l'uscita è un vettore e la loss è <code>"mse"</code> o <code>"crossEntropy"</code>. L'esempio scrive il ciclo per poter contare le etichette corrette. <code>cnn_basic_layers.malda</code> chiama gli stessi layer uno alla volta, su una mappa CHW, compreso <code>GlobalAvgPool2D</code> e un <code>Dropout2D</code> lasciato in <code>eval()</code>.</p>
+        <p>Lo snippet è quella composizione sulla rampa 4×4. Il blocco è un <code>Sequential</code> di una convoluzione 3×3 <code>"same"</code>, peso centrale <code>1</code>, e <code>MaxPool2D(2)</code>. La mappa resta 4×4, poi il pool produce 2×2. Quei quattro numeri sono <code>6</code>, <code>8</code>, <code>14</code> e <code>16</code>. Il classificatore è un <code>Sequential</code> di <code>Flatten</code> e un <code>Dense</code> lineare i cui quattro pesi sono <code>1</code>. La somma è <code>44</code>. <code>layers.length</code> della rete esterna è <code>2</code>. <code>layers.length</code> del blocco è <code>2</code>.</p>
+        <pre><code data-run="true" data-expect="2\n2\n44">function convPool() {
+    var conv = new Conv2D(1, 1, 3, 1, "same", 0.0);
+    conv.weights[0][0][1][1] = 1.0;
+    conv.bias[0] = 0.0;
+    return new Sequential([conv, new MaxPool2D(2)]);
+}
+var image = [[[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0], [9.0, 10.0, 11.0, 12.0], [13.0, 14.0, 15.0, 16.0]]];
+var block = convPool();
+var dense = new Dense(4, 1, "linear", 0.0);
+dense.weights[0][0] = 1.0;
+dense.weights[1][0] = 1.0;
+dense.weights[2][0] = 1.0;
+dense.weights[3][0] = 1.0;
+dense.bias[0] = 0.0;
+var classifier = new Sequential([new Flatten(), dense]);
+var cnn = new Sequential([block, classifier]);
+print(cnn.layers.length);
+print(block.layers.length);
+print(int(cnn.forward(image)[0]));</code></pre>
+        <table class="sigs">
+        <thead>
+        <tr><th>Argomenti</th><th>Restituisce</th><th>Note</th></tr>
+        </thead>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>new Conv2D(inChannels, outChannels, kernelSize, stride?, padding?, scale?)</code></td></tr>
+        <tr><td>3-6 argomenti</td><td><code>Conv2D</code></td><td>pesi <code>[in, out, k, k]</code>, bias di lunghezza <code>out</code>. Stride <code>1</code>, padding <code>"valid"</code> o <code>"same"</code>, scala <code>1/sqrt(in * k * k)</code></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>Conv2D.forward(input)</code> / <code>backward(upstream)</code> / <code>sgd(lr)</code></td></tr>
+        <tr><td>1 argomento</td><td>mappa, mappa, null</td><td><code>backward</code> restituisce il gradiente dell'ingresso e richiede un <code>forward</code> precedente. Il gradiente dei pesi ha la forma di <code>weights</code>. Il gradiente del bias somma <code>upstream</code> sullo spazio e sul batch. <code>sgd</code> richiede un <code>backward</code> precedente</td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>new MaxPool2D(poolSize, stride?)</code> / <code>AvgPool2D</code></td></tr>
+        <tr><td>1-2 argomenti</td><td>mappa</td><td>lo stride di default è la dimensione del pool. Niente <code>sgd</code></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>new Flatten()</code></td></tr>
+        <tr><td>nessun argomento</td><td>vettore</td><td>canale, poi riga, poi colonna. <code>backward</code> ripristina la forma. Niente <code>sgd</code></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>new GlobalAvgPool2D()</code> / <code>GlobalMaxPool2D()</code></td></tr>
+        <tr><td>nessun argomento</td><td>vettore o <code>[batch, channels]</code></td><td>un numero per canale. Niente <code>sgd</code></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>new BatchNorm2D(numFeatures, momentum?, eps?)</code></td></tr>
+        <tr><td>1-3 argomenti</td><td>mappa</td><td>momentum <code>0.1</code>, epsilon <code>0.00001</code>. <code>train()</code> / <code>eval()</code>. <code>gamma</code>, <code>beta</code>, <code>runningMean</code>, <code>runningVar</code></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>new Dropout2D(p)</code></td></tr>
+        <tr><td>1 argomento</td><td>mappa</td><td><code>p</code> in <code>[0, 1)</code>. Dropout invertito. <code>eval()</code> copia la mappa. Niente <code>sgd</code></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>new Activation(name)</code></td></tr>
+        <tr><td>1 argomento</td><td>stessa forma</td><td>i nomi sono quelli di <code>Dense</code>. Nessun parametro</td></tr>
+        </tbody>
+        </table>
+
+        <div class="see-also">
+            <h3>Vedi anche</h3>
+            <ul>
+                <li><a href="13-built-in-functions.html#math">13.3 Funzioni matematiche</a> — <code>dot</code>, <code>matmul</code>, <code>transpose</code></li>
+                <li><a href="35-examples.html">35. Esempi</a> — <code>Examples/AI_Theory/</code></li>
+                <li><a href="../../docs/roadmap-neural.md">Kit reti neurali</a> — cosa è nel core e cosa resta fuori</li>
+            </ul>
+        </div>
+
+        <div class="nav-footer">
+            <a href="13-built-in-functions.html">← Precedente: 13. Funzioni built-in</a>
+            <a href="15-graphs.html">Successivo: 15. Grafi→</a>
+        </div>
+
+        <footer>
+            <p>Copyright (c) 2026 Andrea Maldini. Licensed under the <a href="https://opensource.org/license/mit">MIT License</a> or the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>, a tua scelta.</p>
+        </footer>
+    </main>
+    <script src="../malda-highlight.js"></script>
+    <script src="../navigation.js"></script>
+</body>
+</html>

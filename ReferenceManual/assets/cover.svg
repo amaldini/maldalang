@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Bound-edition cover plate for the MALDA Reference Manual.
+
+  Replace this file and rebuild with scripts/build-reference-manual-book.ps1.
+  Keep title and subtitle in the SVG. Version, date and trim are HTML overlaid
+  at the bottom of the page - leave that band dark, or restyle .cover-meta.
+
+  viewBox is 7:10. object-fit: cover crops to A4 / Letter / 6x9; keep live
+  content inside x 80-620, y 120-880.
+
+  Copyright (c) 2026 Andrea Maldini
+  SPDX-License-Identifier: MIT OR Apache-2.0
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 1000" role="img">
+  <title>MALDA Reference Manual</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0.35" y2="1">
+      <stop offset="0" stop-color="#0b181e"/>
+      <stop offset="1" stop-color="#101a22"/>
+    </linearGradient>
+    <linearGradient id="glow" x1="1" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0e7c86" stop-opacity="0.28"/>
+      <stop offset="0.55" stop-color="#0e7c86" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="700" height="1000" fill="url(#bg)"/>
+  <rect width="700" height="1000" fill="url(#glow)"/>
+  <rect x="0" y="0" width="14" height="1000" fill="#0e7c86"/>
+
+  <!-- Prompt feeds three agents; the agents meet at a result. -->
+  <circle cx="468" cy="257" r="52" fill="none" stroke="#0e7c86" stroke-width="1" opacity="0.22"/>
+  <circle cx="468" cy="257" r="28" fill="none" stroke="#2aa0aa" stroke-width="1.25" opacity="0.45"/>
+  <g fill="none" stroke="#0e7c86" stroke-width="1.35" stroke-linecap="round" opacity="0.6">
+    <line x1="358" y1="244" x2="447.5" y2="161"/>
+    <line x1="358" y1="257" x2="437" y2="257"/>
+    <line x1="358" y1="270" x2="447.5" y2="353"/>
+    <line x1="478.1" y1="154.4" x2="544.4" y2="235.7"/>
+    <line x1="487" y1="257" x2="540" y2="257"/>
+    <line x1="478.1" y1="359.6" x2="544.4" y2="278.3"/>
+  </g>
+  <g fill="#0e7c86" opacity="0.9">
+    <polygon points="450.9,164.7 456.3,152.9 444,157.3"/>
+    <polygon points="437,262 449,257 437,252"/>
+    <polygon points="444,356.7 456.3,361.1 450.9,349.3"/>
+    <polygon points="540.5,238.9 552,245 548.3,232.5"/>
+    <polygon points="540,262 552,257 540,252"/>
+    <polygon points="548.3,281.5 552,269 540.5,275.1"/>
+  </g>
+  <rect x="248" y="228" width="104" height="58" rx="14" fill="#0e7c86" fill-opacity="0.12" stroke="#2aa0aa" stroke-width="1.5"/>
+  <circle cx="468" cy="142" r="12" fill="#0e7c86" opacity="0.85"/>
+  <circle cx="468" cy="257" r="15" fill="#0e7c86"/>
+  <circle cx="468" cy="372" r="12" fill="#0e7c86" opacity="0.85"/>
+  <rect x="558" y="237" width="40" height="40" fill="#0e7c86" fill-opacity="0.16" stroke="#0e7c86" stroke-width="1.5"/>
+
+  <g fill="#f4fbfc" font-family="Inter, Segoe UI, Helvetica Neue, Arial, sans-serif">
+    <text x="80" y="528" font-size="86" font-weight="700" letter-spacing="-2.4">MALDA<tspan font-size="22" font-weight="500" letter-spacing="0" dy="-46" dx="6">™</tspan></text>
+    <text x="80" y="588" font-size="28" font-weight="500" fill="#c5d4d8" letter-spacing="0.4">Reference Manual</text>
+    <rect x="80" y="614" width="72" height="4" fill="#0e7c86"/>
+    <text x="80" y="656" font-size="15" font-weight="400" fill="#8aa3a8">Multi Agent Language with Development Automation</text>
+    <text x="80" y="678" font-size="15" font-weight="400" fill="#8aa3a8">The AI-First Programming Language</text>
+  </g>
+
+  <!-- Dark band under the HTML edition line (bottom ~16 mm on A4). -->
+  <rect x="0" y="868" width="700" height="132" fill="#0a1218"/>
+</svg>
