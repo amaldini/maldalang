@@ -279,7 +279,7 @@ print(int(probs[1] * 100));</code></pre>
         <p><code>attention_is_all_you_need.malda</code> è il passo dopo quel blocco. Resta su <code>math.matmul</code> e aggiunge l'attenzione multi-testa, le stesse sinusoidi e l'encoder-decoder. <code>microgpt.malda</code> è un modello a caratteri piccolo sullo stesso percorso. <code>embedding_2d.malda</code> proietta un embedding hash ed elenca i vicini di VectorDB. <code>onnx_inspect.malda</code> carica <code>new OnnxModel(path)</code> su un piccolo modello identità: ispezione e un forward, sull'host, senza passo di training. <code>malda play Examples/Games/xor_decision_boundary.malda</code> disegna il campo XOR. <code>malda play Examples/Games/softmax_decision_boundary.malda</code> disegna le tre regioni softmax. <code>malda play Examples/Games/cartpole_neural.malda</code> adatta una policy sul canvas a un punteggio di palo e carrello. <code>malda play Examples/Games/grand_prix_neural.malda</code> adatta quella policy a un coach di guida su otto circuiti di Gran Premio. <code>malda play Examples/Games/spoken_reward.malda</code> adatta una rete 4-12-1 a una ricompensa dipinta o detta, e la creatura segue la rete anziché la ricompensa. Il ritorno in sé è <a href="#policy">14.6.2</a>.</p>
 
         <h2 id="backends">14.8 Backend</h2>
-        <p>Interprete, transpile C# e JavaScript eseguono tutti <code>math.dot</code> / <code>matmul</code> / <code>transpose</code>, <code>nn.*</code>, <code>new Dense</code> / <code>new Sequential</code> / <code>new Parallel</code> / <code>new Identity</code> e le classi di layer in <a href="#other-layers">14.11</a>. <code>OnnxModel</code> è solo host. Nel core non ci sono un tipo tensore, un nastro di autograd, né <code>Adam</code> o un data loader. I nomi <code>nn</code> non hanno un alias piatto: scrivi <code>nn.relu</code>, non <code>relu</code>.</p>
+        <p>Interprete, transpile C# e JavaScript eseguono tutti <code>math.dot</code> / <code>matmul</code> / <code>transpose</code>, <code>nn.*</code>, <code>new Dense</code> / <code>new Sequential</code> / <code>new Parallel</code> / <code>new Identity</code> e le classi di layer in <a href="#other-layers">14.11</a>. <code>OnnxModel</code> è solo host (<a href="#onnx-model">14.12</a>). Nel core non ci sono un tipo tensore, un nastro di autograd, né <code>Adam</code> o un data loader. I nomi <code>nn</code> non hanno un alias piatto: scrivi <code>nn.relu</code>, non <code>relu</code>.</p>
 
         <h2 id="signatures">14.9 Firme</h2>
         <p>Arietà e valori di ritorno. Il modello del layer è il resto di questo capitolo. Interprete, transpile C# e JavaScript eseguono tutti <code>nn.*</code>. Non c'è un alias piatto.</p>
@@ -921,6 +921,27 @@ print(int(head.wq[0][0]));</code></pre>
         <tbody>
         <tr class="sig"><td colspan="3"><code>SelfAttention.forward(x, mask?)</code> / <code>backward(upstream)</code> / <code>sgd(lr)</code></td></tr>
         <tr><td>1 argomento, o 2 per <code>forward</code></td><td>matrice, matrice, null</td><td><code>x</code> è <code>[sequence, dim]</code>. Una voce della maschera sotto <code>0.5</code> blocca quel punteggio. <code>probs</code> è disponibile dopo <code>forward</code></td></tr>
+        </tbody>
+        </table>
+
+        <h2 id="onnx-model">14.12 OnnxModel</h2>
+        <p><code>new OnnxModel(path)</code> carica un file ONNX per l'ispezione e un forward. È solo host: l'interprete e il transpile C#. JavaScript non ha un runtime ONNX. <code>inputs()</code> e <code>outputs()</code> elencano nome, tipo di elemento e forma di ogni tensore. <code>run(feeds)</code> prende un oggetto le cui chiavi sono i nomi degli input. Un feed è un annidamento rettangolare di qualsiasi rango: un vettore, una matrice, una sequenza <code>[N, T, D]</code>, una mappa visiva <code>[N, C, H, W]</code>, o un annidamento più profondo. Il risultato ha lo stesso rango.</p>
+        <p>I numeri che scrivi sono numeri MALDA. Il tensore inviato al modello segue il tipo di elemento dell'input. <code>float</code> e <code>double</code> restano quelle larghezze, così un input <code>double</code> conserva un valore che <code>float</code> arrotonderebbe. <code>int32</code> è un tensore a 32 bit, e <code>int64</code> è un tensore a 64 bit. Un input booleano prende <code>true</code> e <code>false</code> e restituisce booleani. Qualsiasi altro tipo di elemento fallisce con il nome del tipo nel messaggio. Un annidamento irregolare fallisce prima che la sessione parta.</p>
+        <p><code>close()</code> rilascia la sessione nativa. Un secondo <code>close()</code> non fa nulla. Dopo il primo, <code>inputs()</code>, <code>outputs()</code> e <code>run()</code> falliscono. <code>modelPath</code> resta leggibile. <code>Examples/AI_Theory/onnx_inspect.malda</code> carica <code>data/identity.onnx</code>, esegue un forward e chiude il modello.</p>
+        <pre><code>var model = new OnnxModel(path);
+var y = model.run({ "X": [[[1.0, 2.0]]] }).Y;
+model.close();</code></pre>
+        <table class="sigs">
+        <thead>
+        <tr><th>Argomenti</th><th>Restituisce</th><th>Note</th></tr>
+        </thead>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>new OnnxModel(path)</code></td></tr>
+        <tr><td>1 argomento: (path)</td><td><code>OnnxModel</code></td><td>solo host. Una directory può contenere <code>model.onnx</code></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>OnnxModel.inputs()</code> / <code>outputs()</code> / <code>run(feeds)</code> / <code>close()</code></td></tr>
+        <tr><td>0 argomenti, o 1 per <code>run</code></td><td>array, array, oggetto, null</td><td><code>run</code> mantiene il tipo di elemento dell'input: <code>float</code>, <code>double</code>, <code>int32</code>, <code>int64</code> o <code>bool</code>. <code>close</code> è idempotente</td></tr>
         </tbody>
         </table>
 
