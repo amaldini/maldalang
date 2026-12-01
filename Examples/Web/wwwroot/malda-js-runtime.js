@@ -2576,6 +2576,27 @@
       const d = neuralAsNumeric("mse", pred) - neuralAsNumeric("mse", target);
       return d * d;
     }
+    if (neuralIsMatrix(pred) || neuralIsMatrix(target)) {
+      const a = neuralRequireMatrix("mse", pred, "first");
+      const b = neuralRequireMatrix("mse", target, "second");
+      if (a.length === 0 || a.length !== b.length || a[0].length === 0) {
+        throw new Error("mse() expects two non-empty numeric matrices of the same shape");
+      }
+      let sum = 0;
+      let cells = 0;
+      for (let row = 0; row < a.length; row++) {
+        if (a[row].length !== b[row].length) {
+          throw new Error("mse() expects two non-empty numeric matrices of the same shape");
+        }
+        for (let col = 0; col < a[row].length; col++) {
+          const d = a[row][col] - b[row][col];
+          sum += d * d;
+          cells++;
+        }
+      }
+      if (cells === 0) throw new Error("mse() expects two non-empty numeric matrices of the same shape");
+      return sum / cells;
+    }
     const a = neuralRequireVector("mse", pred, "first");
     const b = neuralRequireVector("mse", target, "second");
     if (a.length === 0 || b.length === 0 || a.length !== b.length) {
@@ -3329,7 +3350,6 @@
 
   Dense.prototype.forward = function (x) {
     if (arguments.length !== 1) throw new Error("Dense.forward() expects 1 argument: (x)");
-    if (neuralIsMatrix(x)) throw new Error("Dense.forward() expects a numeric vector");
     const result = this.activation === "linear"
       ? nnDense(x, this.weights, this.bias)
       : nnDense(x, this.weights, this.bias, this.activation);
@@ -3415,40 +3435,112 @@
     }
   }
 
-  Sequential.prototype.fit = function (inputs, targets, epochs, learningRate, lossName) {
+  function nnShufflePairs(inputs, targets) {
+    const left = inputs.slice();
+    const right = targets.slice();
+    for (let i = left.length - 1; i > 0; i--) {
+      const j = randomIntBuiltin(0, i);
+      const sample = left[i];
+      left[i] = left[j];
+      left[j] = sample;
+      const target = right[i];
+      right[i] = right[j];
+      right[j] = target;
+    }
+    return [left, right];
+  }
+
+  function nnFitSampleLoss(loss, output, target) {
+    if (loss === "mse") {
+      let vector = target;
+      if (!Array.isArray(vector)) {
+        if (output.length !== 1) throw new Error("Sequential.fit() scalar targets require one output");
+        vector = [vector];
+      }
+      return { loss: mathMse(output, vector), upstream: nnMseGrad(output, vector) };
+    }
+    return {
+      loss: nnCrossEntropyFromLogits(output, target),
+      upstream: nnSoftmaxGrad(output, target)
+    };
+  }
+
+  function nnFitBatchLoss(loss, output, targets, start, count) {
+    if (!neuralIsMatrix(output) || output.length !== count) {
+      throw new Error("Sequential.fit() batch output must have one row per sample");
+    }
+    if (loss === "mse") {
+      const batchTargets = [];
+      for (let i = 0; i < count; i++) {
+        let vector = targets[start + i];
+        if (!Array.isArray(vector)) {
+          if (output[i].length !== 1) throw new Error("Sequential.fit() scalar targets require one output");
+          vector = [vector];
+        }
+        batchTargets.push(vector);
+      }
+      return { loss: mathMse(output, batchTargets) * count, upstream: nnMseGrad(output, batchTargets) };
+    }
+    const grads = [];
+    let sum = 0;
+    for (let i = 0; i < count; i++) {
+      sum += nnCrossEntropyFromLogits(output[i], targets[start + i]);
+      grads.push(nnSoftmaxGrad(output[i], targets[start + i]));
+    }
+    return { loss: sum, upstream: grads };
+  }
+
+  Sequential.prototype.fit = function (inputs, targets, epochs, learningRate, lossName, batchSize, shuffle) {
     const argc = arguments.length;
-    if (argc < 4 || argc > 5) {
-      throw new Error("Sequential.fit() expects 4 or 5 arguments: (inputs, targets, epochs, lr, loss?)");
+    if (argc < 4 || argc > 7) {
+      throw new Error("Sequential.fit() expects 4 to 7 arguments: (inputs, targets, epochs, lr, loss?, batchSize?, shuffle?)");
     }
     if (!Array.isArray(inputs) || !Array.isArray(targets) || inputs.length === 0 || inputs.length !== targets.length) {
       throw new Error("Sequential.fit() inputs and targets must be non-empty and the same length");
     }
     const steps = nnRequirePositiveInt("Sequential.fit", epochs, "epochs");
     const rate = nnRequireFinite("Sequential.fit", learningRate, "lr");
-    const loss = argc === 5 ? lossName : "mse";
+    let loss = "mse";
+    if (argc >= 5) {
+      if (typeof lossName !== "string") throw new Error("Sequential.fit() loss must be a string");
+      loss = lossName;
+    }
     if (loss !== "mse" && loss !== "crossEntropy") {
       throw new Error("Sequential.fit() loss must be \"mse\" or \"crossEntropy\"");
     }
+    const size = argc >= 6 ? nnRequirePositiveInt("Sequential.fit", batchSize, "batchSize") : 1;
+    let doShuffle = false;
+    if (argc === 7) {
+      if (typeof shuffle !== "boolean") throw new Error("Sequential.fit() shuffle must be a boolean");
+      doShuffle = shuffle;
+    }
     let mean = 0;
     for (let epoch = 0; epoch < steps; epoch++) {
+      let epochInputs = inputs;
+      let epochTargets = targets;
+      if (doShuffle) {
+        const order = nnShufflePairs(inputs, targets);
+        epochInputs = order[0];
+        epochTargets = order[1];
+      }
       let total = 0;
-      for (let sample = 0; sample < inputs.length; sample++) {
-        const output = this.forward(inputs[sample]);
-        let upstream;
-        if (loss === "mse") {
-          let target = targets[sample];
-          if (!Array.isArray(target)) {
-            if (output.length !== 1) throw new Error("Sequential.fit() scalar targets require one output");
-            target = [target];
-          }
-          total += mathMse(output, target);
-          upstream = nnMseGrad(output, target);
-        } else {
-          total += nnCrossEntropyFromLogits(output, targets[sample]);
-          upstream = nnSoftmaxGrad(output, targets[sample]);
+      if (size === 1) {
+        for (let sample = 0; sample < epochInputs.length; sample++) {
+          const output = this.forward(epochInputs[sample]);
+          const step = nnFitSampleLoss(loss, output, epochTargets[sample]);
+          total += step.loss;
+          this.backward(step.upstream);
+          this.sgd(rate);
         }
-        this.backward(upstream);
-        this.sgd(rate);
+      } else {
+        for (let start = 0; start < epochInputs.length; start += size) {
+          const count = Math.min(size, epochInputs.length - start);
+          const output = this.forward(epochInputs.slice(start, start + count));
+          const step = nnFitBatchLoss(loss, output, epochTargets, start, count);
+          total += step.loss;
+          this.backward(step.upstream);
+          this.sgd(rate);
+        }
       }
       mean = total / inputs.length;
     }
@@ -13895,28 +13987,58 @@
     return copy;
   }
 
+  function nnIsRank4(value) {
+    return Array.isArray(value) && value.length > 0 && Array.isArray(value[0]) &&
+      value[0].length > 0 && Array.isArray(value[0][0]) &&
+      value[0][0].length > 0 && Array.isArray(value[0][0][0]);
+  }
+
+  function nnFlattenOne(value) {
+    const flat = [];
+    nnCollect(value, flat, "Flatten.forward()");
+    if (flat.length === 0) throw new Error("Flatten.forward() input must contain a number");
+    return flat;
+  }
+
+  function nnScatterOne(upstream, template) {
+    const grad = neuralRequireVector("Flatten.backward", upstream, "upstream");
+    const index = { i: 0 };
+    const restored = nnScatter(grad, template, index, "Flatten.backward()");
+    if (index.i !== grad.length) throw new Error("Flatten.backward() upstream length must match the forward output");
+    return restored;
+  }
+
   function Flatten() {
     if (arguments.length !== 0) throw new Error("Flatten() expects no arguments");
     this._template = null;
+    this._batched = false;
   }
 
   Flatten.prototype.forward = function (input) {
     if (arguments.length !== 1) throw new Error("Flatten.forward() expects 1 argument: (input)");
-    const flat = [];
-    nnCollect(input, flat, "Flatten.forward()");
-    if (flat.length === 0) throw new Error("Flatten.forward() input must contain a number");
     this._template = nnMapDeep(input, function (n) { return n; }, "Flatten.forward()");
-    return flat;
+    if (nnIsRank4(input)) {
+      this._batched = true;
+      const rows = [];
+      for (let b = 0; b < input.length; b++) rows.push(nnFlattenOne(input[b]));
+      return rows;
+    }
+    this._batched = false;
+    return nnFlattenOne(input);
   };
 
   Flatten.prototype.backward = function (upstream) {
     if (arguments.length !== 1) throw new Error("Flatten.backward() expects 1 argument: (upstream)");
     if (this._template == null) throw new Error("Flatten.backward() requires forward() first");
-    const grad = neuralRequireVector("Flatten.backward", upstream, "upstream");
-    const index = { i: 0 };
-    const restored = nnScatter(grad, this._template, index, "Flatten.backward()");
-    if (index.i !== grad.length) throw new Error("Flatten.backward() upstream length must match the forward output");
-    return restored;
+    if (this._batched) {
+      if (!neuralIsMatrix(upstream) || upstream.length !== this._template.length) {
+        throw new Error("Flatten.backward() upstream length must match the forward output");
+      }
+      const restored = [];
+      for (let b = 0; b < this._template.length; b++) restored.push(nnScatterOne(upstream[b], this._template[b]));
+      return restored;
+    }
+    return nnScatterOne(upstream, this._template);
   };
 
   function BatchNorm2D(numFeatures, momentum, eps) {

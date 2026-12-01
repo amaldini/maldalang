@@ -9,7 +9,8 @@ using MaldaLang.Interpreter;
 using ValueType = MaldaLang.Interpreter.ValueType;
 
 /// <summary>
-/// A fixed stack of neural network layers (Dense, Conv2D, pooling, etc.). <c>fit</c> is online SGD.
+/// A fixed stack of neural network layers (Dense, Conv2D, pooling, etc.). <c>fit</c> is SGD,
+/// one sample at a time unless a batch size is passed.
 /// It is not an autograd tape and it does not implement Adam.
 /// Supports any layer with forward/backward/sgd methods for composable networks.
 /// </summary>
@@ -139,8 +140,8 @@ public sealed class SequentialInstance : ObjectInstance, INeuralLayer
 
     public RuntimeValue Fit(List<RuntimeValue> args, Interpreter? interpreter = null)
     {
-        if (args.Count < 4 || args.Count > 5)
-            throw new RuntimeException("Sequential.fit() expects 4 or 5 arguments: (inputs, targets, epochs, lr, loss?)");
+        if (args.Count < 4 || args.Count > 7)
+            throw new RuntimeException("Sequential.fit() expects 4 to 7 arguments: (inputs, targets, epochs, lr, loss?, batchSize?, shuffle?)");
         if (args[0].Type != ValueType.Array || args[1].Type != ValueType.Array)
             throw new RuntimeException("Sequential.fit() expects inputs and targets to be arrays");
 
@@ -152,7 +153,7 @@ public sealed class SequentialInstance : ObjectInstance, INeuralLayer
         var epochs = DenseInstance.RequirePositiveInt("Sequential.fit", args[2], "epochs");
         var learningRate = DenseInstance.RequireFinite("Sequential.fit", args[3], "lr");
         var loss = "mse";
-        if (args.Count == 5)
+        if (args.Count >= 5)
         {
             if (args[4].Type != ValueType.String)
                 throw new RuntimeException("Sequential.fit() loss must be a string");
@@ -162,34 +163,126 @@ public sealed class SequentialInstance : ObjectInstance, INeuralLayer
         if (loss is not ("mse" or "crossEntropy"))
             throw new RuntimeException("Sequential.fit() loss must be \"mse\" or \"crossEntropy\"");
 
+        var batchSize = args.Count >= 6
+            ? DenseInstance.RequirePositiveInt("Sequential.fit", args[5], "batchSize")
+            : 1;
+
+        var shuffle = false;
+        if (args.Count == 7)
+        {
+            if (args[6].Type != ValueType.Boolean)
+                throw new RuntimeException("Sequential.fit() shuffle must be a boolean");
+            shuffle = args[6].AsBoolean();
+        }
+
         var mean = 0.0;
+        var step = RuntimeValue.Float(learningRate);
         for (var epoch = 0; epoch < epochs; epoch++)
         {
-            var total = 0.0;
-            for (var sample = 0; sample < inputs.Count; sample++)
+            var epochInputs = inputs;
+            var epochTargets = targets;
+            if (shuffle)
             {
-                var output = Forward(inputs[sample], interpreter);
-                RuntimeValue upstream;
-                if (loss == "mse")
-                {
-                    var target = AsTargetVector(targets[sample], output);
-                    total += NnStdLib.Call("mse", new List<RuntimeValue> { output, target }).AsFloat();
-                    upstream = NnStdLib.MseGrad(new List<RuntimeValue> { output, target });
-                }
-                else
-                {
-                    total += NnStdLib.Call("crossEntropyFromLogits", new List<RuntimeValue> { output, targets[sample] }).AsFloat();
-                    upstream = NnStdLib.SoftmaxGrad(new List<RuntimeValue> { output, targets[sample] });
-                }
+                epochInputs = new List<RuntimeValue>(inputs);
+                epochTargets = new List<RuntimeValue>(targets);
+                ShufflePairs(epochInputs, epochTargets);
+            }
 
-                Backward(new List<RuntimeValue> { upstream }, interpreter);
-                Sgd(new List<RuntimeValue> { RuntimeValue.Float(learningRate) }, interpreter);
+            var total = 0.0;
+            if (batchSize == 1)
+            {
+                for (var sample = 0; sample < epochInputs.Count; sample++)
+                {
+                    var output = Forward(epochInputs[sample], interpreter);
+                    var upstream = SampleLoss(loss, output, epochTargets[sample], ref total);
+                    Backward(new List<RuntimeValue> { upstream }, interpreter);
+                    Sgd(new List<RuntimeValue> { step }, interpreter);
+                }
+            }
+            else
+            {
+                for (var start = 0; start < epochInputs.Count; start += batchSize)
+                {
+                    var count = Math.Min(batchSize, epochInputs.Count - start);
+                    var output = Forward(Stack(epochInputs, start, count), interpreter);
+                    var upstream = BatchLoss(loss, output, epochTargets, start, count, ref total);
+                    Backward(new List<RuntimeValue> { upstream }, interpreter);
+                    Sgd(new List<RuntimeValue> { step }, interpreter);
+                }
             }
 
             mean = total / inputs.Count;
         }
 
         return RuntimeValue.Float(mean);
+    }
+
+    private RuntimeValue SampleLoss(string loss, RuntimeValue output, RuntimeValue target, ref double total)
+    {
+        if (loss == "mse")
+        {
+            var vector = AsTargetVector(target, output);
+            total += NnStdLib.Call("mse", new List<RuntimeValue> { output, vector }).AsFloat();
+            return NnStdLib.MseGrad(new List<RuntimeValue> { output, vector });
+        }
+
+        total += NnStdLib.Call("crossEntropyFromLogits", new List<RuntimeValue> { output, target }).AsFloat();
+        return NnStdLib.SoftmaxGrad(new List<RuntimeValue> { output, target });
+    }
+
+    private RuntimeValue BatchLoss(string loss, RuntimeValue output, List<RuntimeValue> targets, int start, int count, ref double total)
+    {
+        if (!DenseInstance.IsMatrix(output) || output.AsArray().Count != count)
+            throw new RuntimeException("Sequential.fit() batch output must have one row per sample");
+
+        if (loss == "mse")
+        {
+            var batchTargets = AsBatchTargets(targets, start, count, output);
+            total += NnStdLib.Call("mse", new List<RuntimeValue> { output, batchTargets }).AsFloat() * count;
+            return NnStdLib.MseGrad(new List<RuntimeValue> { output, batchTargets });
+        }
+
+        var rows = output.AsArray();
+        var grads = new List<RuntimeValue>(count);
+        for (var i = 0; i < count; i++)
+        {
+            total += NnStdLib.Call("crossEntropyFromLogits", new List<RuntimeValue> { rows[i], targets[start + i] }).AsFloat();
+            grads.Add(NnStdLib.SoftmaxGrad(new List<RuntimeValue> { rows[i], targets[start + i] }));
+        }
+
+        return RuntimeValue.Array(grads);
+    }
+
+    private static RuntimeValue Stack(List<RuntimeValue> samples, int start, int count)
+    {
+        var batch = new List<RuntimeValue>(count);
+        for (var i = 0; i < count; i++)
+            batch.Add(samples[start + i]);
+        return RuntimeValue.Array(batch);
+    }
+
+    private static void ShufflePairs(List<RuntimeValue> inputs, List<RuntimeValue> targets)
+    {
+        for (var i = inputs.Count - 1; i > 0; i--)
+        {
+            var draw = BuiltInFunctions.CallBuiltIn("randomInt", new List<RuntimeValue>
+            {
+                RuntimeValue.Integer(0),
+                RuntimeValue.Integer(i)
+            }, null);
+            var j = draw.AsInteger();
+            (inputs[i], inputs[j]) = (inputs[j], inputs[i]);
+            (targets[i], targets[j]) = (targets[j], targets[i]);
+        }
+    }
+
+    private static RuntimeValue AsBatchTargets(List<RuntimeValue> targets, int start, int count, RuntimeValue output)
+    {
+        var rows = output.AsArray();
+        var stacked = new List<RuntimeValue>(count);
+        for (var i = 0; i < count; i++)
+            stacked.Add(AsTargetVector(targets[start + i], rows[i]));
+        return RuntimeValue.Array(stacked);
     }
 
     private static List<ObjectInstance> ReadLayers(RuntimeValue value)

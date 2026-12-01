@@ -1,0 +1,25 @@
+// One mini-batch, then an NCHW map through Flatten into Dense.
+//
+// fit without batchSize still trains one sample at a time. batchSize 2
+// stacks the two rows for one forward, one backward, and one sgd.
+// shuffle is false here, so the order is the array order.
+
+var net = new Sequential([new Dense(1, 1, "linear", 0.0)]);
+var loss = net.fit([[1.0], [3.0]], [2.0, 6.0], 1, 0.5, "mse", 2, false);
+io.print("One batch, loss " + string(int(loss)) + ", weight " + string(int(net.layers[0].weights[0][0])));
+
+var head = new Dense(4, 1, "linear", 0.0);
+head.weights[0][0] = 1.0;
+head.weights[1][0] = 1.0;
+head.weights[2][0] = 1.0;
+head.weights[3][0] = 1.0;
+head.bias[0] = 0.0;
+var cnn = new Sequential([new Flatten(), head]);
+var scores = cnn.forward([
+    [[[1.0, 0.0], [0.0, 0.0]]],
+    [[[0.0, 1.0], [1.0, 0.0]]]
+]);
+io.print("NCHW rows " + string(scores.length) + ", first score " + string(int(scores[0][0])) + ", second score " + string(int(scores[1][0])));
+if (int(loss) == 20 && scores.length == 2 && int(scores[0][0]) == 1 && int(scores[1][0]) == 2) {
+    io.print("The batch pipeline kept one row per sample.");
+}

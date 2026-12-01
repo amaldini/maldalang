@@ -235,7 +235,12 @@ A CHW picture wrapped in one more list is a batch of one: `input[0][0][0]` is a 
 `nn.sequential` builds only `Dense` rows. A conv block, and a net made of smaller nets,
 is `new Sequential([...])`, including a nested `Sequential` or a class with `forward` and
 `backward` (`sgd`, `train`, and `eval` are optional). `train()` / `eval()` on `Sequential` and
-`Parallel` call the same method on every child that defines it. `new Parallel([branch, ...], "add")`
+`Parallel` call the same method on every child that defines it. `Dense.forward` accepts a
+vector or a `[batch, inFeatures]` matrix. `Flatten` of NCHW keeps that batch axis;
+CHW still becomes one vector. `nn.mse` on two matrices is the mean over every cell.
+`Sequential.fit(inputs, targets, epochs, lr, loss?, batchSize?, shuffle?)` stays one sample
+at a time when `batchSize` is omitted or `1`. A larger batch stacks samples, and `shuffle`
+reorders each epoch with `math.randomInt` after `math.seed`. `new Parallel([branch, ...], "add")`
 sums same-shaped outputs and sends the same upstream to every branch. `"concat"` joins vectors,
 or joins CHW / NCHW maps on the channel axis, and `backward` splits that axis. `new Identity()`
 is the skip. See Reference Manual 14.10.1, 14.10.2, and 14.11.6.

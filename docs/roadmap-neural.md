@@ -1,6 +1,6 @@
 # MALDA neural-nets kit
 
-**Status:** N0–N4 and N6–N16 landed; N5 partial; N17–N21 planned  
+**Status:** N0–N4 and N6–N17 landed; N5 partial; N18–N21 planned  
 **Created:** 2026-09-20  
 **Audience:** maintainers extending `math.*`, `nn.*`, and the offline AI_Theory track after Final 1.0
 
@@ -71,7 +71,7 @@ that share an input. They are not a module zoo and not a tape.
 | 14 | **N14** Parallel composition | Landed | `Parallel` (`add` / `concat`) and `Identity`. Same `forward` / `backward` / `sgd` contract. No tape, no gate |
 | 15 | **N15** Save and load weights | Landed | `state()` / `load(state)` on every layer. Train once, reload into a net built the same way. No architecture in the state, no file format of its own |
 | 16 | **N16** `INeuralLayer`, `train()`/`eval()`, custom layers | Landed | One C# layer dispatch. `train()`/`eval()` walk `Sequential` and `Parallel`. A user class with `forward` / `backward` is a layer |
-| 17 | **N17** Batched pipeline & `fit` polish | Planned | End-to-end mini-batching (`NCHW -> Flatten -> Dense`), 2D `nn.mse`, and optional deterministic shuffle / batching on `Sequential.fit` |
+| 17 | **N17** Batched pipeline & `fit` polish | Landed | End-to-end mini-batching (`NCHW -> Flatten -> Dense`), 2D `nn.mse`, and optional deterministic shuffle / batching on `Sequential.fit` |
 | 18 | **N18** Expose gradients (`grads()`) | Planned | Mirror `state()` with `grads()` so user-written Momentum, Adam, weight decay, and gradient clipping work on `Sequential` / `Parallel` without adding optimizer builtins |
 | 19 | **N19** Layer ergonomics | Planned | Generic N-D `Dropout(p)`, projected `SelfAttention(dim, scale?)` for variable-length sequences, and clearer init/documentation |
 | 20 | **N20** Runtime performance & SIMD | Planned | Native flat `double[]` storage, zero-alloc RNG in dropout, direct activation kernels, cache-friendly/SIMD `matmul`/`dot`/`dense`, and lighter C# transpile dispatch |
@@ -111,7 +111,7 @@ N15 state() / load(state) on every layer  (landed)
     save_load_state.malda
 N16 INeuralLayer + container train/eval   (landed)
     user-defined layers in Sequential / Parallel
-N17 NCHW -> Flatten -> Dense batching     (planned)
+N17 NCHW -> Flatten -> Dense batching     (landed)
     2D nn.mse + Sequential.fit shuffle/batch
 N18 layer.grads() mirroring state()       (planned)
     user-land Adam / clipping on Sequential
@@ -326,14 +326,15 @@ The reference manual sections are [14.10](../ReferenceManual/14-neural-nets.html
 
 ---
 
-## N17 — Batched pipeline (`NCHW -> Flatten -> Dense`), 2D `nn.mse`, and `Sequential.fit` (planned)
+## N17 — Batched pipeline (`NCHW -> Flatten -> Dense`), 2D `nn.mse`, and `Sequential.fit`
 
-Close the batching seam between spatial layers and dense classifiers so mini-batches flow through a full `Sequential` network (letting `BatchNorm2D` normalize across real batches `N > 1`):
+`Dense.forward` and `backward` take a vector or a `[batch, inFeatures]` matrix on the interpreter, the C# transpile, and JavaScript. The matrix path is `nn.dense` / `nn.denseBackward`. A batch bias gradient is the sum over the rows.
 
-- **`Dense.forward` / `backward`:** accept 2D `[batch, inFeatures]` matrices in addition to 1D vectors (C# + JS), delegating to `nn.dense` / `nn.denseBackward` which already support 2D batches.
-- **`Flatten.forward` / `backward`:** preserve the batch axis for rank-4 `NCHW` inputs (`[N, C, H, W]` → `[N, C*H*W]` and back), while keeping rank-3 `CHW` and lower-rank inputs flattening to 1D.
-- **`nn.mse`:** extend `MathNeural.Mse` and JS `mathMse` to accept 2D matrices, matching `nn.mseGrad`.
-- **`Sequential.fit`:** preserve `(inputs, targets, epochs, lr, loss?)` compatibility and add optional deterministic shuffle (seeded by `math.seed`) and mini-batch support.
+`Flatten` still turns a CHW map, and any tensor of rank 3 or less, into one vector. An NCHW batch (`input[0][0][0]` is a row) becomes `[batch, channels * height * width]`, and `backward` restores that shape. `BatchNorm2D` already normalized across `N > 1`; the rows now reach `Dense`.
+
+`nn.mse` accepts two matrices of the same shape and returns the mean over every cell, beside the scalar and vector cases. `nn.mseGrad` was already elementwise on a matrix.
+
+`Sequential.fit(inputs, targets, epochs, lr, loss?, batchSize?, shuffle?)` keeps the old call. `batchSize` defaults to `1`: one sample, then `sgd`, before the next sample. A larger size stacks that many samples (vectors become a matrix, CHW maps become NCHW) for one forward, one backward, and one `sgd`. The last batch of an epoch may be shorter. `shuffle` defaults to `false`. `true` reorders each epoch with `math.randomInt`, so `math.seed` fixes the order on that backend. `Examples/AI_Theory/batch_fit.malda` is one batch step and one NCHW score. The reference manual sections are [14.6](../ReferenceManual/14-neural-nets.html#losses), [14.10](../ReferenceManual/14-neural-nets.html#sequential), and [14.11.7](../ReferenceManual/14-neural-nets.html#conv-net).
 
 ---
 

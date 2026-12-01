@@ -146,6 +146,31 @@ internal static class MathNeural
             return RuntimeValue.Float(d * d);
         }
 
+        if (IsMatrix(args[0]) || IsMatrix(args[1]))
+        {
+            var predMatrix = RequireMatrix("mse", args[0], "first");
+            var targetMatrix = RequireMatrix("mse", args[1], "second");
+            if (predMatrix.Count == 0 || predMatrix.Count != targetMatrix.Count || predMatrix[0].Count == 0)
+                throw new RuntimeException("mse() expects two non-empty numeric matrices of the same shape");
+            var sumSquares = 0.0;
+            var cells = 0;
+            for (var row = 0; row < predMatrix.Count; row++)
+            {
+                if (predMatrix[row].Count != targetMatrix[row].Count)
+                    throw new RuntimeException("mse() expects two non-empty numeric matrices of the same shape");
+                for (var col = 0; col < predMatrix[row].Count; col++)
+                {
+                    var diff = predMatrix[row][col] - targetMatrix[row][col];
+                    sumSquares += diff * diff;
+                    cells++;
+                }
+            }
+
+            if (cells == 0)
+                throw new RuntimeException("mse() expects two non-empty numeric matrices of the same shape");
+            return RuntimeValue.Float(sumSquares / cells);
+        }
+
         var pred = RequireVector("mse", args[0], "first");
         var target = RequireVector("mse", args[1], "second");
         if (pred.Count == 0 || target.Count == 0)
