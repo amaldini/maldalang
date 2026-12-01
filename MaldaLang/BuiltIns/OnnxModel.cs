@@ -17,8 +17,9 @@ using ValueType = MaldaLang.Interpreter.ValueType;
 /// </summary>
 public sealed class OnnxModelInstance : ObjectInstance, IDisposable
 {
-    private readonly InferenceSession _session;
+    private InferenceSession? _session;
     private readonly string _modelPath;
+    private bool _closed;
 
     public OnnxModelInstance(string modelPath) : base(null)
     {
@@ -46,7 +47,7 @@ public sealed class OnnxModelInstance : ObjectInstance, IDisposable
     {
         if (name == "modelPath")
             return RuntimeValue.String(_modelPath);
-        if (name is "inputs" or "outputs" or "run")
+        if (name is "inputs" or "outputs" or "run" or "close")
         {
             var wrapper = new FunctionValue(null, null, false, null);
             wrapper.BuiltInInstance = this;
@@ -64,6 +65,8 @@ public sealed class OnnxModelInstance : ObjectInstance, IDisposable
     public RuntimeValue run(object? feeds) =>
         Run(new List<RuntimeValue> { RuntimeHelpersToValue(feeds) });
 
+    public RuntimeValue close() => Close(new List<RuntimeValue>());
+
     public RuntimeValue CallMethod(string methodName, List<RuntimeValue> args, Interpreter? interpreter = null)
     {
         return methodName switch
@@ -71,16 +74,26 @@ public sealed class OnnxModelInstance : ObjectInstance, IDisposable
             "inputs" => Inputs(),
             "outputs" => Outputs(),
             "run" => Run(args),
+            "close" => Close(args),
             _ => throw new RuntimeException($"Undefined method '{methodName}' on OnnxModel.")
         };
     }
 
-    public RuntimeValue Inputs() => Describe(_session.InputMetadata);
+    public RuntimeValue Inputs()
+    {
+        RequireOpen();
+        return Describe(_session!.InputMetadata);
+    }
 
-    public RuntimeValue Outputs() => Describe(_session.OutputMetadata);
+    public RuntimeValue Outputs()
+    {
+        RequireOpen();
+        return Describe(_session!.OutputMetadata);
+    }
 
     public RuntimeValue Run(List<RuntimeValue> args)
     {
+        RequireOpen();
         if (args.Count != 1)
             throw new RuntimeException("OnnxModel.run() expects 1 argument: (feeds)");
         var feeds = ReadFeeds(args[0]);
@@ -90,19 +103,17 @@ public sealed class OnnxModelInstance : ObjectInstance, IDisposable
         var named = new List<NamedOnnxValue>();
         foreach (var (name, tensor) in feeds)
         {
-            if (!_session.InputMetadata.TryGetValue(name, out var meta))
+            if (!_session!.InputMetadata.TryGetValue(name, out var meta))
                 throw new RuntimeException($"OnnxModel.run() unknown input '{name}'");
             named.Add(ToNamedValue(name, tensor, meta));
         }
 
         try
         {
-            using var results = _session.Run(named);
+            using var results = _session!.Run(named);
             var output = new DictionaryInstance();
             foreach (var result in results)
-            {
                 output.Set(result.Name, TensorToValue(result));
-            }
 
             return RuntimeValue.Object(output);
         }
@@ -112,7 +123,28 @@ public sealed class OnnxModelInstance : ObjectInstance, IDisposable
         }
     }
 
-    public void Dispose() => _session.Dispose();
+    public RuntimeValue Close(List<RuntimeValue> args)
+    {
+        if (args.Count != 0)
+            throw new RuntimeException("OnnxModel.close() expects 0 arguments");
+        Dispose();
+        return RuntimeValue.Null();
+    }
+
+    public void Dispose()
+    {
+        if (_closed)
+            return;
+        _closed = true;
+        _session?.Dispose();
+        _session = null;
+    }
+
+    void RequireOpen()
+    {
+        if (_closed || _session is null)
+            throw new RuntimeException("OnnxModel is closed");
+    }
 
     static RuntimeValue Describe(IReadOnlyDictionary<string, NodeMetadata> metadata)
     {
@@ -140,15 +172,35 @@ public sealed class OnnxModelInstance : ObjectInstance, IDisposable
         var obj = value.AsObject();
         var feeds = new Dictionary<string, TensorValue>(StringComparer.Ordinal);
         foreach (var key in obj.GetAllKeys())
-        {
-            var tensorValue = obj.Get(key, null);
-            feeds[key] = ReadTensor(tensorValue, key);
-        }
+            feeds[key] = ReadTensor(obj.Get(key, null), key);
 
         return feeds;
     }
 
     static TensorValue ReadTensor(RuntimeValue value, string name)
+    {
+        var shape = new List<int>();
+        var numbers = new List<double>();
+        var flags = new List<bool>();
+        var sawBool = false;
+        var sawNumber = false;
+        var leafDepth = -1;
+        ReadRank(value, shape, 0, numbers, flags, ref sawBool, ref sawNumber, ref leafDepth, name);
+        if (sawBool && sawNumber)
+            throw new RuntimeException($"OnnxModel.run() feed '{name}' must be a nested numeric array");
+        return new TensorValue(shape.ToArray(), numbers.ToArray(), flags.ToArray(), sawBool);
+    }
+
+    static void ReadRank(
+        RuntimeValue value,
+        List<int> shape,
+        int depth,
+        List<double> numbers,
+        List<bool> flags,
+        ref bool sawBool,
+        ref bool sawNumber,
+        ref int leafDepth,
+        string name)
     {
         if (value.Type != ValueType.Array)
             throw new RuntimeException($"OnnxModel.run() feed '{name}' must be a nested numeric array");
@@ -157,106 +209,167 @@ public sealed class OnnxModelInstance : ObjectInstance, IDisposable
         if (items.Count == 0)
             throw new RuntimeException($"OnnxModel.run() feed '{name}' must be a nested numeric array");
 
-        if (items[0].Type == ValueType.Array)
-        {
-            var rows = new List<List<double>>(items.Count);
-            var width = -1;
-            foreach (var rowValue in items)
-            {
-                if (rowValue.Type != ValueType.Array)
-                    throw new RuntimeException($"OnnxModel.run() feed '{name}' must be a rectangular matrix");
-                var cells = rowValue.AsArray();
-                if (width < 0)
-                    width = cells.Count;
-                else if (cells.Count != width)
-                    throw new RuntimeException($"OnnxModel.run() feed '{name}' must be a rectangular matrix");
-                var row = new List<double>(cells.Count);
-                foreach (var cell in cells)
-                    row.Add(AsNumeric(cell, name));
-                rows.Add(row);
-            }
+        if (shape.Count == depth)
+            shape.Add(items.Count);
+        else if (shape[depth] != items.Count)
+            throw new RuntimeException($"OnnxModel.run() feed '{name}' must be a rectangular tensor");
 
-            return new TensorValue(new[] { rows.Count, width }, rows.SelectMany(r => r).ToArray());
+        var nested = items[0].Type == ValueType.Array;
+        if (!nested)
+        {
+            if (leafDepth < 0)
+                leafDepth = depth;
+            else if (leafDepth != depth)
+                throw new RuntimeException($"OnnxModel.run() feed '{name}' must be a rectangular tensor");
         }
 
-        var flat = new double[items.Count];
-        for (var i = 0; i < items.Count; i++)
-            flat[i] = AsNumeric(items[i], name);
-        return new TensorValue(new[] { flat.Length }, flat);
+        foreach (var item in items)
+        {
+            if (nested)
+            {
+                if (item.Type != ValueType.Array)
+                    throw new RuntimeException($"OnnxModel.run() feed '{name}' must be a rectangular tensor");
+                ReadRank(item, shape, depth + 1, numbers, flags, ref sawBool, ref sawNumber, ref leafDepth, name);
+                continue;
+            }
+
+            if (item.Type == ValueType.Array)
+                throw new RuntimeException($"OnnxModel.run() feed '{name}' must be a rectangular tensor");
+            if (item.Type == ValueType.Boolean)
+            {
+                sawBool = true;
+                flags.Add(item.AsBoolean());
+                continue;
+            }
+
+            sawNumber = true;
+            numbers.Add(AsNumeric(item, name));
+        }
     }
 
     static NamedOnnxValue ToNamedValue(string name, TensorValue tensor, NodeMetadata meta)
     {
-        if (meta.ElementType == typeof(long) || meta.ElementType == typeof(int))
+        var type = meta.ElementType;
+        if (type == typeof(bool))
         {
-            var longs = tensor.Values.Select(v => (long)Math.Truncate(v)).ToArray();
-            return NamedOnnxValue.CreateFromTensor(name, new DenseTensor<long>(longs, tensor.Shape));
+            if (!tensor.IsBool)
+                throw new RuntimeException($"OnnxModel.run() feed '{name}' must be a nested boolean array");
+            return NamedOnnxValue.CreateFromTensor(name, new DenseTensor<bool>(tensor.Bools, tensor.Shape));
         }
 
-        var floats = tensor.Values.Select(v => (float)v).ToArray();
-        return NamedOnnxValue.CreateFromTensor(name, new DenseTensor<float>(floats, tensor.Shape));
+        if (tensor.IsBool)
+            throw new RuntimeException($"OnnxModel.run() feed '{name}' must be a nested numeric array");
+
+        if (type == typeof(float))
+        {
+            var values = new float[tensor.Numbers.Length];
+            for (var i = 0; i < values.Length; i++)
+                values[i] = (float)tensor.Numbers[i];
+            return NamedOnnxValue.CreateFromTensor(name, new DenseTensor<float>(values, tensor.Shape));
+        }
+
+        if (type == typeof(double))
+            return NamedOnnxValue.CreateFromTensor(name, new DenseTensor<double>(tensor.Numbers, tensor.Shape));
+
+        if (type == typeof(int))
+        {
+            var values = new int[tensor.Numbers.Length];
+            for (var i = 0; i < values.Length; i++)
+                values[i] = ToInt32(tensor.Numbers[i], name);
+            return NamedOnnxValue.CreateFromTensor(name, new DenseTensor<int>(values, tensor.Shape));
+        }
+
+        if (type == typeof(long))
+        {
+            var values = new long[tensor.Numbers.Length];
+            for (var i = 0; i < values.Length; i++)
+                values[i] = ToInt64(tensor.Numbers[i], name);
+            return NamedOnnxValue.CreateFromTensor(name, new DenseTensor<long>(values, tensor.Shape));
+        }
+
+        throw new RuntimeException($"OnnxModel.run() feed '{name}' has unsupported element type {type}");
     }
 
     static RuntimeValue TensorToValue(DisposableNamedOnnxValue result)
     {
-        try
-        {
-            var floats = result.AsEnumerable<float>().ToArray();
-            return PackTensor(floats.Select(v => (double)v).ToArray(), result);
-        }
-        catch
-        {
-            try
-            {
-                var longs = result.AsEnumerable<long>().ToArray();
-                return PackTensor(longs.Select(v => (double)v).ToArray(), result);
-            }
-            catch
-            {
-                var first = result.AsEnumerable<float>().FirstOrDefault();
-                return RuntimeValue.Float(first);
-            }
-        }
+        var value = result.Value;
+        if (value is Tensor<float> floats)
+            return PackTensor(floats.Dimensions.ToArray(), Map(floats, item => RuntimeValue.Float(item)));
+        if (value is Tensor<double> doubles)
+            return PackTensor(doubles.Dimensions.ToArray(), Map(doubles, item => RuntimeValue.Float(item)));
+        if (value is Tensor<int> ints)
+            return PackTensor(ints.Dimensions.ToArray(), Map(ints, item => RuntimeValue.Integer(item)));
+        if (value is Tensor<long> longs)
+            return PackTensor(longs.Dimensions.ToArray(), Map(longs, item => RuntimeValue.Float(item)));
+        if (value is Tensor<bool> flags)
+            return PackTensor(flags.Dimensions.ToArray(), Map(flags, item => RuntimeValue.Boolean(item)));
+
+        var typeName = value?.GetType().ToString() ?? "null";
+        throw new RuntimeException($"OnnxModel.run() output '{result.Name}' has unsupported element type {typeName}");
     }
 
-    static RuntimeValue PackTensor(double[] values, DisposableNamedOnnxValue result)
+    static List<RuntimeValue> Map<T>(Tensor<T> tensor, Func<T, RuntimeValue> cell)
     {
-        var dims = TryGetDimensions(result);
-        if (dims is { Length: 2 } && dims[0] > 0 && dims[1] > 0 && values.Length == dims[0] * dims[1])
-        {
-            var rows = new List<RuntimeValue>(dims[0]);
-            for (var i = 0; i < dims[0]; i++)
-            {
-                var row = new List<RuntimeValue>(dims[1]);
-                for (var j = 0; j < dims[1]; j++)
-                    row.Add(RuntimeValue.Float(values[i * dims[1] + j]));
-                rows.Add(RuntimeValue.Array(row));
-            }
+        var cells = new List<RuntimeValue>(checked((int)tensor.Length));
+        foreach (var value in tensor)
+            cells.Add(cell(value));
+        return cells;
+    }
 
-            return RuntimeValue.Array(rows);
+    static RuntimeValue PackTensor(int[] dims, List<RuntimeValue> cells)
+    {
+        if (dims.Length == 0)
+            return cells.Count == 1 ? cells[0] : RuntimeValue.Array(cells);
+
+        long product = 1;
+        foreach (var dim in dims)
+        {
+            if (dim < 0)
+                return RuntimeValue.Array(cells);
+            product *= dim;
         }
 
-        var list = new List<RuntimeValue>(values.Length);
-        foreach (var value in values)
-            list.Add(RuntimeValue.Float(value));
+        if (product != cells.Count)
+            return RuntimeValue.Array(cells);
+
+        var cursor = 0;
+        return Nest(dims, 0, cells, ref cursor);
+    }
+
+    static RuntimeValue Nest(int[] dims, int axis, List<RuntimeValue> cells, ref int cursor)
+    {
+        var list = new List<RuntimeValue>(dims[axis]);
+        if (axis == dims.Length - 1)
+        {
+            for (var i = 0; i < dims[axis]; i++)
+                list.Add(cells[cursor++]);
+            return RuntimeValue.Array(list);
+        }
+
+        for (var i = 0; i < dims[axis]; i++)
+            list.Add(Nest(dims, axis + 1, cells, ref cursor));
         return RuntimeValue.Array(list);
     }
 
-    static int[]? TryGetDimensions(DisposableNamedOnnxValue result)
+    static int ToInt32(double value, string name)
     {
+        var truncated = Math.Truncate(value);
+        if (truncated < int.MinValue || truncated > int.MaxValue)
+            throw new RuntimeException($"OnnxModel.run() feed '{name}' has a value outside int32");
+        return (int)truncated;
+    }
+
+    static long ToInt64(double value, string name)
+    {
+        var truncated = Math.Truncate(value);
         try
         {
-            if (result.Value is Tensor<float> tf)
-                return tf.Dimensions.ToArray();
-            if (result.Value is Tensor<long> tl)
-                return tl.Dimensions.ToArray();
+            return (long)truncated;
         }
-        catch
+        catch (OverflowException)
         {
-            // Fall through to a flat list.
+            throw new RuntimeException($"OnnxModel.run() feed '{name}' has a value outside int64");
         }
-
-        return null;
     }
 
     static double AsNumeric(RuntimeValue value, string name)
@@ -294,5 +407,5 @@ public sealed class OnnxModelInstance : ObjectInstance, IDisposable
         throw new RuntimeException("OnnxModel.run() expects a feeds object mapping input names to arrays");
     }
 
-    readonly record struct TensorValue(int[] Shape, double[] Values);
+    readonly record struct TensorValue(int[] Shape, double[] Numbers, bool[] Bools, bool IsBool);
 }

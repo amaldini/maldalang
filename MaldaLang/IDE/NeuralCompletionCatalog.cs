@@ -225,7 +225,8 @@ internal static class NeuralCompletionCatalog
             Prop("modelPath", "string"),
             Method("inputs"),
             Method("outputs"),
-            Method("run", "feeds"))
+            Method("run", "feeds"),
+            Method("close"))
     };
 
     private static readonly Dictionary<string, string[]> Constructors = new(StringComparer.Ordinal)

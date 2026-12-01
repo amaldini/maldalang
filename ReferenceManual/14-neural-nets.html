@@ -279,7 +279,7 @@ print(int(probs[1] * 100));</code></pre>
         <p><code>attention_is_all_you_need.malda</code> is the step after that block. It stays on <code>math.matmul</code> and adds multi-head attention, the same sinusoids, and the encoder-decoder. <code>microgpt.malda</code> is a tiny character model on that track. <code>embedding_2d.malda</code> projects a hash embedding and lists VectorDB neighbors. <code>onnx_inspect.malda</code> loads <code>new OnnxModel(path)</code> on a small identity model: inspect and one forward, on the host, with no training step. <code>malda play Examples/Games/xor_decision_boundary.malda</code> draws the XOR field. <code>malda play Examples/Games/softmax_decision_boundary.malda</code> draws the three softmax regions. <code>malda play Examples/Games/cartpole_neural.malda</code> fits a canvas policy to a score of the pole and the cart. <code>malda play Examples/Games/grand_prix_neural.malda</code> fits that policy to a driving coach on eight Grand Prix circuits. <code>malda play Examples/Games/spoken_reward.malda</code> fits a 4-12-1 net to a painted or spoken reward, and the creature follows the net rather than the reward. The return itself is <a href="#policy">14.6.2</a>.</p>
 
         <h2 id="backends">14.8 Backends</h2>
-        <p>Interpreter, C# transpile, and JavaScript all run <code>math.dot</code> / <code>matmul</code> / <code>transpose</code>, <code>nn.*</code>, <code>new Dense</code> / <code>new Sequential</code> / <code>new Parallel</code> / <code>new Identity</code>, and the layer classes in <a href="#other-layers">14.11</a>. <code>OnnxModel</code> is host-only. There is no tensor type, no autograd tape, and no <code>Adam</code> or data loader in core. There is no flat alias for <code>nn</code> names: write <code>nn.relu</code>, not <code>relu</code>.</p>
+        <p>Interpreter, C# transpile, and JavaScript all run <code>math.dot</code> / <code>matmul</code> / <code>transpose</code>, <code>nn.*</code>, <code>new Dense</code> / <code>new Sequential</code> / <code>new Parallel</code> / <code>new Identity</code>, and the layer classes in <a href="#other-layers">14.11</a>. <code>OnnxModel</code> is host-only (<a href="#onnx-model">14.12</a>). There is no tensor type, no autograd tape, and no <code>Adam</code> or data loader in core. There is no flat alias for <code>nn</code> names: write <code>nn.relu</code>, not <code>relu</code>.</p>
 
         <h2 id="signatures">14.9 Signatures</h2>
         <p>Arity and return values. The layer model is the rest of this chapter. Interpreter, C# transpile, and JavaScript all run <code>nn.*</code>. There is no flat alias.</p>
@@ -921,6 +921,27 @@ print(int(head.wq[0][0]));</code></pre>
         <tbody>
         <tr class="sig"><td colspan="3"><code>SelfAttention.forward(x, mask?)</code> / <code>backward(upstream)</code> / <code>sgd(lr)</code></td></tr>
         <tr><td>1 argument, or 2 for <code>forward</code></td><td>matrix, matrix, null</td><td><code>x</code> is <code>[sequence, dim]</code>. A mask entry below <code>0.5</code> blocks that score. <code>probs</code> is available after <code>forward</code></td></tr>
+        </tbody>
+        </table>
+
+        <h2 id="onnx-model">14.12 OnnxModel</h2>
+        <p><code>new OnnxModel(path)</code> loads an ONNX file for inspection and one forward. It is host-only: the interpreter and C# transpile. JavaScript has no ONNX runtime. <code>inputs()</code> and <code>outputs()</code> list each tensor's name, element type, and shape. <code>run(feeds)</code> takes an object whose keys are input names. A feed is a rectangular nest of any rank: a vector, a matrix, a sequence <code>[N, T, D]</code>, a vision map <code>[N, C, H, W]</code>, or a deeper nest. The result has that same rank.</p>
+        <p>The numbers you write are MALDA numbers. The tensor sent to the model follows the input's element type. <code>float</code> and <code>double</code> stay those widths, so a <code>double</code> input keeps a value that <code>float</code> would round. <code>int32</code> is a 32-bit tensor, and <code>int64</code> is a 64-bit tensor. A boolean input takes <code>true</code> and <code>false</code> and returns booleans. Any other element type fails with the type name in the message. A ragged nest fails before the session runs.</p>
+        <p><code>close()</code> releases the native session. A second <code>close()</code> does nothing. After the first, <code>inputs()</code>, <code>outputs()</code>, and <code>run()</code> fail. <code>modelPath</code> stays readable. <code>Examples/AI_Theory/onnx_inspect.malda</code> loads <code>data/identity.onnx</code>, runs one forward, and closes the model.</p>
+        <pre><code>var model = new OnnxModel(path);
+var y = model.run({ "X": [[[1.0, 2.0]]] }).Y;
+model.close();</code></pre>
+        <table class="sigs">
+        <thead>
+        <tr><th>Arguments</th><th>Returns</th><th>Notes</th></tr>
+        </thead>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>new OnnxModel(path)</code></td></tr>
+        <tr><td>1 argument: (path)</td><td><code>OnnxModel</code></td><td>host-only. A directory may contain <code>model.onnx</code></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>OnnxModel.inputs()</code> / <code>outputs()</code> / <code>run(feeds)</code> / <code>close()</code></td></tr>
+        <tr><td>0 arguments, or 1 for <code>run</code></td><td>array, array, object, null</td><td><code>run</code> keeps the input element type: <code>float</code>, <code>double</code>, <code>int32</code>, <code>int64</code>, or <code>bool</code>. <code>close</code> is idempotent</td></tr>
         </tbody>
         </table>
 

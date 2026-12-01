@@ -16,6 +16,7 @@ io.print("outputs: " + string(outs.length) + "  first=" + string(outs[0].name));
 var result = model.run({ "X": [[1.0, 2.0], [3.0, 4.0]] });
 var y = result.Y;
 io.print("Y[0][0]=" + string(y[0][0]) + "  Y[1][1]=" + string(y[1][1]));
+model.close();
 
 var rerankDir = io.pathJoin(getMaldaHome(), "models", "cross-encoder");
 var rerankPath = io.pathJoin(rerankDir, "model.onnx");
@@ -26,6 +27,7 @@ if (io.hasFile(rerankPath)) {
     for (var i = 0; i < rin.length; i = i + 1) {
         io.print("  " + string(rin[i].name) + "  " + string(rin[i].type));
     }
+    rerank.close();
     io.print("A real BERT-style graph — score pairs with GraphMemory rerankMode onnx, not by training here.");
 } else {
     io.print("No ~/.malda/models/cross-encoder/model.onnx — run: malda memory download-rerank");

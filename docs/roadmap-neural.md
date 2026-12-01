@@ -1,6 +1,6 @@
 # MALDA neural-nets kit
 
-**Status:** N0–N4 and N6–N20 landed; N5 partial; N21 planned  
+**Status:** N0–N4 and N6–N21 landed; N5 partial  
 **Created:** 2026-09-20  
 **Audience:** maintainers extending `math.*`, `nn.*`, and the offline AI_Theory track after Final 1.0
 
@@ -75,7 +75,7 @@ that share an input. They are not a module zoo and not a tape.
 | 18 | **N18** Expose gradients (`grads()`) | Landed | `grads()` mirrors `state()`. User-written Momentum, Adam, weight decay, and gradient clipping read that tree. No optimizer builtin |
 | 19 | **N19** Layer ergonomics | Landed | Generic N-D `Dropout(p)`, projected `SelfAttention(dim, scale?)` for variable-length sequences, and clearer init/documentation |
 | 20 | **N20** Runtime performance & SIMD | Landed | Flat `double[]` spatial storage, cached conv weights, direct dropout RNG and activation kernels, `i,k,j` SIMD `dot`/`matmul`/`dense`, `Float64Array` in JS, and a C# transpile path that skips `RuntimeValue` wrapping |
-| 21 | **N21** `OnnxModel` hardening | Planned | Recursive N-D tensor read/pack (3D/4D), separate `int32` vs `int64` tensors, `double`/`bool` support, and explicit `close()` to release `InferenceSession` |
+| 21 | **N21** `OnnxModel` hardening | Landed | Rectangular feeds of any rank, `int32` / `int64` / `double` / `bool` tensors that follow the input type, and an idempotent `close()` |
 
 ```text
 N0  roadmap file                          (landed)
@@ -117,7 +117,7 @@ N18 layer.grads() mirroring state()       (landed)
     adam_grads.malda — user-land Adam + clip
 N19 N-D Dropout + projected SelfAttention (landed)
 N20 flat buffers, zero-alloc RNG, SIMD    (landed)
-N21 OnnxModel N-D tensors, int32, close() (planned)
+N21 OnnxModel N-D tensors, int32, close() (landed)
 ```
 
 ---
@@ -377,13 +377,13 @@ Spatial maps (`Conv2D`, pooling, `BatchNorm2D`, `Dropout2D`, the global pools) k
 
 ---
 
-## N21 — `OnnxModel` hardening (planned)
+## N21 — `OnnxModel` hardening
 
-Host-only improvements in `MaldaLang/BuiltIns/OnnxModel.cs`:
+`run(feeds)` reads a rectangular nest of any rank and returns that same rank. A sequence is `[N, T, D]`. A vision map is `[N, C, H, W]`. A ragged nest fails before the session runs.
 
-- **Recursive N-D tensors:** generalize `ReadTensor` and `PackTensor` beyond 1D/2D so 3D sequence (`[N, T, D]`) and 4D vision (`[N, C, H, W]`) models work directly.
-- **Element type fidelity:** map `typeof(int)` to `DenseTensor<int>` (instead of `DenseTensor<long>`), and add `double` and `bool` tensor support with clear errors for unsupported types.
-- **Resource lifecycle:** expose idempotent `model.close()` to dispose the native `InferenceSession` explicitly, failing clearly on subsequent `run()` / `inputs()` / `outputs()` calls; update `NeuralCompletionCatalog.cs` and chapter 14.
+The tensor sent to the model follows the input element type. `float` stays `float`. `double` stays `double`, so a value that `float` would round survives. `int32` is `DenseTensor<int>`. `int64` is `DenseTensor<long>`. A boolean input takes `true` and `false` and the output is booleans. Any other element type fails with that type's name.
+
+`close()` disposes the native `InferenceSession`. A second `close()` does nothing. After the first, `inputs()`, `outputs()`, and `run()` fail. `modelPath` stays readable. Chapter 14.12 and `NeuralCompletionCatalog` name `close`.
 
 ---
 

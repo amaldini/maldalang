@@ -37,6 +37,18 @@ public class NeuralCompletionTests
     }
 
     [Fact]
+    public void GetCompletions_OnnxModel_OffersClose()
+    {
+        var source = "var model = new OnnxModel(\"m.onnx\");\nmodel.";
+        var completions = _service.GetCompletions(source, 1, "model.".Length);
+
+        Assert.Contains(completions, item => item.Label == "inputs");
+        Assert.Contains(completions, item => item.Label == "outputs");
+        Assert.Contains(completions, item => item.Label == "run" && item.Detail.Contains("feeds"));
+        Assert.Contains(completions, item => item.Label == "close");
+    }
+
+    [Fact]
     public void GetCompletions_NnDot_OffersSignedMethods()
     {
         var source = "nn.";
