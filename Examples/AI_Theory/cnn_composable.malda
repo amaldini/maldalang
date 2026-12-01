@@ -90,6 +90,8 @@ for (var epoch = 0; epoch < epochs; epoch = epoch + 1) {
 }
 
 io.print("");
+cnn.eval();
+io.print("Inference in eval mode.");
 var correct = 0;
 for (var s = 0; s < images.length; s = s + 1) {
     var output = cnn.forward(images[s]);

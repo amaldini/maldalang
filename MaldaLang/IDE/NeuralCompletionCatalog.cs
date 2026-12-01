@@ -20,8 +20,8 @@ internal static class NeuralCompletionCatalog
     public static readonly (string Name, string Detail, string InsertText)[] HostClasses =
     {
         ("Dense", "new Dense(inFeatures, outFeatures, activation?, scale?) — one dense layer", "new Dense()"),
-        ("Sequential", "new Sequential(layers) — stack of neural layers; fit is online SGD", "new Sequential()"),
-        ("Parallel", "new Parallel(branches, merge) — add or concat branches that share an input", "new Parallel()"),
+        ("Sequential", "new Sequential(layers) — stack of neural layers; fit is online SGD; train()/eval() walk the stack", "new Sequential()"),
+        ("Parallel", "new Parallel(branches, merge) — add or concat branches that share an input; train()/eval() walk the branches", "new Parallel()"),
         ("Identity", "new Identity() — return the input; the skip of an add Parallel", "new Identity()"),
         ("Conv", "new Conv(size, scale?) — one square kernel, valid convolution", "new Conv()"),
         ("Conv2D", "new Conv2D(inChannels, outChannels, kernelSize, stride?, padding?, scale?) — 2D convolution with multi-channel support", "new Conv2D()"),
@@ -95,13 +95,17 @@ internal static class NeuralCompletionCatalog
             Method("forward", "x"),
             Method("backward", "upstream"),
             Method("sgd", "lr"),
-            Method("fit", "inputs", "targets", "epochs", "lr", "loss?")),
+            Method("fit", "inputs", "targets", "epochs", "lr", "loss?"),
+            Method("train"),
+            Method("eval")),
         ["Parallel"] = Layer(
             Prop("branches", "array of layers"),
             Prop("merge", "string"),
             Method("forward", "x"),
             Method("backward", "upstream"),
-            Method("sgd", "lr")),
+            Method("sgd", "lr"),
+            Method("train"),
+            Method("eval")),
         ["Identity"] = Layer(
             Method("forward", "x"),
             Method("backward", "upstream")),

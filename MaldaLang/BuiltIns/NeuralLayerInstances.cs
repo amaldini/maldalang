@@ -400,8 +400,12 @@ internal static class NeuralLayers
 }
 
 /// <summary>One shared square kernel. Valid convolution, one channel, no bias.</summary>
-public sealed class ConvInstance : ObjectInstance
+public sealed class ConvInstance : ObjectInstance, INeuralLayer
 {
+    string INeuralLayer.LayerType => "Conv";
+
+    IReadOnlyList<string> INeuralLayer.ParameterNames => NeuralParameterNames.Kernel;
+
     private readonly RuntimeValue _kernel;
     private double[][]? _image;
     private double[][]? _dKernel;
@@ -519,8 +523,12 @@ public sealed class ConvInstance : ObjectInstance
 }
 
 /// <summary>A table lookup. The gradient writes into the selected row.</summary>
-public sealed class EmbeddingInstance : ObjectInstance
+public sealed class EmbeddingInstance : ObjectInstance, INeuralLayer
 {
+    string INeuralLayer.LayerType => "Embedding";
+
+    IReadOnlyList<string> INeuralLayer.ParameterNames => NeuralParameterNames.Table;
+
     private readonly RuntimeValue _table;
     private int _index = -1;
     private double[]? _dRow;
@@ -613,8 +621,12 @@ public sealed class EmbeddingInstance : ObjectInstance
 /// One recurrent step unrolled over a sequence. Hidden state starts at zero
 /// on each <c>forward</c>. <c>backward</c> walks the sequence from the end.
 /// </summary>
-public sealed class RnnInstance : ObjectInstance
+public sealed class RnnInstance : ObjectInstance, INeuralLayer
 {
+    string INeuralLayer.LayerType => "Rnn";
+
+    IReadOnlyList<string> INeuralLayer.ParameterNames => NeuralParameterNames.Rnn;
+
     private readonly RuntimeValue _weightsXh;
     private readonly RuntimeValue _weightsHh;
     private readonly RuntimeValue _bias;
@@ -818,8 +830,12 @@ public sealed class RnnInstance : ObjectInstance
 }
 
 /// <summary>Normalize one vector, then apply a learned scale and shift.</summary>
-public sealed class LayerNormInstance : ObjectInstance
+public sealed class LayerNormInstance : ObjectInstance, INeuralLayer
 {
+    string INeuralLayer.LayerType => "LayerNorm";
+
+    IReadOnlyList<string> INeuralLayer.ParameterNames => NeuralParameterNames.GammaBeta;
+
     private readonly RuntimeValue _gamma;
     private readonly RuntimeValue _beta;
     private double[]? _xhat;
@@ -952,8 +968,12 @@ public sealed class LayerNormInstance : ObjectInstance
 /// One attention head. <c>query</c> and <c>key</c> are the parameters.
 /// <c>forward</c> receives the value matrix. A mask entry below 0.5 blocks that score.
 /// </summary>
-public sealed class AttentionInstance : ObjectInstance
+public sealed class AttentionInstance : ObjectInstance, INeuralLayer
 {
+    string INeuralLayer.LayerType => "Attention";
+
+    IReadOnlyList<string> INeuralLayer.ParameterNames => NeuralParameterNames.QueryKey;
+
     private readonly RuntimeValue _query;
     private readonly RuntimeValue _key;
     private double[][]? _value;

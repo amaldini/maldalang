@@ -3396,6 +3396,25 @@
     return null;
   };
 
+  Sequential.prototype.train = function () {
+    if (arguments.length !== 0) throw new Error("Sequential.train() expects no arguments");
+    nnPropagateMode(this.layers, "train");
+    return null;
+  };
+
+  Sequential.prototype.eval = function () {
+    if (arguments.length !== 0) throw new Error("Sequential.eval() expects no arguments");
+    nnPropagateMode(this.layers, "eval");
+    return null;
+  };
+
+  function nnPropagateMode(layers, method) {
+    for (let i = 0; i < layers.length; i++) {
+      const child = layers[i];
+      if (child != null && typeof child[method] === "function") child[method]();
+    }
+  }
+
   Sequential.prototype.fit = function (inputs, targets, epochs, learningRate, lossName) {
     const argc = arguments.length;
     if (argc < 4 || argc > 5) {
@@ -3582,6 +3601,18 @@
     for (let i = 0; i < this.branches.length; i++) {
       if (typeof this.branches[i].sgd === "function") this.branches[i].sgd(step);
     }
+    return null;
+  };
+
+  Parallel.prototype.train = function () {
+    if (arguments.length !== 0) throw new Error("Parallel.train() expects no arguments");
+    nnPropagateMode(this.branches, "train");
+    return null;
+  };
+
+  Parallel.prototype.eval = function () {
+    if (arguments.length !== 0) throw new Error("Parallel.eval() expects no arguments");
+    nnPropagateMode(this.branches, "eval");
     return null;
   };
 
@@ -14295,7 +14326,8 @@
     for (let i = 0; i < NN_STATE_TYPES.length; i++) {
       if (layer instanceof NN_STATE_TYPES[i][1]) return NN_STATE_TYPES[i];
     }
-    throw new Error("state() unsupported layer type");
+    const name = layer && layer.constructor && layer.constructor.name ? layer.constructor.name : "object";
+    throw new Error("state() unsupported layer type: " + name);
   }
 
   function nnStateChildren(layer) {

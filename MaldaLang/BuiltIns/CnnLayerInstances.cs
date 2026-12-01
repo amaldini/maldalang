@@ -12,8 +12,12 @@ using ValueType = MaldaLang.Interpreter.ValueType;
 /// Multi-channel 2D convolution. Tensors are CHW, or NCHW when the caller passes a batch.
 /// A batch of one stays NCHW. Padding <c>same</c> uses <c>ceil(input / stride)</c> on each axis.
 /// </summary>
-public sealed class Conv2DInstance : ObjectInstance
+public sealed class Conv2DInstance : ObjectInstance, INeuralLayer
 {
+    string INeuralLayer.LayerType => "Conv2D";
+
+    IReadOnlyList<string> INeuralLayer.ParameterNames => NeuralParameterNames.WeightsBias;
+
     private readonly RuntimeValue _weights;
     private readonly RuntimeValue _bias;
     private readonly int _inChannels;
@@ -274,8 +278,10 @@ public sealed class Conv2DInstance : ObjectInstance
 }
 
 /// <summary>2D max pooling. <c>backward</c> takes only the upstream gradient.</summary>
-public sealed class MaxPool2DInstance : ObjectInstance
+public sealed class MaxPool2DInstance : ObjectInstance, INeuralLayer
 {
+    string INeuralLayer.LayerType => "MaxPool2D";
+
     private readonly int _poolSize;
     private readonly int _stride;
     private int[,,,]? _maxIndices;
@@ -404,8 +410,10 @@ public sealed class MaxPool2DInstance : ObjectInstance
 }
 
 /// <summary>2D average pooling.</summary>
-public sealed class AvgPool2DInstance : ObjectInstance
+public sealed class AvgPool2DInstance : ObjectInstance, INeuralLayer
 {
+    string INeuralLayer.LayerType => "AvgPool2D";
+
     private readonly int _poolSize;
     private readonly int _stride;
     private int _batch;
@@ -530,8 +538,10 @@ public sealed class AvgPool2DInstance : ObjectInstance
 }
 
 /// <summary>Flatten a nested numeric tensor to one vector, and reshape the gradient on the way back.</summary>
-public sealed class FlattenInstance : ObjectInstance
+public sealed class FlattenInstance : ObjectInstance, INeuralLayer
 {
+    string INeuralLayer.LayerType => "Flatten";
+
     private RuntimeValue? _template;
 
     public FlattenInstance(List<RuntimeValue> args) : base(null)
@@ -617,8 +627,12 @@ public sealed class FlattenInstance : ObjectInstance
 }
 
 /// <summary>Per-channel batch normalization over the batch and the spatial axes.</summary>
-public sealed class BatchNorm2DInstance : ObjectInstance
+public sealed class BatchNorm2DInstance : ObjectInstance, INeuralLayer
 {
+    string INeuralLayer.LayerType => "BatchNorm2D";
+
+    IReadOnlyList<string> INeuralLayer.ParameterNames => NeuralParameterNames.BatchNorm;
+
     private readonly RuntimeValue _gamma;
     private readonly RuntimeValue _beta;
     private readonly RuntimeValue _runningMean;
@@ -871,8 +885,10 @@ public sealed class BatchNorm2DInstance : ObjectInstance
 }
 
 /// <summary>Element dropout on a CHW or NCHW map. <c>eval</c> leaves the map unchanged.</summary>
-public sealed class Dropout2DInstance : ObjectInstance
+public sealed class Dropout2DInstance : ObjectInstance, INeuralLayer
 {
+    string INeuralLayer.LayerType => "Dropout2D";
+
     private readonly double _p;
     private bool[,,,]? _mask;
     private bool _batched;
@@ -1020,8 +1036,10 @@ public sealed class Dropout2DInstance : ObjectInstance
 }
 
 /// <summary>Average each channel down to one number.</summary>
-public sealed class GlobalAvgPool2DInstance : ObjectInstance
+public sealed class GlobalAvgPool2DInstance : ObjectInstance, INeuralLayer
 {
+    string INeuralLayer.LayerType => "GlobalAvgPool2D";
+
     private int _batch;
     private int _channels;
     private int _height;
@@ -1168,8 +1186,10 @@ public sealed class GlobalAvgPool2DInstance : ObjectInstance
 }
 
 /// <summary>The maximum of each channel.</summary>
-public sealed class GlobalMaxPool2DInstance : ObjectInstance
+public sealed class GlobalMaxPool2DInstance : ObjectInstance, INeuralLayer
 {
+    string INeuralLayer.LayerType => "GlobalMaxPool2D";
+
     private int _batch;
     private int _channels;
     private int _height;
@@ -1266,8 +1286,10 @@ public sealed class GlobalMaxPool2DInstance : ObjectInstance
 }
 
 /// <summary>Elementwise activation. Works on a vector or on a nested tensor. No parameters.</summary>
-public sealed class ActivationInstance : ObjectInstance
+public sealed class ActivationInstance : ObjectInstance, INeuralLayer
 {
+    string INeuralLayer.LayerType => "Activation";
+
     private readonly string _activation;
     private RuntimeValue? _pre;
 
