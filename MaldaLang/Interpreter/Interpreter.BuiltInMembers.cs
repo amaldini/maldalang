@@ -197,77 +197,9 @@ public partial class Interpreter
         {
             return onnxModel.CallMethod(methodName, arguments, this);
         }
-        else if (instance is BuiltIns.DenseInstance dense)
+        else if (instance is BuiltIns.INeuralLayer neuralLayer)
         {
-            return dense.CallMethod(methodName, arguments, this);
-        }
-        else if (instance is BuiltIns.SequentialInstance sequential)
-        {
-            return sequential.CallMethod(methodName, arguments, this);
-        }
-        else if (instance is BuiltIns.ParallelInstance parallel)
-        {
-            return parallel.CallMethod(methodName, arguments, this);
-        }
-        else if (instance is BuiltIns.IdentityInstance identity)
-        {
-            return identity.CallMethod(methodName, arguments, this);
-        }
-        else if (instance is BuiltIns.ConvInstance convLayer)
-        {
-            return convLayer.CallMethod(methodName, arguments, this);
-        }
-        else if (instance is BuiltIns.Conv2DInstance conv2d)
-        {
-            return conv2d.CallMethod(methodName, arguments, this);
-        }
-        else if (instance is BuiltIns.MaxPool2DInstance maxPool)
-        {
-            return maxPool.CallMethod(methodName, arguments, this);
-        }
-        else if (instance is BuiltIns.AvgPool2DInstance avgPool)
-        {
-            return avgPool.CallMethod(methodName, arguments, this);
-        }
-        else if (instance is BuiltIns.FlattenInstance flatten)
-        {
-            return flatten.CallMethod(methodName, arguments, this);
-        }
-        else if (instance is BuiltIns.BatchNorm2DInstance batchNorm)
-        {
-            return batchNorm.CallMethod(methodName, arguments, this);
-        }
-        else if (instance is BuiltIns.Dropout2DInstance dropout2d)
-        {
-            return dropout2d.CallMethod(methodName, arguments, this);
-        }
-        else if (instance is BuiltIns.GlobalAvgPool2DInstance globalAvgPool)
-        {
-            return globalAvgPool.CallMethod(methodName, arguments, this);
-        }
-        else if (instance is BuiltIns.GlobalMaxPool2DInstance globalMaxPool)
-        {
-            return globalMaxPool.CallMethod(methodName, arguments, this);
-        }
-        else if (instance is BuiltIns.ActivationInstance activationLayer)
-        {
-            return activationLayer.CallMethod(methodName, arguments, this);
-        }
-        else if (instance is BuiltIns.EmbeddingInstance embedding)
-        {
-            return embedding.CallMethod(methodName, arguments, this);
-        }
-        else if (instance is BuiltIns.RnnInstance rnn)
-        {
-            return rnn.CallMethod(methodName, arguments, this);
-        }
-        else if (instance is BuiltIns.LayerNormInstance layerNorm)
-        {
-            return layerNorm.CallMethod(methodName, arguments, this);
-        }
-        else if (instance is BuiltIns.AttentionInstance attention)
-        {
-            return attention.CallMethod(methodName, arguments, this);
+            return neuralLayer.CallMethod(methodName, arguments, this);
         }
         else if (instance is BuiltIns.LLMClientBridge.LLMClientBridgeInstance bridgeClient)
         {

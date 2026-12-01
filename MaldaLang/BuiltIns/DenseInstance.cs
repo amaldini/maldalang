@@ -12,8 +12,12 @@ using ValueType = MaldaLang.Interpreter.ValueType;
 /// One dense layer. Forward and backward call <c>nn.dense</c> / <c>nn.denseBackward</c>.
 /// There is no tape. <c>sgd</c> applies the gradients stored by the last <c>backward</c>.
 /// </summary>
-public sealed class DenseInstance : ObjectInstance
+public sealed class DenseInstance : ObjectInstance, INeuralLayer
 {
+    string INeuralLayer.LayerType => "Dense";
+
+    IReadOnlyList<string> INeuralLayer.ParameterNames => NeuralParameterNames.WeightsBias;
+
     private readonly RuntimeValue _weights;
     private readonly RuntimeValue _bias;
     private RuntimeValue? _lastInput;

@@ -132,47 +132,26 @@ internal static class NeuralState
 
     private static List<ObjectInstance>? Children(ObjectInstance layer, out string key)
     {
-        key = layer is ParallelInstance ? "branches" : "layers";
-        if (layer is not (SequentialInstance or ParallelInstance))
+        key = "";
+        if (layer is not INeuralLayer neural || neural.ChildrenKey == null)
             return null;
+        key = neural.ChildrenKey;
         var children = new List<ObjectInstance>();
         foreach (var item in layer.Get(key).AsArray())
             children.Add(item.AsObject());
         return children;
     }
 
-    private static string[] ParameterNames(ObjectInstance layer) => layer switch
-    {
-        DenseInstance or Conv2DInstance => ["weights", "bias"],
-        ConvInstance => ["kernel"],
-        EmbeddingInstance => ["table"],
-        RnnInstance => ["weightsXh", "weightsHh", "bias"],
-        LayerNormInstance => ["gamma", "beta"],
-        AttentionInstance => ["query", "key"],
-        BatchNorm2DInstance => ["gamma", "beta", "runningMean", "runningVar"],
-        _ => []
-    };
+    private static IReadOnlyList<string> ParameterNames(ObjectInstance layer) =>
+        layer is INeuralLayer neural ? neural.ParameterNames : [];
 
-    private static string TypeName(ObjectInstance layer) => layer switch
+    private static string TypeName(ObjectInstance layer)
     {
-        DenseInstance => "Dense",
-        SequentialInstance => "Sequential",
-        ParallelInstance => "Parallel",
-        IdentityInstance => "Identity",
-        ConvInstance => "Conv",
-        EmbeddingInstance => "Embedding",
-        RnnInstance => "Rnn",
-        LayerNormInstance => "LayerNorm",
-        AttentionInstance => "Attention",
-        Conv2DInstance => "Conv2D",
-        MaxPool2DInstance => "MaxPool2D",
-        AvgPool2DInstance => "AvgPool2D",
-        FlattenInstance => "Flatten",
-        BatchNorm2DInstance => "BatchNorm2D",
-        Dropout2DInstance => "Dropout2D",
-        GlobalAvgPool2DInstance => "GlobalAvgPool2D",
-        GlobalMaxPool2DInstance => "GlobalMaxPool2D",
-        ActivationInstance => "Activation",
-        _ => throw new RuntimeException($"state() unsupported layer type: {layer.GetType().Name}")
-    };
+        if (layer is INeuralLayer neural)
+            return neural.LayerType;
+        if (layer is DotNetObjectInstance dot)
+            throw new RuntimeException($"state() unsupported layer type: {dot.TargetType.Name}");
+        var name = layer.Class?.Name ?? layer.GetType().Name;
+        throw new RuntimeException($"state() unsupported layer type: {name}");
+    }
 }

@@ -590,7 +590,7 @@ public partial class CSharpTranspiler
             {
                 if (i > 0)
                     _output.Append(", ");
-                _output.Append("RuntimeHelpers.ToRuntimeValue(");
+                _output.Append("RuntimeHelpers.ToNeuralValue(");
                 TranspileExpression(newExpr.Arguments[i]);
                 _output.Append(")");
             }

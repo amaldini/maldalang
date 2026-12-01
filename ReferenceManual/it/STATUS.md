@@ -16,9 +16,9 @@ python3 scripts/sync-reference-manual-it-status.py
 | 01-introduction.html | dfd9b88a00111d9c71f76213fc0503f0f2602749b61199d4a16c05a6fec858c5 |
 | 02-tools.html | 31ec49010c5e995f7f6468f0d65c8488d898a7a85ee0d204ebc491e506a8c0cc |
 | 03-lexical-structure.html | 457a53332fc3958463fd50d37c07ac630b71840df0e9281de5481d32ae9c77c4 |
-| 04-data-types.html | efaa3e0f74274a06ba02234c568f8cd2d882819ddbfd291468242402b435398e |
+| 04-data-types.html | 7c34bd1ba04062079999caa739f165eba2e326e0a5e5baa2e7be834b87e2625b |
 | 05-variables.html | e89742c2a5f00263b1de9a163bfad9f10936538d5d77e2a92f9fea2269b0c41b |
-| 06-arrays.html | a8d2da71b4aa2b8da089f5852d8d56ad8631c7223bd6c82245a959030d970504 |
+| 06-arrays.html | 800ebe76942391d85cd26c08dcc19bba899e8f2942e7ea5fff56c527de0fd2fd |
 | 07-expressions.html | 9ba151369f132c74ed8f0031e21466e6a668511386c3aa43abb64d5884164581 |
 | 08-control-structures.html | 44f3623a29822e46787a80424b4b9ffb12bebcae73021e086ea90900fb7a2868 |
 | 09-functions.html | 5e996aaf88a402e1e89e9fccb3257fcc92e4af7cf3dceaeb20a58557bdedd3fa |
@@ -26,7 +26,7 @@ python3 scripts/sync-reference-manual-it-status.py
 | 11-classes-objects.html | fd24bc5976b67df57f5403894e0d955d55ef35f254e6bd912b3fa1dde9c5c9f3 |
 | 12-input-output.html | f71088d6cb3718c6e63234f32c4b0f578f83968e409a94bf18cfe1c3bbeb9743 |
 | 13-built-in-functions.html | 725cd646f905648b248aa25765c2ddd50bdcc561a07c5d1b53e2e6e9d1cb33d1 |
-| 14-neural-nets.html | b8a382804a3cca57947f2bbe681219c8400ecea4bdf9637b5e95779537e745da |
+| 14-neural-nets.html | 4a5d7dfbfad02f79478c2b822b4dfb5c5c781e3c498da7a87e51672a64883fe5 |
 | 15-graphs.html | 4d257a0345d2a2990c30750867e1d890690b7310b97048c9694a4268b5561ca2 |
 | 16-vectordb.html | 7a4ec6c7faa066cf63f83c8a727431893b4f884f99b8335f0881d6b2f58641ba |
 | 17-database.html | e5aeb84a439b23f62219283a92ac5de39aa94c8681d084ba0a967da477a89bc7 |
@@ -40,7 +40,7 @@ python3 scripts/sync-reference-manual-it-status.py
 | 25-web-ui-hub.html | 2e1bfd1402cbe9816b2f3feb0ba6e2e9a67b366b4376eefe44e6600709da0018 |
 | 26-web-ui.html | 1a707250995443f0fff822afd58523a836e9fa104f06e77014cc186ae26f7d81 |
 | 27-http-server-html-ui.html | f21db5b1315230037c179f88e848552c507d54ce91533e1525f606ab6282b2a4 |
-| 28-browser-javascript-backend.html | 9b4de39642c465b83c295115019e91e1453ef28da963975e3f6d39dce0769877 |
+| 28-browser-javascript-backend.html | a913d5349efd9cdd4ed44d31cb7891493b8a59c8340cc8b6ff58c07087c7e493 |
 | 29-rest-api.html | 244c3ec287c19007669c0baaee6a7052b642380911965e1d7f167f0f61c260cc |
 | 30-rest-web-client.html | b723acc1ba7e8d80a45d3109eb7dae092ac37d90840b635b88e77b53e08f21ce |
 | 31-full-stack-development.html | 6365ea85fddb80138d453a09c9ff0c0d908a837d04103d3ef03a375164630422 |

@@ -11,8 +11,12 @@ using ValueType = MaldaLang.Interpreter.ValueType;
 /// Fan-out of layers that already have <c>forward</c> and <c>backward</c>.
 /// <c>add</c> sums same-shaped outputs. <c>concat</c> joins vectors, or joins maps on the channel axis.
 /// </summary>
-public sealed class ParallelInstance : ObjectInstance
+public sealed class ParallelInstance : ObjectInstance, INeuralLayer
 {
+    string INeuralLayer.LayerType => "Parallel";
+
+    string? INeuralLayer.ChildrenKey => "branches";
+
     private readonly List<ObjectInstance> _branches;
     private readonly string _merge;
     private bool _ready;
@@ -45,7 +49,7 @@ public sealed class ParallelInstance : ObjectInstance
         if (name == "merge")
             return RuntimeValue.String(_merge);
 
-        if (name is "state" or "load" or "forward" or "backward" or "sgd")
+        if (name is "state" or "load" or "forward" or "backward" or "sgd" or "train" or "eval")
             return NeuralLayers.Method(this, name);
 
         throw new RuntimeException($"Undefined property '{name}' on Parallel.");
@@ -55,22 +59,24 @@ public sealed class ParallelInstance : ObjectInstance
     {
         return methodName switch
         {
-            "forward" => Forward(args),
-            "backward" => Backward(args),
-            "sgd" => Sgd(args),
+            "forward" => Forward(args, interpreter),
+            "backward" => Backward(args, interpreter),
+            "sgd" => Sgd(args, interpreter),
+            "train" => SetMode(args, "train", interpreter),
+            "eval" => SetMode(args, "eval", interpreter),
             "state" => NeuralState.State(this, args),
             "load" => NeuralState.Load(this, args),
             _ => throw new RuntimeException($"Undefined method '{methodName}' on Parallel.")
         };
     }
 
-    public RuntimeValue Forward(List<RuntimeValue> args)
+    public RuntimeValue Forward(List<RuntimeValue> args, Interpreter? interpreter = null)
     {
         if (args.Count != 1)
             throw new RuntimeException("Parallel.forward() expects 1 argument: (x)");
         var outputs = new List<RuntimeValue>(_branches.Count);
         foreach (var branch in _branches)
-            outputs.Add(SequentialInstance.CallLayerMethod(branch, "forward", new List<RuntimeValue> { args[0] }, "Parallel"));
+            outputs.Add(NeuralLayerDispatch.CallChild(branch, "forward", new List<RuntimeValue> { args[0] }, "Parallel", interpreter));
 
         if (_merge == "add")
         {
@@ -96,7 +102,7 @@ public sealed class ParallelInstance : ObjectInstance
         return Concat(outputs, first);
     }
 
-    public RuntimeValue Backward(List<RuntimeValue> args)
+    public RuntimeValue Backward(List<RuntimeValue> args, Interpreter? interpreter = null)
     {
         if (args.Count != 1)
             throw new RuntimeException("Parallel.backward() expects 1 argument: (upstream)");
@@ -110,7 +116,7 @@ public sealed class ParallelInstance : ObjectInstance
             for (var i = 0; i < _branches.Count; i++)
             {
                 var slice = NeuralLayers.CloneNumbers(upstream);
-                grads.Add(SequentialInstance.CallLayerMethod(_branches[i], "backward", new List<RuntimeValue> { slice }, "Parallel"));
+                grads.Add(NeuralLayerDispatch.CallChild(_branches[i], "backward", new List<RuntimeValue> { slice }, "Parallel", interpreter));
             }
         }
         else
@@ -119,7 +125,7 @@ public sealed class ParallelInstance : ObjectInstance
             for (var i = 0; i < _branches.Count; i++)
             {
                 var slice = Slice(upstream, i);
-                grads.Add(SequentialInstance.CallLayerMethod(_branches[i], "backward", new List<RuntimeValue> { slice }, "Parallel"));
+                grads.Add(NeuralLayerDispatch.CallChild(_branches[i], "backward", new List<RuntimeValue> { slice }, "Parallel", interpreter));
             }
         }
 
@@ -129,17 +135,25 @@ public sealed class ParallelInstance : ObjectInstance
         return sum;
     }
 
-    public RuntimeValue Sgd(List<RuntimeValue> args)
+    public RuntimeValue Sgd(List<RuntimeValue> args, Interpreter? interpreter = null)
     {
         if (args.Count != 1)
             throw new RuntimeException("Parallel.sgd() expects 1 argument: (lr)");
         var learningRate = DenseInstance.RequireFinite("Parallel.sgd", args[0], "lr");
         foreach (var branch in _branches)
         {
-            if (SequentialInstance.HasMethod(branch, "sgd"))
-                SequentialInstance.CallLayerMethod(branch, "sgd", new List<RuntimeValue> { RuntimeValue.Float(learningRate) }, "Parallel");
+            if (NeuralLayerDispatch.HasMethod(branch, "sgd"))
+                NeuralLayerDispatch.CallChild(branch, "sgd", new List<RuntimeValue> { RuntimeValue.Float(learningRate) }, "Parallel", interpreter);
         }
 
+        return RuntimeValue.Null();
+    }
+
+    private RuntimeValue SetMode(List<RuntimeValue> args, string method, Interpreter? interpreter)
+    {
+        if (args.Count != 0)
+            throw new RuntimeException($"Parallel.{method}() expects no arguments");
+        NeuralLayerDispatch.PropagateMode(_branches, method, "Parallel", interpreter);
         return RuntimeValue.Null();
     }
 
@@ -335,7 +349,7 @@ public sealed class ParallelInstance : ObjectInstance
             if (item.Type != ValueType.Object)
                 throw new RuntimeException("Parallel() expects an array of layer instances");
             var layer = item.AsObject();
-            if (!SequentialInstance.HasMethod(layer, "forward"))
+            if (!NeuralLayerDispatch.HasMethod(layer, "forward"))
                 throw new RuntimeException("Parallel() branch must have a forward() method");
             branches.Add(layer);
         }
@@ -345,8 +359,10 @@ public sealed class ParallelInstance : ObjectInstance
 }
 
 /// <summary>Returns its input unchanged. The skip branch of an <c>add</c> <see cref="ParallelInstance"/>.</summary>
-public sealed class IdentityInstance : ObjectInstance
+public sealed class IdentityInstance : ObjectInstance, INeuralLayer
 {
+    string INeuralLayer.LayerType => "Identity";
+
     public IdentityInstance(List<RuntimeValue> args) : base(null)
     {
         if (args.Count != 0)

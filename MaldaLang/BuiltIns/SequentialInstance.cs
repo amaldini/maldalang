@@ -13,8 +13,12 @@ using ValueType = MaldaLang.Interpreter.ValueType;
 /// It is not an autograd tape and it does not implement Adam.
 /// Supports any layer with forward/backward/sgd methods for composable networks.
 /// </summary>
-public sealed class SequentialInstance : ObjectInstance
+public sealed class SequentialInstance : ObjectInstance, INeuralLayer
 {
+    string INeuralLayer.LayerType => "Sequential";
+
+    string? INeuralLayer.ChildrenKey => "layers";
+
     private readonly List<ObjectInstance> _layers;
 
     public SequentialInstance(List<RuntimeValue> args) : base(null)
@@ -58,7 +62,7 @@ public sealed class SequentialInstance : ObjectInstance
             return RuntimeValue.Array(list);
         }
 
-        if (name is "state" or "load" or "forward" or "backward" or "sgd" or "fit")
+        if (name is "state" or "load" or "forward" or "backward" or "sgd" or "fit" or "train" or "eval")
         {
             var wrapper = new FunctionValue(null, null, false, null)
             {
@@ -75,69 +79,65 @@ public sealed class SequentialInstance : ObjectInstance
     {
         return methodName switch
         {
-            "forward" => Forward(args),
-            "backward" => Backward(args),
-            "sgd" => Sgd(args),
-            "fit" => Fit(args),
+            "forward" => Forward(args, interpreter),
+            "backward" => Backward(args, interpreter),
+            "sgd" => Sgd(args, interpreter),
+            "fit" => Fit(args, interpreter),
+            "train" => SetMode(args, "train", interpreter),
+            "eval" => SetMode(args, "eval", interpreter),
             "state" => NeuralState.State(this, args),
             "load" => NeuralState.Load(this, args),
             _ => throw new RuntimeException($"Undefined method '{methodName}' on Sequential.")
         };
     }
 
-    public RuntimeValue Forward(List<RuntimeValue> args)
+    public RuntimeValue Forward(List<RuntimeValue> args, Interpreter? interpreter = null)
     {
         if (args.Count != 1)
             throw new RuntimeException("Sequential.forward() expects 1 argument: (x)");
-        return Forward(args[0]);
+        return Forward(args[0], interpreter);
     }
 
-    public RuntimeValue Forward(RuntimeValue input)
+    public RuntimeValue Forward(RuntimeValue input, Interpreter? interpreter = null)
     {
         var current = input;
         foreach (var layer in _layers)
-        {
-            // Call forward method on the layer
-            var forwardMethod = layer.Get("forward");
-            if (forwardMethod.Type != ValueType.Function)
-                throw new RuntimeException("Sequential layer must have a forward() method");
-            
-            current = CallLayerMethod(layer, "forward", new List<RuntimeValue> { current });
-        }
+            current = NeuralLayerDispatch.CallChild(layer, "forward", new List<RuntimeValue> { current }, "Sequential", interpreter);
         return current;
     }
 
-    public RuntimeValue Backward(List<RuntimeValue> args)
+    public RuntimeValue Backward(List<RuntimeValue> args, Interpreter? interpreter = null)
     {
         if (args.Count != 1)
             throw new RuntimeException("Sequential.backward() expects 1 argument: (upstream)");
         var upstream = args[0];
         for (var i = _layers.Count - 1; i >= 0; i--)
-        {
-            var layer = _layers[i];
-            var backwardMethod = layer.Get("backward");
-            if (backwardMethod.Type != ValueType.Function)
-                throw new RuntimeException("Sequential layer must have a backward() method");
-            
-            upstream = CallLayerMethod(layer, "backward", new List<RuntimeValue> { upstream });
-        }
+            upstream = NeuralLayerDispatch.CallChild(_layers[i], "backward", new List<RuntimeValue> { upstream }, "Sequential", interpreter);
         return upstream;
     }
 
-    public RuntimeValue Sgd(List<RuntimeValue> args)
+    public RuntimeValue Sgd(List<RuntimeValue> args, Interpreter? interpreter = null)
     {
         if (args.Count != 1)
             throw new RuntimeException("Sequential.sgd() expects 1 argument: (lr)");
         var learningRate = DenseInstance.RequireFinite("Sequential.sgd", args[0], "lr");
         foreach (var layer in _layers)
         {
-            if (HasMethod(layer, "sgd"))
-                CallLayerMethod(layer, "sgd", new List<RuntimeValue> { RuntimeValue.Float(learningRate) });
+            if (NeuralLayerDispatch.HasMethod(layer, "sgd"))
+                NeuralLayerDispatch.CallChild(layer, "sgd", new List<RuntimeValue> { RuntimeValue.Float(learningRate) }, "Sequential", interpreter);
         }
         return RuntimeValue.Null();
     }
 
-    public RuntimeValue Fit(List<RuntimeValue> args)
+    private RuntimeValue SetMode(List<RuntimeValue> args, string method, Interpreter? interpreter)
+    {
+        if (args.Count != 0)
+            throw new RuntimeException($"Sequential.{method}() expects no arguments");
+        NeuralLayerDispatch.PropagateMode(_layers, method, "Sequential", interpreter);
+        return RuntimeValue.Null();
+    }
+
+    public RuntimeValue Fit(List<RuntimeValue> args, Interpreter? interpreter = null)
     {
         if (args.Count < 4 || args.Count > 5)
             throw new RuntimeException("Sequential.fit() expects 4 or 5 arguments: (inputs, targets, epochs, lr, loss?)");
@@ -168,7 +168,7 @@ public sealed class SequentialInstance : ObjectInstance
             var total = 0.0;
             for (var sample = 0; sample < inputs.Count; sample++)
             {
-                var output = Forward(inputs[sample]);
+                var output = Forward(inputs[sample], interpreter);
                 RuntimeValue upstream;
                 if (loss == "mse")
                 {
@@ -182,8 +182,8 @@ public sealed class SequentialInstance : ObjectInstance
                     upstream = NnStdLib.SoftmaxGrad(new List<RuntimeValue> { output, targets[sample] });
                 }
 
-                Backward(new List<RuntimeValue> { upstream });
-                Sgd(new List<RuntimeValue> { RuntimeValue.Float(learningRate) });
+                Backward(new List<RuntimeValue> { upstream }, interpreter);
+                Sgd(new List<RuntimeValue> { RuntimeValue.Float(learningRate) }, interpreter);
             }
 
             mean = total / inputs.Count;
@@ -207,7 +207,7 @@ public sealed class SequentialInstance : ObjectInstance
                 throw new RuntimeException("Sequential() expects an array of layer instances (Dense, Conv2D, MaxPool2D, etc.)");
             
             var layerObj = item.AsObject();
-            if (!HasMethod(layerObj, "forward"))
+            if (!NeuralLayerDispatch.HasMethod(layerObj, "forward"))
                 throw new RuntimeException("Sequential() layer must have a forward() method");
             layers.Add(layerObj);
         }
@@ -215,99 +215,6 @@ public sealed class SequentialInstance : ObjectInstance
         return layers;
     }
     
-    internal static RuntimeValue CallLayerMethod(ObjectInstance layer, string methodName, List<RuntimeValue> args, string owner = "Sequential")
-    {
-        // Handle different layer types
-        if (layer is DenseInstance dense)
-        {
-            return methodName switch
-            {
-                "forward" => dense.Forward(args),
-                "backward" => dense.Backward(args),
-                "sgd" => dense.Sgd(args),
-                _ => throw new RuntimeException($"Unknown method '{methodName}' on Dense")
-            };
-        }
-        else if (layer is Conv2DInstance conv2d)
-        {
-            return conv2d.CallMethod(methodName, args);
-        }
-        else if (layer is MaxPool2DInstance maxPool)
-        {
-            return maxPool.CallMethod(methodName, args);
-        }
-        else if (layer is AvgPool2DInstance avgPool)
-        {
-            return avgPool.CallMethod(methodName, args);
-        }
-        else if (layer is FlattenInstance flatten)
-        {
-            return flatten.CallMethod(methodName, args);
-        }
-        else if (layer is BatchNorm2DInstance batchNorm)
-        {
-            return batchNorm.CallMethod(methodName, args);
-        }
-        else if (layer is Dropout2DInstance dropout)
-        {
-            return dropout.CallMethod(methodName, args);
-        }
-        else if (layer is GlobalAvgPool2DInstance globalAvg)
-        {
-            return globalAvg.CallMethod(methodName, args);
-        }
-        else if (layer is GlobalMaxPool2DInstance globalMax)
-        {
-            return globalMax.CallMethod(methodName, args);
-        }
-        else if (layer is ActivationInstance activation)
-        {
-            return activation.CallMethod(methodName, args);
-        }
-        else if (layer is ConvInstance conv)
-        {
-            return conv.CallMethod(methodName, args);
-        }
-        else if (layer is EmbeddingInstance embedding)
-        {
-            return embedding.CallMethod(methodName, args);
-        }
-        else if (layer is RnnInstance rnn)
-        {
-            return rnn.CallMethod(methodName, args);
-        }
-        else if (layer is LayerNormInstance layerNorm)
-        {
-            return layerNorm.CallMethod(methodName, args);
-        }
-        else if (layer is AttentionInstance attention)
-        {
-            return attention.CallMethod(methodName, args);
-        }
-        else if (layer is SequentialInstance sequential)
-        {
-            return methodName switch
-            {
-                "forward" => sequential.Forward(args),
-                "backward" => sequential.Backward(args),
-                "sgd" => sequential.Sgd(args),
-                _ => throw new RuntimeException($"Unknown method '{methodName}' on Sequential")
-            };
-        }
-        else if (layer is ParallelInstance parallel)
-        {
-            return parallel.CallMethod(methodName, args);
-        }
-        else if (layer is IdentityInstance identity)
-        {
-            return identity.CallMethod(methodName, args);
-        }
-        else
-        {
-            throw new RuntimeException($"{owner}() unsupported layer type: {layer.GetType().Name}");
-        }
-    }
-
     private static RuntimeValue AsTargetVector(RuntimeValue target, RuntimeValue output)
     {
         if (target.Type is ValueType.Integer or ValueType.Float)
@@ -320,20 +227,5 @@ public sealed class SequentialInstance : ObjectInstance
         if (target.Type == ValueType.Array && !DenseInstance.IsMatrix(target))
             return target;
         throw new RuntimeException("Sequential.fit() mse targets must be a number or a numeric vector");
-    }
-
-    internal static bool HasMethod(ObjectInstance layer, string name)
-    {
-        RuntimeValue method;
-        try
-        {
-            method = layer.Get(name);
-        }
-        catch (RuntimeException ex) when (ex.Message.StartsWith("Undefined property", StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        return method.Type == ValueType.Function;
     }
 }

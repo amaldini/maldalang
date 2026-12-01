@@ -28,7 +28,7 @@ Agents and tools stay in [`Examples/Agents/`](../Agents/).
 | `conv_stroke.malda` | One shared 3×3 kernel on vertical and horizontal dashes |
 | `conv_classifier.malda` | Same dashes through `new Conv(3)` and a sigmoid `Dense` head |
 | `cnn_basic_layers.malda` | One CHW map through `Conv2D`, activation, pooling, and `Flatten` |
-| `cnn_composable.malda` | Two conv blocks and a classifier, nested `Sequential`s trained with `nn.mseGrad` |
+| `cnn_composable.malda` | Two conv blocks and a classifier, nested `Sequential`s trained with `nn.mseGrad`, then `eval()` before inference |
 | `color_image_cnn.malda` | RGB 32×32 image classification with residual blocks: colored shapes via `Parallel` skip connections |
 | `parallel_compose.malda` | `Parallel` add (with an `Identity` skip) and concat of vectors or map channels |
 | `residual_dropout.malda` | Residual skip vs a deep sigmoid stack, then a train-time dropout mask |

@@ -1,6 +1,6 @@
 # MALDA neural-nets kit
 
-**Status:** N0–N4 and N6–N15 landed; N5 partial; N16–N21 planned  
+**Status:** N0–N4 and N6–N16 landed; N5 partial; N17–N21 planned  
 **Created:** 2026-09-20  
 **Audience:** maintainers extending `math.*`, `nn.*`, and the offline AI_Theory track after Final 1.0
 
@@ -70,7 +70,7 @@ that share an input. They are not a module zoo and not a tape.
 | 13 | **N13** Spatial layers | Landed | `Conv2D`, pooling, `Flatten`, `BatchNorm2D`, `Dropout2D`, `Activation`. `Sequential` stacks any of them. No tape, no Adam |
 | 14 | **N14** Parallel composition | Landed | `Parallel` (`add` / `concat`) and `Identity`. Same `forward` / `backward` / `sgd` contract. No tape, no gate |
 | 15 | **N15** Save and load weights | Landed | `state()` / `load(state)` on every layer. Train once, reload into a net built the same way. No architecture in the state, no file format of its own |
-| 16 | **N16** `INeuralLayer`, `train()`/`eval()`, custom layers | Planned | Unify C# layer dispatch, propagate `train()`/`eval()` through `Sequential` and `Parallel`, and allow user-defined MALDA layer classes in containers (matching JS) |
+| 16 | **N16** `INeuralLayer`, `train()`/`eval()`, custom layers | Landed | One C# layer dispatch. `train()`/`eval()` walk `Sequential` and `Parallel`. A user class with `forward` / `backward` is a layer |
 | 17 | **N17** Batched pipeline & `fit` polish | Planned | End-to-end mini-batching (`NCHW -> Flatten -> Dense`), 2D `nn.mse`, and optional deterministic shuffle / batching on `Sequential.fit` |
 | 18 | **N18** Expose gradients (`grads()`) | Planned | Mirror `state()` with `grads()` so user-written Momentum, Adam, weight decay, and gradient clipping work on `Sequential` / `Parallel` without adding optimizer builtins |
 | 19 | **N19** Layer ergonomics | Planned | Generic N-D `Dropout(p)`, projected `SelfAttention(dim, scale?)` for variable-length sequences, and clearer init/documentation |
@@ -109,7 +109,7 @@ N13 Conv2D / pools / Flatten / BatchNorm2D
 N14 Parallel add / concat + Identity      (landed)
 N15 state() / load(state) on every layer  (landed)
     save_load_state.malda
-N16 INeuralLayer + container train/eval   (planned)
+N16 INeuralLayer + container train/eval   (landed)
     user-defined layers in Sequential / Parallel
 N17 NCHW -> Flatten -> Dense batching     (planned)
     2D nn.mse + Sequential.fit shuffle/batch
@@ -314,13 +314,15 @@ There is no file format. `toJSON(net.state())` plus `io.writeFile` saves; `net.l
 
 ---
 
-## N16 — `INeuralLayer`, recursive `train()`/`eval()`, and custom layers (planned)
+## N16 — `INeuralLayer`, recursive `train()`/`eval()`, and custom layers
 
-Unify C# neural layer dispatch behind an internal `INeuralLayer` interface (`MaldaLang/BuiltIns/INeuralLayer.cs`) instead of repeating 17-branch type checks across `SequentialInstance`, `ParallelInstance`, `NeuralState`, `Interpreter.BuiltInMembers`, and `CSharpTranspiler.RuntimeHelpers.MethodCalls`.
+Host layers share one internal `INeuralLayer` (`MaldaLang/BuiltIns/INeuralLayer.cs`). `NeuralState` reads the type name, the parameter names, and the child key from it. The interpreter and the C# transpile dispatcher call `NeuralLayerDispatch` instead of a branch per layer class.
 
-- **Container mode propagation:** add `train()` and `eval()` to `Sequential` and `Parallel` on all three backends (C# + `malda-js-runtime.js`), recursively toggling child `BatchNorm2D`, `Dropout2D`, nested containers, and any user layer exposing `train()` / `eval()`. Update `Examples/AI_Theory/cnn_composable.malda` to switch to `cnn.eval()` before inference.
-- **Custom MALDA layers in containers:** allow user-defined MALDA classes implementing `forward` / `backward` (and optional `sgd` / `train` / `eval`) inside `Sequential` and `Parallel` in C#, matching the duck-typed JS behavior.
-- **IDE / docs:** update `NeuralCompletionCatalog.cs` and `ReferenceManual/14-neural-nets.html`.
+`Sequential` and `Parallel` have `train()` and `eval()` on the interpreter, the C# transpile, and JavaScript. Each call walks the children and invokes the same method when the child has it: `BatchNorm2D`, `Dropout2D`, a nested container, or a class that defines the method. A child without it is left alone. `Examples/AI_Theory/cnn_composable.malda` calls `cnn.eval()` before the inference pass.
+
+A MALDA class with `forward` and `backward` can sit in `Sequential` or `Parallel`. `sgd`, `train`, and `eval` are optional. JavaScript already called those methods when they existed. The C# containers do the same: the interpreter runs the method, and a transpiled class is kept as the live object and called from the container. `state()` still describes the built-in layers. A user layer in the tree has no parameter record, and `state()` says so.
+
+The reference manual sections are [14.10](../ReferenceManual/14-neural-nets.html#sequential) and [14.10.2](../ReferenceManual/14-neural-nets.html#parallel). Completions list `train` and `eval` on both containers.
 
 ---
 

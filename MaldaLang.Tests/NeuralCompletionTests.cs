@@ -70,6 +70,8 @@ public class NeuralCompletionTests
 
         Assert.Contains(completions, item => item.Label == "fit" && item.Detail.Contains("epochs"));
         Assert.Contains(completions, item => item.Label == "forward");
+        Assert.Contains(completions, item => item.Label == "train");
+        Assert.Contains(completions, item => item.Label == "eval");
     }
 
     [Fact]
