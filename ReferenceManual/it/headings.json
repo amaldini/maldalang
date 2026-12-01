@@ -1339,6 +1339,12 @@
   },
   {
     "file": "14-neural-nets.html",
+    "level": 3,
+    "id": "init",
+    "title": "14.10.5 Inizializzazione"
+  },
+  {
+    "file": "14-neural-nets.html",
     "level": 2,
     "id": "other-layers",
     "title": "14.11 Altri layer"
@@ -1384,6 +1390,18 @@
     "level": 3,
     "id": "conv-net",
     "title": "14.11.7 Una rete convoluzionale"
+  },
+  {
+    "file": "14-neural-nets.html",
+    "level": 3,
+    "id": "dropout",
+    "title": "14.11.8 Dropout"
+  },
+  {
+    "file": "14-neural-nets.html",
+    "level": 3,
+    "id": "self-attention",
+    "title": "14.11.9 Self-attention"
   },
   {
     "file": "15-graphs.html",

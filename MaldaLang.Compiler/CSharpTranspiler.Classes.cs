@@ -579,8 +579,8 @@ public partial class CSharpTranspiler
         }
 
         if (className is "Dense" or "Sequential" or "Conv" or "Conv2D" or "MaxPool2D" or "AvgPool2D"
-            or "Flatten" or "BatchNorm2D" or "Dropout2D" or "GlobalAvgPool2D" or "GlobalMaxPool2D"
-            or "Activation" or "Embedding" or "Rnn" or "LayerNorm" or "Attention" or "Parallel" or "Identity")
+            or "Flatten" or "BatchNorm2D" or "Dropout" or "Dropout2D" or "GlobalAvgPool2D" or "GlobalMaxPool2D"
+            or "Activation" or "Embedding" or "Rnn" or "LayerNorm" or "Attention" or "SelfAttention" or "Parallel" or "Identity")
         {
             var instanceType = MapBuiltInClassName(className);
             _output.Append("new ");
@@ -974,6 +974,7 @@ public partial class CSharpTranspiler
             "AvgPool2D" => "MaldaLang.BuiltIns.AvgPool2DInstance",
             "Flatten" => "MaldaLang.BuiltIns.FlattenInstance",
             "BatchNorm2D" => "MaldaLang.BuiltIns.BatchNorm2DInstance",
+            "Dropout" => "MaldaLang.BuiltIns.DropoutInstance",
             "Dropout2D" => "MaldaLang.BuiltIns.Dropout2DInstance",
             "GlobalAvgPool2D" => "MaldaLang.BuiltIns.GlobalAvgPool2DInstance",
             "GlobalMaxPool2D" => "MaldaLang.BuiltIns.GlobalMaxPool2DInstance",
@@ -982,6 +983,7 @@ public partial class CSharpTranspiler
             "Rnn" => "MaldaLang.BuiltIns.RnnInstance",
             "LayerNorm" => "MaldaLang.BuiltIns.LayerNormInstance",
             "Attention" => "MaldaLang.BuiltIns.AttentionInstance",
+            "SelfAttention" => "MaldaLang.BuiltIns.SelfAttentionInstance",
             "Parallel" => "MaldaLang.BuiltIns.ParallelInstance",
             "Identity" => "MaldaLang.BuiltIns.IdentityInstance",
             "Conversation" => "MaldaLang.BuiltIns.ConversationInstance",

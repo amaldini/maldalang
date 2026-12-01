@@ -13524,6 +13524,135 @@
     return null;
   };
 
+  function SelfAttention(dim, scale) {
+    const argc = arguments.length;
+    if (argc < 1 || argc > 2) throw new Error("SelfAttention() expects 1 or 2 arguments: (dim, scale?)");
+    this.dim = nnRequirePositiveInt("SelfAttention", dim, "dim");
+    this.scale = argc === 2 ? nnRequireFinite("SelfAttention", scale, "scale") : 1 / Math.sqrt(this.dim);
+    const width = 1 / Math.sqrt(this.dim);
+    this.wq = nnLayerMatrix(this.dim, this.dim, width);
+    this.wk = nnLayerMatrix(this.dim, this.dim, width);
+    this.wv = nnLayerMatrix(this.dim, this.dim, width);
+    this._x = null;
+    this._q = null;
+    this._k = null;
+    this._v = null;
+    this._probs = null;
+    this._blocked = null;
+    this._dWq = null;
+    this._dWk = null;
+    this._dWv = null;
+  }
+
+  function nnReadSquare(name, value, which, dim) {
+    const matrix = nnReadMatrix(name, value, which);
+    if (matrix.length !== dim || matrix[0].length !== dim) {
+      throw new Error(name + "() " + which + " must be dim x dim");
+    }
+    return matrix;
+  }
+
+  function nnAddMatrix(left, right) {
+    const out = [];
+    for (let i = 0; i < left.length; i++) {
+      const row = [];
+      for (let j = 0; j < left[i].length; j++) row.push(left[i][j] + right[i][j]);
+      out.push(row);
+    }
+    return out;
+  }
+
+  Object.defineProperty(SelfAttention.prototype, "probs", {
+    get: function () {
+      if (this._probs == null) throw new Error("SelfAttention.probs requires forward() first");
+      return this._probs.map(function (row) { return row.slice(); });
+    }
+  });
+
+  SelfAttention.prototype.forward = function (value, mask) {
+    const argc = arguments.length;
+    if (argc < 1 || argc > 2) throw new Error("SelfAttention.forward() expects 1 or 2 arguments: (x, mask?)");
+    const tokens = nnReadMatrix("SelfAttention.forward", value, "x");
+    if (tokens[0].length !== this.dim) throw new Error("SelfAttention.forward() rows must have length dim");
+    let maskMatrix = null;
+    if (argc === 2) {
+      maskMatrix = nnReadMatrix("SelfAttention.forward", mask, "mask");
+      if (maskMatrix.length !== tokens.length || maskMatrix[0].length !== tokens.length) {
+        throw new Error("SelfAttention.forward() mask must be sequence x sequence");
+      }
+    }
+    const wq = nnReadSquare("SelfAttention.forward", this.wq, "wq", this.dim);
+    const wk = nnReadSquare("SelfAttention.forward", this.wk, "wk", this.dim);
+    const wv = nnReadSquare("SelfAttention.forward", this.wv, "wv", this.dim);
+    const query = nnLayerMatmul(tokens, wq);
+    const key = nnLayerMatmul(tokens, wk);
+    const projected = nnLayerMatmul(tokens, wv);
+    const scores = nnLayerMatmul(query, nnLayerTranspose(key));
+    const probs = [];
+    const blocked = [];
+    for (let i = 0; i < tokens.length; i++) {
+      const row = [];
+      blocked[i] = [];
+      for (let j = 0; j < tokens.length; j++) {
+        blocked[i][j] = maskMatrix != null && maskMatrix[i][j] < 0.5;
+        row.push(blocked[i][j] ? -1.0e9 : scores[i][j] * this.scale);
+      }
+      probs.push(nnSoftmax(row));
+    }
+    this._x = tokens;
+    this._q = query;
+    this._k = key;
+    this._v = projected;
+    this._probs = probs;
+    this._blocked = blocked;
+    return nnLayerMatmul(probs, projected);
+  };
+
+  SelfAttention.prototype.backward = function (upstream) {
+    if (arguments.length !== 1) throw new Error("SelfAttention.backward() expects 1 argument: (upstream)");
+    if (this._x == null || this._q == null || this._k == null || this._v == null || this._probs == null) {
+      throw new Error("SelfAttention.backward() requires forward() first");
+    }
+    const grad = nnReadMatrix("SelfAttention.backward", upstream, "upstream");
+    if (grad.length !== this._x.length || grad[0].length !== this.dim) {
+      throw new Error("SelfAttention.backward() upstream must match the forward output");
+    }
+    const dValue = nnLayerMatmul(nnLayerTranspose(this._probs), grad);
+    const dProbs = nnLayerMatmul(grad, nnLayerTranspose(this._v));
+    const dScores = nnLayerZeros(this._x.length, this._x.length);
+    for (let i = 0; i < this._x.length; i++) {
+      let dot = 0;
+      for (let j = 0; j < this._x.length; j++) dot += dProbs[i][j] * this._probs[i][j];
+      for (let j = 0; j < this._x.length; j++) {
+        const local = this._probs[i][j] * (dProbs[i][j] - dot);
+        dScores[i][j] = this._blocked[i][j] ? 0 : local * this.scale;
+      }
+    }
+    const dQuery = nnLayerMatmul(dScores, this._k);
+    const dKey = nnLayerMatmul(nnLayerTranspose(dScores), this._q);
+    this._dWq = nnLayerMatmul(nnLayerTranspose(this._x), dQuery);
+    this._dWk = nnLayerMatmul(nnLayerTranspose(this._x), dKey);
+    this._dWv = nnLayerMatmul(nnLayerTranspose(this._x), dValue);
+    const wq = nnReadSquare("SelfAttention.backward", this.wq, "wq", this.dim);
+    const wk = nnReadSquare("SelfAttention.backward", this.wk, "wk", this.dim);
+    const wv = nnReadSquare("SelfAttention.backward", this.wv, "wv", this.dim);
+    return nnAddMatrix(
+      nnAddMatrix(nnLayerMatmul(dQuery, nnLayerTranspose(wq)), nnLayerMatmul(dKey, nnLayerTranspose(wk))),
+      nnLayerMatmul(dValue, nnLayerTranspose(wv)));
+  };
+
+  SelfAttention.prototype.sgd = function (learningRate) {
+    if (arguments.length !== 1) throw new Error("SelfAttention.sgd() expects 1 argument: (lr)");
+    if (this._dWq == null || this._dWk == null || this._dWv == null) {
+      throw new Error("SelfAttention.sgd() requires backward() first");
+    }
+    const step = nnRequireFinite("SelfAttention.sgd", learningRate, "lr");
+    nnApplyOwnedMatrix(this.wq, this._dWq, step);
+    nnApplyOwnedMatrix(this.wk, this._dWk, step);
+    nnApplyOwnedMatrix(this.wv, this._dWv, step);
+    return null;
+  };
+
   function nnVolumeError(name) {
     throw new Error(name + " tensor must be channels×height×width or batch×channels×height×width");
   }
@@ -14290,6 +14419,88 @@
     return nnWriteVolume(dInput, this._batched);
   };
 
+  function nnFlattenNumbers(name, value) {
+    if (!Array.isArray(value)) throw new Error(name + " input must be an array");
+    const flat = [];
+    function walk(node) {
+      if (Array.isArray(node)) {
+        for (let i = 0; i < node.length; i++) walk(node[i]);
+        return;
+      }
+      if (typeof node !== "number" || !Number.isFinite(node)) throw new Error(name + " tensor must be numeric");
+      flat.push(node);
+    }
+    walk(value);
+    if (flat.length === 0) throw new Error(name + " tensor must contain a number");
+    return flat;
+  }
+
+  function nnProjectNumbers(values, template) {
+    let index = 0;
+    function scatter(node) {
+      if (Array.isArray(node)) {
+        const out = [];
+        for (let i = 0; i < node.length; i++) out.push(scatter(node[i]));
+        return out;
+      }
+      const number = values[index];
+      index++;
+      return number;
+    }
+    return scatter(template);
+  }
+
+  function Dropout(p) {
+    if (arguments.length !== 1) throw new Error("Dropout() expects 1 argument: (p)");
+    this.p = nnRequireFinite("Dropout", p, "p");
+    if (this.p < 0 || this.p >= 1) throw new Error("Dropout() p must be in [0, 1)");
+    this.training = true;
+    this._factors = null;
+    this._seen = false;
+  }
+
+  Dropout.prototype.train = function () {
+    if (arguments.length !== 0) throw new Error("Dropout.train() expects no arguments");
+    this.training = true;
+    return null;
+  };
+
+  Dropout.prototype.eval = function () {
+    if (arguments.length !== 0) throw new Error("Dropout.eval() expects no arguments");
+    this.training = false;
+    return null;
+  };
+
+  Dropout.prototype.forward = function (input) {
+    if (arguments.length !== 1) throw new Error("Dropout.forward() expects 1 argument: (input)");
+    if (!Array.isArray(input)) throw new Error("Dropout.forward() input must be an array");
+    const flat = nnFlattenNumbers("Dropout.forward", input);
+    const factors = [];
+    const output = [];
+    if (this.training && this.p > 0) {
+      const scale = 1 / (1 - this.p);
+      for (let i = 0; i < flat.length; i++) {
+        const keep = randomFloatBuiltin(0, 1) >= this.p;
+        factors.push(keep ? scale : 0);
+        output.push(keep ? flat[i] * scale : 0);
+      }
+    } else {
+      for (let i = 0; i < flat.length; i++) {
+        factors.push(1);
+        output.push(flat[i]);
+      }
+    }
+    this._factors = nnProjectNumbers(factors, input);
+    this._seen = true;
+    return nnProjectNumbers(output, input);
+  };
+
+  Dropout.prototype.backward = function (upstream) {
+    if (arguments.length !== 1) throw new Error("Dropout.backward() expects 1 argument: (upstream)");
+    if (!this._seen || this._factors == null) throw new Error("Dropout.backward() requires forward() first");
+    return nnZipMul(upstream, this._factors, "Dropout.backward");
+  };
+
   function GlobalAvgPool2D() {
     if (arguments.length !== 0) throw new Error("GlobalAvgPool2D() expects no arguments");
     this._seen = false;
@@ -14433,11 +14644,13 @@
     ["Rnn", Rnn, ["weightsXh", "weightsHh", "bias"]],
     ["LayerNorm", LayerNorm, ["gamma", "beta"]],
     ["Attention", Attention, ["query", "key"]],
+    ["SelfAttention", SelfAttention, ["wq", "wk", "wv"]],
     ["Conv2D", Conv2D, ["weights", "bias"]],
     ["MaxPool2D", MaxPool2D, []],
     ["AvgPool2D", AvgPool2D, []],
     ["Flatten", Flatten, []],
     ["BatchNorm2D", BatchNorm2D, ["gamma", "beta", "runningMean", "runningVar"]],
+    ["Dropout", Dropout, []],
     ["Dropout2D", Dropout2D, []],
     ["GlobalAvgPool2D", GlobalAvgPool2D, []],
     ["GlobalMaxPool2D", GlobalMaxPool2D, []],
@@ -14476,6 +14689,7 @@
     Rnn: [["weightsXh", "_dXh"], ["weightsHh", "_dHh"], ["bias", "_dBias"]],
     LayerNorm: [["gamma", "_dGamma"], ["beta", "_dBeta"]],
     Attention: [["query", "_dQuery"], ["key", "_dKey"]],
+    SelfAttention: [["wq", "_dWq"], ["wk", "_dWk"], ["wv", "_dWv"]],
     Conv2D: [["weights", "_dWeights"], ["bias", "_dBias"]],
     BatchNorm2D: [["gamma", "_dGamma"], ["beta", "_dBeta"]]
   };
@@ -14586,6 +14800,7 @@
   global.AvgPool2D = AvgPool2D;
   global.Flatten = Flatten;
   global.BatchNorm2D = BatchNorm2D;
+  global.Dropout = Dropout;
   global.Dropout2D = Dropout2D;
   global.GlobalAvgPool2D = GlobalAvgPool2D;
   global.GlobalMaxPool2D = GlobalMaxPool2D;
@@ -14594,6 +14809,7 @@
   global.Rnn = Rnn;
   global.LayerNorm = LayerNorm;
   global.Attention = Attention;
+  global.SelfAttention = SelfAttention;
   global.mlRuntime = Object.assign({}, global.mlRuntime || {}, runtime);
   if (typeof global.random !== "function") {
     global.random = randomBuiltin;

@@ -1,6 +1,6 @@
 # MALDA neural-nets kit
 
-**Status:** N0–N4 and N6–N18 landed; N5 partial; N19–N21 planned  
+**Status:** N0–N4 and N6–N19 landed; N5 partial; N20–N21 planned  
 **Created:** 2026-09-20  
 **Audience:** maintainers extending `math.*`, `nn.*`, and the offline AI_Theory track after Final 1.0
 
@@ -73,7 +73,7 @@ that share an input. They are not a module zoo and not a tape.
 | 16 | **N16** `INeuralLayer`, `train()`/`eval()`, custom layers | Landed | One C# layer dispatch. `train()`/`eval()` walk `Sequential` and `Parallel`. A user class with `forward` / `backward` is a layer |
 | 17 | **N17** Batched pipeline & `fit` polish | Landed | End-to-end mini-batching (`NCHW -> Flatten -> Dense`), 2D `nn.mse`, and optional deterministic shuffle / batching on `Sequential.fit` |
 | 18 | **N18** Expose gradients (`grads()`) | Landed | `grads()` mirrors `state()`. User-written Momentum, Adam, weight decay, and gradient clipping read that tree. No optimizer builtin |
-| 19 | **N19** Layer ergonomics | Planned | Generic N-D `Dropout(p)`, projected `SelfAttention(dim, scale?)` for variable-length sequences, and clearer init/documentation |
+| 19 | **N19** Layer ergonomics | Landed | Generic N-D `Dropout(p)`, projected `SelfAttention(dim, scale?)` for variable-length sequences, and clearer init/documentation |
 | 20 | **N20** Runtime performance & SIMD | Planned | Native flat `double[]` storage, zero-alloc RNG in dropout, direct activation kernels, cache-friendly/SIMD `matmul`/`dot`/`dense`, and lighter C# transpile dispatch |
 | 21 | **N21** `OnnxModel` hardening | Planned | Recursive N-D tensor read/pack (3D/4D), separate `int32` vs `int64` tensors, `double`/`bool` support, and explicit `close()` to release `InferenceSession` |
 
@@ -115,7 +115,7 @@ N17 NCHW -> Flatten -> Dense batching     (landed)
     2D nn.mse + Sequential.fit shuffle/batch
 N18 layer.grads() mirroring state()       (landed)
     adam_grads.malda — user-land Adam + clip
-N19 N-D Dropout + projected SelfAttention (planned)
+N19 N-D Dropout + projected SelfAttention (landed)
 N20 flat buffers, zero-alloc RNG, SIMD    (planned)
 N21 OnnxModel N-D tensors, int32, close() (planned)
 ```
@@ -175,7 +175,7 @@ colored by the XOR MLP, four training points overlaid. No new `ui.chart`.
 ## Out of scope (keep out of core)
 
 - Language `tensor` / autograd tape / an Adam builtin / DataLoader
-- A module zoo beyond `Dense` / `Sequential` / `Parallel` / `Identity`, the five local layers `Conv`, `Embedding`, `Rnn`, `LayerNorm`, `Attention`, and the spatial layers in N13 (`Conv2D`, `MaxPool2D`, `AvgPool2D`, `Flatten`, `BatchNorm2D`, `Dropout2D`, `GlobalAvgPool2D`, `GlobalMaxPool2D`, `Activation`)
+- A module zoo beyond `Dense` / `Sequential` / `Parallel` / `Identity`, the local layers `Conv`, `Embedding`, `Rnn`, `LayerNorm`, `Attention`, `SelfAttention`, `Dropout`, and the spatial layers in N13 (`Conv2D`, `MaxPool2D`, `AvgPool2D`, `Flatten`, `BatchNorm2D`, `Dropout2D`, `GlobalAvgPool2D`, `GlobalMaxPool2D`, `Activation`)
 - GPU, distributed training, ONNX training loops
 - Downloading MNIST / ImageNet in the OSS repo (`mnist_digits.malda` is ten 5×5 glyphs on the chapter 14 step)
 - A second plotting namespace
@@ -348,13 +348,20 @@ Changing the copy does not change the gradient `sgd` applies. The program owns t
 
 ---
 
-## N19 — Layer ergonomics (planned)
+## N19 — Layer ergonomics
 
-Targeted cleanups without expanding into a module zoo:
+`new Dropout(p)` drops elements of a numeric tensor: a vector, a matrix, CHW, NCHW, or a deeper nest. The walk is storage order. `p` is in `[0, 1)`. Training keeps each element with probability `1 - p` and multiplies it by `1 / (1 - p)`. `eval()`, and `p` of `0`, copy the tensor and draw no random numbers. `math.seed` fixes which elements drop on that backend. `backward` multiplies by the same factors. There is no `sgd`. `Dropout2D` stays the layer that reads only CHW and NCHW. A `Sequential` of `Dense` and `Dropout` is an MLP with dropout, and `train()` / `eval()` on the container reach it.
 
-- **Generic N-D `Dropout(p)`:** support 1D vectors, 2D matrices, `CHW`, and `NCHW` tensors so MLPs inside `Sequential` can use dropout cleanly alongside `Dropout2D`.
-- **Projected `SelfAttention(dim, scale?)`:** keep existing `Attention(length, dim, scale?)` intact for backwards compatibility, and add a sequence-length-independent self-attention layer with learned `wq` / `wk` / `wv` projections and optional mask so decoder blocks can compose directly from layers.
-- **Initialization clarity:** preserve seeded defaults for backwards compatibility; document bias and activation scaling explicitly in chapter 14.
+`new SelfAttention(dim, scale?)` owns `wq`, `wk`, and `wv`, each `[dim, dim]`. `Attention(length, dim, scale?)` is unchanged. `forward(x, mask?)` reads `[sequence, dim]`, so the same weights accept another length. Scores are `scale · QK^T`, then a row softmax, then times `V`. The score scale defaults to `1/sqrt(dim)`. The three matrices are still drawn with width `1/sqrt(dim)`; `scale` does not change that draw. A mask entry below `0.5` blocks that score and its gradient. There is no bias. `grads()` copies the three gradients from the last `backward`.
+
+Seeded defaults are unchanged. A bias, when the layer has one, is drawn from the same interval as the weights. The activation name does not scale the draw. It bends the sum after the bias is added. Pass `0` for zeros.
+
+| Call | Role |
+|------|------|
+| `new Dropout(p)` | Element dropout on any numeric tensor. No `sgd` |
+| `new SelfAttention(dim, scale?)` | `wq`, `wk`, `wv` are `[dim, dim]`. Sequence length is the row count of `forward` |
+
+`Examples/AI_Theory/self_attention.malda` is one MLP step through `Dropout` and one head on two lengths, with a causal mask. The reference manual sections are [14.10.5](../ReferenceManual/14-neural-nets.html#init), [14.11.8](../ReferenceManual/14-neural-nets.html#dropout), and [14.11.9](../ReferenceManual/14-neural-nets.html#self-attention).
 
 ---
 

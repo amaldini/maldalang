@@ -1,0 +1,37 @@
+// Dropout on a vector inside a Sequential, then one self-attention head
+// whose weights do not grow with the sequence.
+//
+// Dropout(p) keeps each number with probability 1 - p and multiplies the
+// kept numbers by 1 / (1 - p). eval(), and p of 0, copy the tensor.
+// SelfAttention(dim) owns wq, wk, and wv, each dim by dim. forward reads
+// as many rows as the sequence has. A mask entry below 0.5 blocks that
+// score. The same head reads two tokens, then one.
+// Offline — no API key.
+
+var dense = new Dense(1, 1, "linear", 0.0);
+dense.weights[0][0] = 2.0;
+dense.bias[0] = 0.0;
+var net = new Sequential([dense, new Dropout(0.0)]);
+var score = net.forward([3.0]);
+net.eval();
+
+var map = new Dropout(0.0);
+var chw = map.forward([[[1.0, 2.0], [3.0, 4.0]]]);
+
+var head = new SelfAttention(1, 1.0);
+head.wq[0][0] = 2.0;
+head.wk[0][0] = 0.0;
+head.wv[0][0] = 3.0;
+var two = head.forward([[1.0], [1.0]]);
+var one = head.forward([[4.0]]);
+var causal = head.forward([[1.0], [1.0]], [[1.0, 0.0], [0.0, 1.0]]);
+
+io.print("mlp " + string(int(score[0])));
+io.print("eval " + string(net.layers[1].training));
+io.print("map " + string(int(chw[0][1][1])));
+io.print("two " + string(int(two[0][0])) + " " + string(int(two[1][0])));
+io.print("one " + string(int(one[0][0])));
+io.print("causal " + string(int(causal[0][0])) + " " + string(int(causal[1][0])));
+if (int(score[0]) == 6 && net.layers[1].training == false && int(chw[0][1][1]) == 4 && int(two[0][0]) == 3 && int(one[0][0]) == 12 && int(causal[1][0]) == 3) {
+    io.print("self attention ok");
+}

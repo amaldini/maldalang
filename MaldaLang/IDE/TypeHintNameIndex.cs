@@ -62,6 +62,7 @@ public sealed class TypeHintNameIndex
         "AvgPool2D",
         "Flatten",
         "BatchNorm2D",
+        "Dropout",
         "Dropout2D",
         "GlobalAvgPool2D",
         "GlobalMaxPool2D",
@@ -70,6 +71,7 @@ public sealed class TypeHintNameIndex
         "Rnn",
         "LayerNorm",
         "Attention",
+        "SelfAttention",
     };
 
     private static readonly HashSet<string> HostClassSet =

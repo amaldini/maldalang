@@ -580,6 +580,22 @@
       "next": "AI_Theory/attention_is_all_you_need.malda",
       "documentationPath": "/docs/start-here.md",
       "documentationTitle": "Start Here"
+    },
+    {
+      "name": "Self-attention",
+      "description": "Dropout after a Dense layer, then one SelfAttention head on two tokens and on one token",
+      "file": "self_attention.malda",
+      "track": "student",
+      "difficulty": "advanced",
+      "minutes": 8,
+      "requires": ["offline"],
+      "concepts": ["dropout", "self-attention", "causal mask", "Sequential"],
+      "prerequisites": ["AI_Theory/sentence_decoder.malda"],
+      "learningGoal": "Drop elements of a vector inside Sequential, then run one projected head on two sequence lengths.",
+      "expectedOutput": "Prints mlp 6, one 12, causal 3 3, then self attention ok.",
+      "next": "AI_Theory/attention_is_all_you_need.malda",
+      "documentationPath": "/docs/start-here.md",
+      "documentationTitle": "Start Here"
     }
   ]
 }

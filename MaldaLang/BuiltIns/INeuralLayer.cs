@@ -47,6 +47,7 @@ internal static class NeuralParameterNames
     internal static readonly string[] Rnn = ["weightsXh", "weightsHh", "bias"];
     internal static readonly string[] GammaBeta = ["gamma", "beta"];
     internal static readonly string[] QueryKey = ["query", "key"];
+    internal static readonly string[] SelfAttention = ["wq", "wk", "wv"];
     internal static readonly string[] BatchNorm = ["gamma", "beta", "runningMean", "runningVar"];
 }
 

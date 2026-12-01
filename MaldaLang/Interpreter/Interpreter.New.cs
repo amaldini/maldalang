@@ -56,8 +56,8 @@ public partial class Interpreter
         {
             return await CreateSequentialAsync(expr.Arguments);
         }
-        else if (expr.ClassName is "Conv" or "Embedding" or "Rnn" or "LayerNorm" or "Attention"
-                 or "Conv2D" or "MaxPool2D" or "AvgPool2D" or "Flatten" or "BatchNorm2D" or "Dropout2D"
+        else if (expr.ClassName is "Conv" or "Embedding" or "Rnn" or "LayerNorm" or "Attention" or "SelfAttention"
+                 or "Conv2D" or "MaxPool2D" or "AvgPool2D" or "Flatten" or "BatchNorm2D" or "Dropout" or "Dropout2D"
                  or "GlobalAvgPool2D" or "GlobalMaxPool2D" or "Activation" or "Parallel" or "Identity")
         {
             return await CreateNeuralLayerAsync(expr.ClassName, expr.Arguments);
@@ -306,6 +306,7 @@ public partial class Interpreter
             "AvgPool2D" => new BuiltIns.AvgPool2DInstance(values),
             "Flatten" => new BuiltIns.FlattenInstance(values),
             "BatchNorm2D" => new BuiltIns.BatchNorm2DInstance(values),
+            "Dropout" => new BuiltIns.DropoutInstance(values),
             "Dropout2D" => new BuiltIns.Dropout2DInstance(values),
             "GlobalAvgPool2D" => new BuiltIns.GlobalAvgPool2DInstance(values),
             "GlobalMaxPool2D" => new BuiltIns.GlobalMaxPool2DInstance(values),
@@ -315,6 +316,7 @@ public partial class Interpreter
             "Embedding" => new BuiltIns.EmbeddingInstance(values),
             "Rnn" => new BuiltIns.RnnInstance(values),
             "LayerNorm" => new BuiltIns.LayerNormInstance(values),
+            "SelfAttention" => new BuiltIns.SelfAttentionInstance(values),
             _ => new BuiltIns.AttentionInstance(values)
         };
         return RuntimeValue.Object(instance);

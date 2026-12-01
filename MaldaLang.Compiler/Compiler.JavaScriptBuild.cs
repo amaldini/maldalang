@@ -17,9 +17,11 @@ public partial class Compiler
     /// <summary>
     /// Size budget, in characters, of the runtime written beside a program that uses no optional area
     /// (<c>ui</c> / <c>game</c> / <c>three</c>). <c>JsBuildSizeTests</c> fails when the core grows past it:
-    /// raise it on purpose, with the reason in the commit.
+    /// raise it on purpose, with the reason in the commit. N19 raised it from 300 000 to 310 000:
+    /// <c>Dropout</c> and <c>SelfAttention</c> sit in the core with the other neural host layers
+    /// (<c>nn.*</c> stays interleaved with <c>math.*</c>).
     /// </summary>
-    public const int CoreRuntimeBudgetCharacters = 300_000;
+    public const int CoreRuntimeBudgetCharacters = 310_000;
 
     /// <summary><c>--minify</c>: minify the JavaScript files of the build (see <see cref="JsMinifier"/>).</summary>
     public bool MinifyJavaScript { get; set; }

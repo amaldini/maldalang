@@ -357,7 +357,7 @@ print(int(layer.out[1]));</code></pre>
 
         <h2 id="sequential">14.10 Sequential</h2>
         <p><code>new Dense(inFeatures, outFeatures, activation?, scale?)</code> owns one weight matrix <code>[in, out]</code> and one bias. The default scale is <code>1/sqrt(inFeatures)</code>, drawn with the same generator as <code>math.seed</code>. Pass <code>0</code> when you want zeros and will write the entries yourself. <code>forward(x)</code> returns the output and remembers <code>pre</code> and the input. A vector stays a vector. A matrix <code>[batch, inFeatures]</code> returns <code>[batch, outFeatures]</code>, the same path as <code>nn.dense</code>. <code>backward(upstream)</code> calls <code>nn.denseBackward</code> and keeps <code>dWeights</code> and <code>dBias</code>. On a batch the bias gradient is the sum over the rows. <code>sgd(lr)</code> subtracts those gradients in place. Call <code>forward</code> before <code>backward</code>, and <code>backward</code> before <code>sgd</code>.</p>
-        <p><code>new Sequential([layer, ...])</code> stacks any layer that has <code>forward</code> and <code>backward</code>, including a nested <code>Sequential</code> and a class you write with those two methods. That nested net is one layer of the outer net (<a href="#compose">14.10.1</a>). <code>sgd</code>, <code>train()</code>, and <code>eval()</code> skip a child that does not define them. <code>forward</code>, <code>backward</code>, and <code>sgd</code> walk the stack. <code>train()</code> and <code>eval()</code> walk it too, and call the same method on every child that has it: a nested <code>Sequential</code> or <code>Parallel</code>, <code>BatchNorm2D</code>, <code>Dropout2D</code>, and your own class. <code>backward</code> starts at the last layer, so you pass only the loss gradient. <code>fit(inputs, targets, epochs, lr, loss?, batchSize?, shuffle?)</code> returns the mean loss of the last epoch, measured before that epoch's steps. With no <code>batchSize</code>, or with <code>1</code>, each sample is a forward, a backward, and an <code>sgd</code> before the next sample is seen. A larger <code>batchSize</code> stacks that many samples into one input: vectors become a matrix, and CHW maps become NCHW. The last batch of an epoch may be shorter. <code>shuffle</code> defaults to <code>false</code>. <code>true</code> reorders each epoch with <code>math.randomInt</code>, so <code>math.seed</code> fixes the order. <code>loss</code> is <code>"mse"</code> (the default; a target is a number or a vector) or <code>"crossEntropy"</code> (a class index; leave the last layer <code>"linear"</code>). One sample at a time, the output is a vector. A batch is one row per sample. It is not a tape, and it is not Adam.</p>
+        <p><code>new Sequential([layer, ...])</code> stacks any layer that has <code>forward</code> and <code>backward</code>, including a nested <code>Sequential</code> and a class you write with those two methods. That nested net is one layer of the outer net (<a href="#compose">14.10.1</a>). <code>sgd</code>, <code>train()</code>, and <code>eval()</code> skip a child that does not define them. <code>forward</code>, <code>backward</code>, and <code>sgd</code> walk the stack. <code>train()</code> and <code>eval()</code> walk it too, and call the same method on every child that has it: a nested <code>Sequential</code> or <code>Parallel</code>, <code>BatchNorm2D</code>, <code>Dropout</code>, <code>Dropout2D</code>, and your own class. <code>backward</code> starts at the last layer, so you pass only the loss gradient. <code>fit(inputs, targets, epochs, lr, loss?, batchSize?, shuffle?)</code> returns the mean loss of the last epoch, measured before that epoch's steps. With no <code>batchSize</code>, or with <code>1</code>, each sample is a forward, a backward, and an <code>sgd</code> before the next sample is seen. A larger <code>batchSize</code> stacks that many samples into one input: vectors become a matrix, and CHW maps become NCHW. The last batch of an epoch may be shorter. <code>shuffle</code> defaults to <code>false</code>. <code>true</code> reorders each epoch with <code>math.randomInt</code>, so <code>math.seed</code> fixes the order. <code>loss</code> is <code>"mse"</code> (the default; a target is a number or a vector) or <code>"crossEntropy"</code> (a class index; leave the last layer <code>"linear"</code>). One sample at a time, the output is a vector. A batch is one row per sample. It is not a tape, and it is not Adam.</p>
         <p>The snippet builds a 1-to-1 linear layer of zeros and fits one sample, input <code>[1]</code> and target <code>2</code>, for one epoch at learning rate <code>0.5</code>. The reported loss is <code>4</code>, the squared error of the zero prediction. The step then sets both the weight and the bias to <code>1</code>, so the next forward of <code>[1]</code> is <code>2</code>. The prints are that loss, the weight and the bias times 100, and the forward times 100. The first three lines are a separate layer: weight <code>2</code> and bias <code>1</code> on input <code>3</code> print <code>7</code>.</p>
         <p><code>nn.sequential([[in, out, activation?, scale?], ...])</code> builds the same <code>Sequential</code>. <code>Examples/AI_Theory/sequential_xor.malda</code> trains the 2-4-1 XOR net this way. <code>nn_dense.malda</code> still writes each step by hand.</p>
         <table class="sigs">
@@ -493,7 +493,7 @@ print(int(catLeft.weights[0][0]));
 print(int(catRight.weights[0][0]));</code></pre>
 
         <h3 id="state">14.10.3 Saving and loading weights</h3>
-        <p>Every layer has <code>state()</code> and <code>load(state)</code>. <code>state()</code> returns a plain object: <code>type</code> is the class name, each parameter array sits under its property name (<code>weights</code> and <code>bias</code> on <code>Dense</code> and <code>Conv2D</code>, <code>kernel</code> on <code>Conv</code>, <code>table</code> on <code>Embedding</code>, <code>weightsXh</code>, <code>weightsHh</code> and <code>bias</code> on <code>Rnn</code>, <code>gamma</code> and <code>beta</code> on <code>LayerNorm</code>, <code>query</code> and <code>key</code> on <code>Attention</code>, and <code>gamma</code>, <code>beta</code>, <code>runningMean</code> and <code>runningVar</code> on <code>BatchNorm2D</code>), and a <code>Sequential</code> or <code>Parallel</code> adds <code>layers</code> or <code>branches</code> with the state of each child. A layer with no parameters gives only its <code>type</code>. The arrays are copies, so training after <code>state()</code> does not change the saved numbers.</p>
+        <p>Every layer has <code>state()</code> and <code>load(state)</code>. <code>state()</code> returns a plain object: <code>type</code> is the class name, each parameter array sits under its property name (<code>weights</code> and <code>bias</code> on <code>Dense</code> and <code>Conv2D</code>, <code>kernel</code> on <code>Conv</code>, <code>table</code> on <code>Embedding</code>, <code>weightsXh</code>, <code>weightsHh</code> and <code>bias</code> on <code>Rnn</code>, <code>gamma</code> and <code>beta</code> on <code>LayerNorm</code>, <code>query</code> and <code>key</code> on <code>Attention</code>, and <code>wq</code>, <code>wk</code> and <code>wv</code> on <code>SelfAttention</code>, and <code>gamma</code>, <code>beta</code>, <code>runningMean</code> and <code>runningVar</code> on <code>BatchNorm2D</code>), and a <code>Sequential</code> or <code>Parallel</code> adds <code>layers</code> or <code>branches</code> with the state of each child. A layer with no parameters gives only its <code>type</code>. The arrays are copies, so training after <code>state()</code> does not change the saved numbers.</p>
         <p><code>load(state)</code> copies those numbers back into the existing arrays. It does not build layers: construct the net the same way first, then load. It checks every <code>type</code>, every child count, and every array length before it writes, so a state for another shape raises an error and leaves the net as it was. Hyperparameters such as the activation, the stride, or the dropout rate come from the constructor, not from the state. <code>BatchNorm2D</code> keeps its <code>train()</code> / <code>eval()</code> mode.</p>
         <p>To keep a net between runs, write <code>toJSON(net.state())</code> with <code>io.writeFile</code>, then pass <code>parseJSON(io.readFile(path))</code> to <code>load</code>. A browser game can embed that JSON text in the program and load it at startup. <code>Examples/AI_Theory/save_load_state.malda</code> trains XOR, loads the state into a net drawn from another seed, and shows a refused state.</p>
         <p>The snippet saves a layer with weight <code>3</code>, overwrites the weight with <code>5</code>, and loads the state back. The saved copy still prints <code>3</code>, and so does the layer after <code>load</code>. The state goes through JSON text on the way, as it would through a file. A two-output layer refuses that state, and its weight stays <code>0</code>.</p>
@@ -525,7 +525,7 @@ try {
 }</code></pre>
 
         <h3 id="grads">14.10.4 Reading the gradients</h3>
-        <p><code>grads()</code> returns the same kind of object as <code>state()</code>: <code>type</code>, a deep copy of each gradient from the last <code>backward</code>, and <code>layers</code> or <code>branches</code> for a container. The names are the learned parameters (<code>weights</code> and <code>bias</code> on <code>Dense</code> and <code>Conv2D</code>, <code>kernel</code> on <code>Conv</code>, <code>table</code> on <code>Embedding</code>, <code>weightsXh</code>, <code>weightsHh</code> and <code>bias</code> on <code>Rnn</code>, <code>gamma</code> and <code>beta</code> on <code>LayerNorm</code> and <code>BatchNorm2D</code>, and <code>query</code> and <code>key</code> on <code>Attention</code>). <code>BatchNorm2D</code> keeps <code>runningMean</code> and <code>runningVar</code> in <code>state()</code> only. An <code>Embedding</code> <code>table</code> is zeros except the row the last <code>forward</code> selected. A layer with no parameters returns only its <code>type</code>, including before <code>backward</code>. A layer that has parameters throws until <code>backward</code> has run. The arrays are copies, so changing them does not change the gradient <code>sgd</code> applies.</p>
+        <p><code>grads()</code> returns the same kind of object as <code>state()</code>: <code>type</code>, a deep copy of each gradient from the last <code>backward</code>, and <code>layers</code> or <code>branches</code> for a container. The names are the learned parameters (<code>weights</code> and <code>bias</code> on <code>Dense</code> and <code>Conv2D</code>, <code>kernel</code> on <code>Conv</code>, <code>table</code> on <code>Embedding</code>, <code>weightsXh</code>, <code>weightsHh</code> and <code>bias</code> on <code>Rnn</code>, <code>gamma</code> and <code>beta</code> on <code>LayerNorm</code> and <code>BatchNorm2D</code>, and <code>query</code> and <code>key</code> on <code>Attention</code>, and <code>wq</code>, <code>wk</code> and <code>wv</code> on <code>SelfAttention</code>). <code>BatchNorm2D</code> keeps <code>runningMean</code> and <code>runningVar</code> in <code>state()</code> only. An <code>Embedding</code> <code>table</code> is zeros except the row the last <code>forward</code> selected. A layer with no parameters returns only its <code>type</code>, including before <code>backward</code>. A layer that has parameters throws until <code>backward</code> has run. The arrays are copies, so changing them does not change the gradient <code>sgd</code> applies.</p>
         <p>There is still no Adam builtin. Read <code>grads()</code>, clip it or add <code>decay * weight</code>, write the new numbers into a <code>state()</code> object, and pass that object to <code>load</code>. <code>Examples/AI_Theory/adam_grads.malda</code> takes one clipped Adam step on a <code>Sequential</code>.</p>
         <p>The snippet calls <code>grads()</code> before <code>backward</code>, which throws, then backpropagates an upstream of <code>1</code> through a weight of <code>2</code> and an input of <code>3</code>. The bias gradient prints <code>1</code>. Writing <code>0</code> into the returned weight gradient leaves the stored gradient at <code>3</code>.</p>
         <table class="sigs">
@@ -554,6 +554,19 @@ print(int(g["bias"][0]));
 print(skipped);
 var again = layer.grads();
 print(int(again["weights"][0][0]));</code></pre>
+
+        <h3 id="init">14.10.5 Initialization</h3>
+        <p>A learned array is drawn with <code>math.randomFloat</code> from <code>-scale</code> to <code>scale</code>, the same generator as <code>math.seed</code>. The activation name does not scale that draw. It is applied after the bias is added. When a layer has a bias, the bias uses the same interval as the weights. It does not start at zero. Pass <code>0</code> for <code>scale</code> when you want zeros and will write the entries yourself. Those defaults stay put, so a program that seeds the generator and reads <code>weights[0][0]</code> still sees the same number.</p>
+        <p><code>Dense</code> draws <code>weights</code> <code>[in, out]</code> and <code>bias</code>. The default scale is <code>1/sqrt(inFeatures)</code>. The default activation is <code>linear</code>, which copies the pre-activation. <code>relu</code> and the other names bend that sum; they do not change the two arrays. <code>Conv</code> draws only the kernel, with default scale <code>1/size</code>, and has no bias. <code>Conv2D</code> draws the kernel and the bias with default scale <code>1/sqrt(inChannels * kernel * kernel)</code>. <code>Embedding</code> draws the table with default scale <code>1/sqrt(dim)</code>. <code>Rnn</code> draws <code>weightsXh</code>, <code>weightsHh</code>, and the bias with default scale <code>1/sqrt(inputSize)</code>. Its default activation is <code>tanh</code>. <code>LayerNorm</code> starts <code>gamma</code> at <code>1</code> and <code>beta</code> at <code>0</code>. <code>BatchNorm2D</code> starts <code>gamma</code> at <code>1</code>, <code>beta</code> and <code>runningMean</code> at <code>0</code>, and <code>runningVar</code> at <code>1</code>. <code>Attention</code> draws <code>query</code> and <code>key</code> with width <code>1/sqrt(dim)</code>. Its <code>scale</code> argument is the score multiplier, default <code>1/sqrt(dim)</code>, and it does not change the draw. <code>SelfAttention</code> draws <code>wq</code>, <code>wk</code>, and <code>wv</code> the same way, each <code>[dim, dim]</code>, and has no bias. Its <code>scale</code> argument is that same score multiplier.</p>
+        <p>The snippet builds two layers with scale <code>0</code>. One is <code>linear</code> and one is <code>relu</code>. Both weights and both biases are <code>0</code>. The activation names stay <code>linear</code> and <code>relu</code>.</p>
+        <pre><code data-run="true" data-expect="0\n0\n0\n0\nlinear\nrelu">var linear = new Dense(1, 1, "linear", 0.0);
+var bent = new Dense(1, 1, "relu", 0.0);
+print(int(linear.weights[0][0]));
+print(int(linear.bias[0]));
+print(int(bent.weights[0][0]));
+print(int(bent.bias[0]));
+print(linear.activation);
+print(bent.activation);</code></pre>
 
         <h2 id="other-layers">14.11 Other layers</h2>
         <p>These classes keep the same contract as <code>Dense</code>. You own the parameters. <code>forward</code> remembers the input it saw. <code>backward</code> stores the gradients. <code>sgd(lr)</code> subtracts them in place. They do not record a tape, and they do not replace the handwritten files in <a href="#examples">14.7</a>.</p>
@@ -842,6 +855,72 @@ print(int(cnn.forward(image)[0]));</code></pre>
         <tbody>
         <tr class="sig"><td colspan="3"><code>new Activation(name)</code></td></tr>
         <tr><td>1 argument</td><td>same shape</td><td>names match <code>Dense</code>. No parameters</td></tr>
+        </tbody>
+        </table>
+
+        <h3 id="dropout">14.11.8 Dropout</h3>
+        <p><code>new Dropout(p)</code> drops elements of a numeric tensor. A vector, a matrix, a CHW map, an NCHW batch, and a deeper nest are all one walk, in storage order. <code>p</code> is in <code>[0, 1)</code>. During training each element is kept with probability <code>1 - p</code> and multiplied by <code>1 / (1 - p)</code>. <code>eval()</code>, and <code>p</code> of <code>0</code>, copy the tensor and draw no random numbers. <code>math.seed</code> fixes which elements drop on that backend. <code>backward</code> multiplies by the same factors. There is no <code>sgd</code>. <code>train()</code> and <code>eval()</code> on a <code>Sequential</code> reach it, so an MLP can sit beside <code>Dropout2D</code>. <code>Dropout2D</code> stays the layer that reads only CHW and NCHW. <code>Examples/AI_Theory/self_attention.malda</code> puts <code>Dropout</code> after a <code>Dense</code>.</p>
+        <p>The snippet uses <code>p</code> of <code>0</code>, so the vector, the matrix, the CHW map, and the NCHW batch come back unchanged. <code>backward</code> of <code>[8, 9]</code> on the vector returns <code>8</code>. A second layer with <code>p</code> of <code>0.5</code> is put in <code>eval()</code>, so <code>4</code> stays <code>4</code> and <code>training</code> is <code>false</code>.</p>
+        <pre><code data-run="true" data-expect="2\n8\n4\n6\n7\n4\nfalse">var drop = new Dropout(0.0);
+var v = drop.forward([1.0, 2.0]);
+var back = drop.backward([8.0, 9.0]);
+var m = drop.forward([[3.0, 4.0]]);
+var chw = drop.forward([[[5.0, 6.0]]]);
+var nchw = drop.forward([[[[7.0]]]]);
+var held = new Dropout(0.5);
+held.eval();
+var kept = held.forward([4.0]);
+print(int(v[1]));
+print(int(back[0]));
+print(int(m[0][1]));
+print(int(chw[0][0][1]));
+print(int(nchw[0][0][0][0]));
+print(int(kept[0]));
+print(held.training);</code></pre>
+        <table class="sigs">
+        <thead>
+        <tr><th>Arguments</th><th>Returns</th><th>Notes</th></tr>
+        </thead>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>new Dropout(p)</code></td></tr>
+        <tr><td>1 argument</td><td>same shape</td><td><code>p</code> in <code>[0, 1)</code>. Inverted dropout on a vector, a matrix, or a nested tensor. <code>eval()</code> copies the input. No <code>sgd</code></td></tr>
+        </tbody>
+        </table>
+
+        <h3 id="self-attention">14.11.9 Self-attention</h3>
+        <p><code>new SelfAttention(dim, scale?)</code> owns <code>wq</code>, <code>wk</code>, and <code>wv</code>, each <code>[dim, dim]</code>. <code>Attention</code> still owns <code>query</code> and <code>key</code> of shape <code>[length, dim]</code>. This head does not take a length. <code>forward(x, mask?)</code> reads <code>x</code> as <code>[sequence, dim]</code>. The same weights accept a longer or a shorter sequence. <code>Q</code>, <code>K</code>, and <code>V</code> are <code>x</code> times those three matrices. The scores are <code>scale · QK^T</code>, then a row softmax, then times <code>V</code>. The score scale defaults to <code>1/sqrt(dim)</code>. A mask entry below <code>0.5</code> replaces that score with a large negative, and that position does not receive a score gradient. After <code>forward</code>, <code>probs</code> is the attention matrix. <code>backward</code> stores gradients for <code>wq</code>, <code>wk</code>, and <code>wv</code> and returns the input gradient. <code>grads()</code> copies those three. There is no bias.</p>
+        <p>With scale <code>1</code>, <code>wq</code> of <code>2</code>, <code>wk</code> of <code>0</code>, and <code>wv</code> of <code>3</code>, two rows of <code>1</code> both write <code>3</code>. One row of <code>4</code> writes <code>12</code>, on the same head. The causal mask <code>[[1, 0], [0, 1]]</code> still writes <code>3</code> and <code>3</code>, and <code>probs[0][1]</code> is <code>0</code>. An upstream of <code>[1, 0]</code> on the unmasked pair gives an input gradient of <code>1.5</code> on each row and a <code>wv</code> gradient of <code>1</code>. A step of <code>1</code> moves <code>wv</code> to <code>2</code> and leaves <code>wq</code> at <code>2</code>.</p>
+        <pre><code data-run="true" data-expect="3\n3\n12\n3\n3\n0\n15\n15\n2\n2">var head = new SelfAttention(1, 1.0);
+head.wq[0][0] = 2.0;
+head.wk[0][0] = 0.0;
+head.wv[0][0] = 3.0;
+var plain = head.forward([[1.0], [1.0]]);
+var one = head.forward([[4.0]]);
+var causal = head.forward([[1.0], [1.0]], [[1.0, 0.0], [0.0, 1.0]]);
+print(int(plain[0][0]));
+print(int(plain[1][0]));
+print(int(one[0][0]));
+print(int(causal[0][0]));
+print(int(causal[1][0]));
+print(int(head.probs[0][1] * 1000));
+head.forward([[1.0], [1.0]]);
+var dInput = head.backward([[1.0], [0.0]]);
+head.sgd(1.0);
+print(int(dInput[0][0] * 10));
+print(int(dInput[1][0] * 10));
+print(int(head.wv[0][0]));
+print(int(head.wq[0][0]));</code></pre>
+        <table class="sigs">
+        <thead>
+        <tr><th>Arguments</th><th>Returns</th><th>Notes</th></tr>
+        </thead>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>new SelfAttention(dim, scale?)</code></td></tr>
+        <tr><td>1-2 arguments</td><td><code>SelfAttention</code></td><td><code>wq</code>, <code>wk</code>, <code>wv</code> are <code>[dim, dim]</code>. Score scale defaults to <code>1/sqrt(dim)</code>. The draw of the three matrices stays <code>1/sqrt(dim)</code></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>SelfAttention.forward(x, mask?)</code> / <code>backward(upstream)</code> / <code>sgd(lr)</code></td></tr>
+        <tr><td>1 argument, or 2 for <code>forward</code></td><td>matrix, matrix, null</td><td><code>x</code> is <code>[sequence, dim]</code>. A mask entry below <code>0.5</code> blocks that score. <code>probs</code> is available after <code>forward</code></td></tr>
         </tbody>
         </table>
 

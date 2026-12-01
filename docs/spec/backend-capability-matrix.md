@@ -58,7 +58,7 @@ These strings are what `@property` / `runProperty` use via `GetRequiredCapabilit
 | Grounded values (`grounded.wrap` / GraphMemory `ask`) | yes | yes | wrap only (GraphMemory n/a) |
 | VectorDB (`new VectorDB` / `add` / `searchSimilar` / `asRetriever`) | yes | yes | no |
 | ONNX inspect (`new OnnxModel` / `inputs` / `outputs` / `run`) | yes | yes | no |
-| Neural helpers (`nn.dense` / activations / `denseBackward` / `Dense` / `Sequential` / `Parallel` / `Identity` / `Conv` / `Conv2D` / `MaxPool2D` / `AvgPool2D` / `Flatten` / `BatchNorm2D` / `Dropout2D` / `GlobalAvgPool2D` / `GlobalMaxPool2D` / `Activation` / `Embedding` / `Rnn` / `LayerNorm` / `Attention`) | yes | yes | yes |
+| Neural helpers (`nn.dense` / activations / `denseBackward` / `Dense` / `Sequential` / `Parallel` / `Identity` / `Conv` / `Conv2D` / `MaxPool2D` / `AvgPool2D` / `Flatten` / `BatchNorm2D` / `Dropout` / `Dropout2D` / `GlobalAvgPool2D` / `GlobalMaxPool2D` / `Activation` / `Embedding` / `Rnn` / `LayerNorm` / `Attention` / `SelfAttention`) | yes | yes | yes |
 | Capability tokens (`cap.fileRead` / `cap.httpGet` / `cap.mcpCall` / `cap.shell`) | yes | yes | mint / `is` / `confine` (consume host-only) |
 | HttpServer / RestServer / sessions | yes | yes | no |
 | `ui.*` controls, sessions, events, `ui.run`, state, lifecycle hooks, `ui.messages` / `ui.t` | yes† | yes† | yes (local mode)◊ |

@@ -357,7 +357,7 @@ print(int(layer.out[1]));</code></pre>
 
         <h2 id="sequential">14.10 Sequential</h2>
         <p><code>new Dense(inFeatures, outFeatures, activation?, scale?)</code> possiede una matrice di pesi <code>[in, out]</code> e un bias. La scala di default è <code>1/sqrt(inFeatures)</code>, estratta dallo stesso generatore di <code>math.seed</code>. Passa <code>0</code> quando vuoi zeri e scriverai tu le componenti. <code>forward(x)</code> restituisce l'uscita e ricorda <code>pre</code> e l'ingresso. Un vettore resta un vettore. Una matrice <code>[batch, inFeatures]</code> restituisce <code>[batch, outFeatures]</code>, lo stesso percorso di <code>nn.dense</code>. <code>backward(upstream)</code> chiama <code>nn.denseBackward</code> e tiene <code>dWeights</code> e <code>dBias</code>. Su un batch il gradiente del bias è la somma sulle righe. <code>sgd(lr)</code> sottrae quei gradienti sul posto. Chiama <code>forward</code> prima di <code>backward</code>, e <code>backward</code> prima di <code>sgd</code>.</p>
-        <p><code>new Sequential([layer, ...])</code> impila qualsiasi layer che abbia <code>forward</code> e <code>backward</code>, compreso un <code>Sequential</code> annidato e una classe che scrivi tu con quei due metodi. Quella rete annidata è un layer della rete esterna (<a href="#compose">14.10.1</a>). <code>sgd</code>, <code>train()</code> e <code>eval()</code> saltano un figlio che non li definisce. <code>forward</code>, <code>backward</code> e <code>sgd</code> percorrono la pila. Anche <code>train()</code> e <code>eval()</code> la percorrono, e chiamano lo stesso metodo su ogni figlio che lo ha: un <code>Sequential</code> o un <code>Parallel</code> annidato, <code>BatchNorm2D</code>, <code>Dropout2D</code>, e la tua classe. <code>backward</code> parte dall'ultimo layer, quindi passi solo il gradiente della loss. <code>fit(inputs, targets, epochs, lr, loss?, batchSize?, shuffle?)</code> restituisce la loss media dell'ultima epoca, misurata prima dei passi di quell'epoca. Senza <code>batchSize</code>, o con <code>1</code>, ogni campione è un forward, un backward e un <code>sgd</code> prima del campione successivo. Un <code>batchSize</code> più grande impila tanti campioni in un ingresso: i vettori diventano una matrice, e le mappe CHW diventano NCHW. L'ultimo batch di un'epoca può essere più corto. <code>shuffle</code> vale <code>false</code> se lo ometti. <code>true</code> riordina ogni epoca con <code>math.randomInt</code>, quindi <code>math.seed</code> fissa l'ordine. <code>loss</code> è <code>"mse"</code> (il default; un target è un numero o un vettore) oppure <code>"crossEntropy"</code> (un indice di classe; l'ultimo layer resta <code>"linear"</code>). Un campione alla volta, l'uscita è un vettore. Un batch è una riga per campione. Non è un nastro, e non è Adam.</p>
+        <p><code>new Sequential([layer, ...])</code> impila qualsiasi layer che abbia <code>forward</code> e <code>backward</code>, compreso un <code>Sequential</code> annidato e una classe che scrivi tu con quei due metodi. Quella rete annidata è un layer della rete esterna (<a href="#compose">14.10.1</a>). <code>sgd</code>, <code>train()</code> e <code>eval()</code> saltano un figlio che non li definisce. <code>forward</code>, <code>backward</code> e <code>sgd</code> percorrono la pila. Anche <code>train()</code> e <code>eval()</code> la percorrono, e chiamano lo stesso metodo su ogni figlio che lo ha: un <code>Sequential</code> o un <code>Parallel</code> annidato, <code>BatchNorm2D</code>, <code>Dropout</code>, <code>Dropout2D</code>, e la tua classe. <code>backward</code> parte dall'ultimo layer, quindi passi solo il gradiente della loss. <code>fit(inputs, targets, epochs, lr, loss?, batchSize?, shuffle?)</code> restituisce la loss media dell'ultima epoca, misurata prima dei passi di quell'epoca. Senza <code>batchSize</code>, o con <code>1</code>, ogni campione è un forward, un backward e un <code>sgd</code> prima del campione successivo. Un <code>batchSize</code> più grande impila tanti campioni in un ingresso: i vettori diventano una matrice, e le mappe CHW diventano NCHW. L'ultimo batch di un'epoca può essere più corto. <code>shuffle</code> vale <code>false</code> se lo ometti. <code>true</code> riordina ogni epoca con <code>math.randomInt</code>, quindi <code>math.seed</code> fissa l'ordine. <code>loss</code> è <code>"mse"</code> (il default; un target è un numero o un vettore) oppure <code>"crossEntropy"</code> (un indice di classe; l'ultimo layer resta <code>"linear"</code>). Un campione alla volta, l'uscita è un vettore. Un batch è una riga per campione. Non è un nastro, e non è Adam.</p>
         <p>Lo snippet costruisce un layer lineare 1-a-1 di zeri e fa il fit di un campione, ingresso <code>[1]</code> e target <code>2</code>, per un'epoca con learning rate <code>0.5</code>. La loss riportata è <code>4</code>, l'errore al quadrato della predizione zero. Il passo poi porta peso e bias a <code>1</code>, quindi il forward successivo di <code>[1]</code> vale <code>2</code>. Le stampe sono quella loss, peso e bias per 100, e il forward per 100. Le prime tre righe sono un layer a parte: peso <code>2</code> e bias <code>1</code> sull'ingresso <code>3</code> stampano <code>7</code>.</p>
         <p><code>nn.sequential([[in, out, activation?, scale?], ...])</code> costruisce lo stesso <code>Sequential</code>. <code>Examples/AI_Theory/sequential_xor.malda</code> allena la rete XOR 2-4-1 in questo modo. <code>nn_dense.malda</code> scrive ancora ogni passo a mano.</p>
         <table class="sigs">
@@ -493,7 +493,7 @@ print(int(catLeft.weights[0][0]));
 print(int(catRight.weights[0][0]));</code></pre>
 
         <h3 id="state">14.10.3 Salvare e caricare i pesi</h3>
-        <p>Ogni layer ha <code>state()</code> e <code>load(state)</code>. <code>state()</code> restituisce un oggetto semplice: <code>type</code> è il nome della classe, ogni array di parametri sta sotto il nome della sua proprietà (<code>weights</code> e <code>bias</code> su <code>Dense</code> e <code>Conv2D</code>, <code>kernel</code> su <code>Conv</code>, <code>table</code> su <code>Embedding</code>, <code>weightsXh</code>, <code>weightsHh</code> e <code>bias</code> su <code>Rnn</code>, <code>gamma</code> e <code>beta</code> su <code>LayerNorm</code>, <code>query</code> e <code>key</code> su <code>Attention</code>, e <code>gamma</code>, <code>beta</code>, <code>runningMean</code> e <code>runningVar</code> su <code>BatchNorm2D</code>), e un <code>Sequential</code> o un <code>Parallel</code> aggiunge <code>layers</code> o <code>branches</code> con lo stato di ogni figlio. Un layer senza parametri dà solo il suo <code>type</code>. Gli array sono copie, quindi l'addestramento dopo <code>state()</code> non cambia i numeri salvati.</p>
+        <p>Ogni layer ha <code>state()</code> e <code>load(state)</code>. <code>state()</code> restituisce un oggetto semplice: <code>type</code> è il nome della classe, ogni array di parametri sta sotto il nome della sua proprietà (<code>weights</code> e <code>bias</code> su <code>Dense</code> e <code>Conv2D</code>, <code>kernel</code> su <code>Conv</code>, <code>table</code> su <code>Embedding</code>, <code>weightsXh</code>, <code>weightsHh</code> e <code>bias</code> su <code>Rnn</code>, <code>gamma</code> e <code>beta</code> su <code>LayerNorm</code>, <code>query</code> e <code>key</code> su <code>Attention</code>, e <code>wq</code>, <code>wk</code> e <code>wv</code> su <code>SelfAttention</code>, e <code>gamma</code>, <code>beta</code>, <code>runningMean</code> e <code>runningVar</code> su <code>BatchNorm2D</code>), e un <code>Sequential</code> o un <code>Parallel</code> aggiunge <code>layers</code> o <code>branches</code> con lo stato di ogni figlio. Un layer senza parametri dà solo il suo <code>type</code>. Gli array sono copie, quindi l'addestramento dopo <code>state()</code> non cambia i numeri salvati.</p>
         <p><code>load(state)</code> ricopia quei numeri negli array esistenti. Non costruisce layer: prima costruisci la rete nello stesso modo, poi carica. Controlla ogni <code>type</code>, ogni numero di figli e ogni lunghezza di array prima di scrivere, quindi uno stato per un'altra forma solleva un errore e lascia la rete com'era. Gli iperparametri come l'attivazione, lo stride o il tasso di dropout vengono dal costruttore, non dallo stato. <code>BatchNorm2D</code> mantiene la sua modalità <code>train()</code> / <code>eval()</code>.</p>
         <p>Per conservare una rete tra un'esecuzione e l'altra, scrivi <code>toJSON(net.state())</code> con <code>io.writeFile</code>, poi passa <code>parseJSON(io.readFile(path))</code> a <code>load</code>. Un gioco nel browser può incorporare quel testo JSON nel programma e caricarlo all'avvio. <code>Examples/AI_Theory/save_load_state.malda</code> addestra XOR, carica lo stato in una rete estratta da un altro seed e mostra uno stato rifiutato.</p>
         <p>Lo snippet salva un layer con peso <code>3</code>, sovrascrive il peso con <code>5</code> e ricarica lo stato. La copia salvata stampa ancora <code>3</code>, e così il layer dopo <code>load</code>. Lungo la strada lo stato passa per il testo JSON, come farebbe passando per un file. Un layer a due uscite rifiuta quello stato, e il suo peso resta <code>0</code>.</p>
@@ -525,7 +525,7 @@ try {
 }</code></pre>
 
         <h3 id="grads">14.10.4 Leggere i gradienti</h3>
-        <p><code>grads()</code> restituisce lo stesso tipo di oggetto di <code>state()</code>: <code>type</code>, una copia profonda di ogni gradiente dell'ultimo <code>backward</code>, e <code>layers</code> o <code>branches</code> per un contenitore. I nomi sono i parametri appresi (<code>weights</code> e <code>bias</code> su <code>Dense</code> e <code>Conv2D</code>, <code>kernel</code> su <code>Conv</code>, <code>table</code> su <code>Embedding</code>, <code>weightsXh</code>, <code>weightsHh</code> e <code>bias</code> su <code>Rnn</code>, <code>gamma</code> e <code>beta</code> su <code>LayerNorm</code> e <code>BatchNorm2D</code>, e <code>query</code> e <code>key</code> su <code>Attention</code>). <code>BatchNorm2D</code> tiene <code>runningMean</code> e <code>runningVar</code> solo in <code>state()</code>. La <code>table</code> di un <code>Embedding</code> è zeri tranne la riga scelta dall'ultimo <code>forward</code>. Un layer senza parametri restituisce solo il suo <code>type</code>, anche prima di <code>backward</code>. Un layer che ha parametri solleva un errore finché <code>backward</code> non è stato eseguito. Gli array sono copie, quindi modificarli non cambia il gradiente che applica <code>sgd</code>.</p>
+        <p><code>grads()</code> restituisce lo stesso tipo di oggetto di <code>state()</code>: <code>type</code>, una copia profonda di ogni gradiente dell'ultimo <code>backward</code>, e <code>layers</code> o <code>branches</code> per un contenitore. I nomi sono i parametri appresi (<code>weights</code> e <code>bias</code> su <code>Dense</code> e <code>Conv2D</code>, <code>kernel</code> su <code>Conv</code>, <code>table</code> su <code>Embedding</code>, <code>weightsXh</code>, <code>weightsHh</code> e <code>bias</code> su <code>Rnn</code>, <code>gamma</code> e <code>beta</code> su <code>LayerNorm</code> e <code>BatchNorm2D</code>, e <code>query</code> e <code>key</code> su <code>Attention</code>, e <code>wq</code>, <code>wk</code> e <code>wv</code> su <code>SelfAttention</code>). <code>BatchNorm2D</code> tiene <code>runningMean</code> e <code>runningVar</code> solo in <code>state()</code>. La <code>table</code> di un <code>Embedding</code> è zeri tranne la riga scelta dall'ultimo <code>forward</code>. Un layer senza parametri restituisce solo il suo <code>type</code>, anche prima di <code>backward</code>. Un layer che ha parametri solleva un errore finché <code>backward</code> non è stato eseguito. Gli array sono copie, quindi modificarli non cambia il gradiente che applica <code>sgd</code>.</p>
         <p>Non c'è ancora un builtin Adam. Leggi <code>grads()</code>, applicale un clip oppure aggiungi <code>decay * weight</code>, scrivi i nuovi numeri in un oggetto <code>state()</code> e passa quell'oggetto a <code>load</code>. <code>Examples/AI_Theory/adam_grads.malda</code> fa un passo di Adam con clip su un <code>Sequential</code>.</p>
         <p>Lo snippet chiama <code>grads()</code> prima di <code>backward</code>, il che solleva un errore, poi retropropaga un upstream di <code>1</code> attraverso un peso di <code>2</code> e un input di <code>3</code>. Il gradiente del bias stampa <code>1</code>. Scrivere <code>0</code> nel gradiente del peso restituito lascia il gradiente memorizzato a <code>3</code>.</p>
         <table class="sigs">
@@ -554,6 +554,19 @@ print(int(g["bias"][0]));
 print(skipped);
 var again = layer.grads();
 print(int(again["weights"][0][0]));</code></pre>
+
+        <h3 id="init">14.10.5 Inizializzazione</h3>
+        <p>Un array appreso è estratto con <code>math.randomFloat</code> da <code>-scale</code> a <code>scale</code>, lo stesso generatore di <code>math.seed</code>. Il nome dell'attivazione non scala quell'estrazione. Si applica dopo che il bias è stato aggiunto. Quando un layer ha un bias, il bias usa lo stesso intervallo dei pesi. Non parte da zero. Passa <code>0</code> come <code>scale</code> quando vuoi zeri e scriverai tu le voci. Quei default restano, quindi un programma che fissa il generatore e legge <code>weights[0][0]</code> vede ancora lo stesso numero.</p>
+        <p><code>Dense</code> estrae <code>weights</code> <code>[in, out]</code> e <code>bias</code>. La scala di default è <code>1/sqrt(inFeatures)</code>. L'attivazione di default è <code>linear</code>, che copia la pre-attivazione. <code>relu</code> e gli altri nomi piegano quella somma; non cambiano i due array. <code>Conv</code> estrae solo il kernel, con scala di default <code>1/size</code>, e non ha bias. <code>Conv2D</code> estrae il kernel e il bias con scala di default <code>1/sqrt(inChannels * kernel * kernel)</code>. <code>Embedding</code> estrae la tabella con scala di default <code>1/sqrt(dim)</code>. <code>Rnn</code> estrae <code>weightsXh</code>, <code>weightsHh</code> e il bias con scala di default <code>1/sqrt(inputSize)</code>. La sua attivazione di default è <code>tanh</code>. <code>LayerNorm</code> parte con <code>gamma</code> a <code>1</code> e <code>beta</code> a <code>0</code>. <code>BatchNorm2D</code> parte con <code>gamma</code> a <code>1</code>, <code>beta</code> e <code>runningMean</code> a <code>0</code>, e <code>runningVar</code> a <code>1</code>. <code>Attention</code> estrae <code>query</code> e <code>key</code> con ampiezza <code>1/sqrt(dim)</code>. Il suo argomento <code>scale</code> è il moltiplicatore dei punteggi, di default <code>1/sqrt(dim)</code>, e non cambia l'estrazione. <code>SelfAttention</code> estrae <code>wq</code>, <code>wk</code> e <code>wv</code> allo stesso modo, ciascuno <code>[dim, dim]</code>, e non ha bias. Il suo argomento <code>scale</code> è quello stesso moltiplicatore dei punteggi.</p>
+        <p>Lo snippet costruisce due layer con scala <code>0</code>. Uno è <code>linear</code> e uno è <code>relu</code>. Entrambi i pesi e entrambi i bias sono <code>0</code>. I nomi delle attivazioni restano <code>linear</code> e <code>relu</code>.</p>
+        <pre><code data-run="true" data-expect="0\n0\n0\n0\nlinear\nrelu">var linear = new Dense(1, 1, "linear", 0.0);
+var bent = new Dense(1, 1, "relu", 0.0);
+print(int(linear.weights[0][0]));
+print(int(linear.bias[0]));
+print(int(bent.weights[0][0]));
+print(int(bent.bias[0]));
+print(linear.activation);
+print(bent.activation);</code></pre>
 
         <h2 id="other-layers">14.11 Altri layer</h2>
         <p>Queste classi tengono lo stesso contratto di <code>Dense</code>. I parametri restano tuoi. <code>forward</code> ricorda l'ingresso che ha visto. <code>backward</code> tiene i gradienti. <code>sgd(lr)</code> li sottrae sul posto. Non registrano un nastro, e non sostituiscono i file scritti a mano in <a href="#examples">14.7</a>.</p>
@@ -842,6 +855,72 @@ print(int(cnn.forward(image)[0]));</code></pre>
         <tbody>
         <tr class="sig"><td colspan="3"><code>new Activation(name)</code></td></tr>
         <tr><td>1 argomento</td><td>stessa forma</td><td>i nomi sono quelli di <code>Dense</code>. Nessun parametro</td></tr>
+        </tbody>
+        </table>
+
+        <h3 id="dropout">14.11.8 Dropout</h3>
+        <p><code>new Dropout(p)</code> azzera gli elementi di un tensore numerico. Un vettore, una matrice, una mappa CHW, un batch NCHW e un annidamento più profondo sono una sola passeggiata, in ordine di memorizzazione. <code>p</code> sta in <code>[0, 1)</code>. In training ogni elemento è tenuto con probabilità <code>1 - p</code> e moltiplicato per <code>1 / (1 - p)</code>. <code>eval()</code>, e <code>p</code> uguale a <code>0</code>, copiano il tensore e non estraggono numeri casuali. <code>math.seed</code> fissa quali elementi cadono su quel backend. <code>backward</code> moltiplica per gli stessi fattori. Non c'è <code>sgd</code>. <code>train()</code> e <code>eval()</code> su un <code>Sequential</code> lo raggiungono, quindi un MLP può stare accanto a <code>Dropout2D</code>. <code>Dropout2D</code> resta il layer che legge solo CHW e NCHW. <code>Examples/AI_Theory/self_attention.malda</code> mette <code>Dropout</code> dopo un <code>Dense</code>.</p>
+        <p>Lo snippet usa <code>p</code> uguale a <code>0</code>, quindi il vettore, la matrice, la mappa CHW e il batch NCHW tornano invariati. <code>backward</code> di <code>[8, 9]</code> sul vettore restituisce <code>8</code>. Un secondo layer con <code>p</code> uguale a <code>0.5</code> è messo in <code>eval()</code>, quindi <code>4</code> resta <code>4</code> e <code>training</code> è <code>false</code>.</p>
+        <pre><code data-run="true" data-expect="2\n8\n4\n6\n7\n4\nfalse">var drop = new Dropout(0.0);
+var v = drop.forward([1.0, 2.0]);
+var back = drop.backward([8.0, 9.0]);
+var m = drop.forward([[3.0, 4.0]]);
+var chw = drop.forward([[[5.0, 6.0]]]);
+var nchw = drop.forward([[[[7.0]]]]);
+var held = new Dropout(0.5);
+held.eval();
+var kept = held.forward([4.0]);
+print(int(v[1]));
+print(int(back[0]));
+print(int(m[0][1]));
+print(int(chw[0][0][1]));
+print(int(nchw[0][0][0][0]));
+print(int(kept[0]));
+print(held.training);</code></pre>
+        <table class="sigs">
+        <thead>
+        <tr><th>Argomenti</th><th>Restituisce</th><th>Note</th></tr>
+        </thead>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>new Dropout(p)</code></td></tr>
+        <tr><td>1 argomento</td><td>stessa forma</td><td><code>p</code> in <code>[0, 1)</code>. Dropout invertito su un vettore, una matrice o un tensore annidato. <code>eval()</code> copia l'ingresso. Niente <code>sgd</code></td></tr>
+        </tbody>
+        </table>
+
+        <h3 id="self-attention">14.11.9 Self-attention</h3>
+        <p><code>new SelfAttention(dim, scale?)</code> possiede <code>wq</code>, <code>wk</code> e <code>wv</code>, ciascuno <code>[dim, dim]</code>. <code>Attention</code> possiede ancora <code>query</code> e <code>key</code> di forma <code>[length, dim]</code>. Questa testa non prende una lunghezza. <code>forward(x, mask?)</code> legge <code>x</code> come <code>[sequence, dim]</code>. Gli stessi pesi accettano una sequenza più lunga o più corta. <code>Q</code>, <code>K</code> e <code>V</code> sono <code>x</code> per quelle tre matrici. I punteggi sono <code>scale · QK^T</code>, poi una softmax per riga, poi per <code>V</code>. La scala dei punteggi è <code>1/sqrt(dim)</code> di default. Una voce della maschera sotto <code>0.5</code> sostituisce quel punteggio con un negativo grande, e quella posizione non riceve un gradiente sul punteggio. Dopo <code>forward</code>, <code>probs</code> è la matrice di attenzione. <code>backward</code> tiene i gradienti di <code>wq</code>, <code>wk</code> e <code>wv</code> e restituisce il gradiente dell'ingresso. <code>grads()</code> copia quei tre. Non c'è bias.</p>
+        <p>Con scala <code>1</code>, <code>wq</code> uguale a <code>2</code>, <code>wk</code> uguale a <code>0</code> e <code>wv</code> uguale a <code>3</code>, due righe di <code>1</code> scrivono entrambe <code>3</code>. Una riga di <code>4</code> scrive <code>12</code>, sulla stessa testa. La maschera causale <code>[[1, 0], [0, 1]]</code> scrive ancora <code>3</code> e <code>3</code>, e <code>probs[0][1]</code> è <code>0</code>. Un upstream di <code>[1, 0]</code> sulla coppia senza maschera dà un gradiente di ingresso di <code>1.5</code> su ogni riga e un gradiente di <code>wv</code> uguale a <code>1</code>. Un passo di <code>1</code> porta <code>wv</code> a <code>2</code> e lascia <code>wq</code> a <code>2</code>.</p>
+        <pre><code data-run="true" data-expect="3\n3\n12\n3\n3\n0\n15\n15\n2\n2">var head = new SelfAttention(1, 1.0);
+head.wq[0][0] = 2.0;
+head.wk[0][0] = 0.0;
+head.wv[0][0] = 3.0;
+var plain = head.forward([[1.0], [1.0]]);
+var one = head.forward([[4.0]]);
+var causal = head.forward([[1.0], [1.0]], [[1.0, 0.0], [0.0, 1.0]]);
+print(int(plain[0][0]));
+print(int(plain[1][0]));
+print(int(one[0][0]));
+print(int(causal[0][0]));
+print(int(causal[1][0]));
+print(int(head.probs[0][1] * 1000));
+head.forward([[1.0], [1.0]]);
+var dInput = head.backward([[1.0], [0.0]]);
+head.sgd(1.0);
+print(int(dInput[0][0] * 10));
+print(int(dInput[1][0] * 10));
+print(int(head.wv[0][0]));
+print(int(head.wq[0][0]));</code></pre>
+        <table class="sigs">
+        <thead>
+        <tr><th>Argomenti</th><th>Restituisce</th><th>Note</th></tr>
+        </thead>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>new SelfAttention(dim, scale?)</code></td></tr>
+        <tr><td>1-2 argomenti</td><td><code>SelfAttention</code></td><td><code>wq</code>, <code>wk</code>, <code>wv</code> sono <code>[dim, dim]</code>. La scala dei punteggi è <code>1/sqrt(dim)</code> di default. L'estrazione delle tre matrici resta <code>1/sqrt(dim)</code></td></tr>
+        </tbody>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>SelfAttention.forward(x, mask?)</code> / <code>backward(upstream)</code> / <code>sgd(lr)</code></td></tr>
+        <tr><td>1 argomento, o 2 per <code>forward</code></td><td>matrice, matrice, null</td><td><code>x</code> è <code>[sequence, dim]</code>. Una voce della maschera sotto <code>0.5</code> blocca quel punteggio. <code>probs</code> è disponibile dopo <code>forward</code></td></tr>
         </tbody>
         </table>
 

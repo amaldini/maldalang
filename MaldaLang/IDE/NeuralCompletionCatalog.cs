@@ -29,6 +29,7 @@ internal static class NeuralCompletionCatalog
         ("AvgPool2D", "new AvgPool2D(poolSize, stride?) — 2D average pooling", "new AvgPool2D()"),
         ("Flatten", "new Flatten() — CHW to a vector; NCHW keeps the batch axis", "new Flatten()"),
         ("BatchNorm2D", "new BatchNorm2D(numFeatures, momentum?, eps?) — 2D batch normalization", "new BatchNorm2D()"),
+        ("Dropout", "new Dropout(p) — dropout on a vector, matrix, or nested tensor", "new Dropout()"),
         ("Dropout2D", "new Dropout2D(p) — 2D dropout", "new Dropout2D()"),
         ("GlobalAvgPool2D", "new GlobalAvgPool2D() — global average pooling", "new GlobalAvgPool2D()"),
         ("GlobalMaxPool2D", "new GlobalMaxPool2D() — global max pooling", "new GlobalMaxPool2D()"),
@@ -37,6 +38,7 @@ internal static class NeuralCompletionCatalog
         ("Rnn", "new Rnn(inputSize, hiddenSize, activation?, scale?) — one recurrent step", "new Rnn()"),
         ("LayerNorm", "new LayerNorm(features) — learned scale and shift", "new LayerNorm()"),
         ("Attention", "new Attention(length, dim, scale?) — one attention head", "new Attention()"),
+        ("SelfAttention", "new SelfAttention(dim, scale?) — projected self-attention; sequence length comes from the input", "new SelfAttention()"),
         ("OnnxModel", "new OnnxModel(path) — host-only ONNX inspect and forward", "new OnnxModel()")
     };
 
@@ -151,6 +153,13 @@ internal static class NeuralCompletionCatalog
             Method("sgd", "lr"),
             Method("train"),
             Method("eval")),
+        ["Dropout"] = Layer(
+            Prop("p", "float"),
+            Prop("training", "bool"),
+            Method("forward", "input"),
+            Method("backward", "upstream"),
+            Method("train"),
+            Method("eval")),
         ["Dropout2D"] = Layer(
             Prop("p", "float"),
             Prop("training", "bool"),
@@ -202,6 +211,16 @@ internal static class NeuralCompletionCatalog
             Method("forward", "value", "mask?"),
             Method("backward", "upstream"),
             Method("sgd", "lr")),
+        ["SelfAttention"] = Layer(
+            Prop("dim", "int"),
+            Prop("scale", "float"),
+            Prop("wq", "array [dim, dim]"),
+            Prop("wk", "array [dim, dim]"),
+            Prop("wv", "array [dim, dim]"),
+            Prop("probs", "array — after forward"),
+            Method("forward", "x", "mask?"),
+            Method("backward", "upstream"),
+            Method("sgd", "lr")),
         ["OnnxModel"] = Model(
             Prop("modelPath", "string"),
             Method("inputs"),
@@ -221,6 +240,7 @@ internal static class NeuralCompletionCatalog
         ["AvgPool2D"] = ["poolSize", "stride?"],
         ["Flatten"] = [],
         ["BatchNorm2D"] = ["numFeatures", "momentum?", "eps?"],
+        ["Dropout"] = ["p"],
         ["Dropout2D"] = ["p"],
         ["GlobalAvgPool2D"] = [],
         ["GlobalMaxPool2D"] = [],
@@ -229,6 +249,7 @@ internal static class NeuralCompletionCatalog
         ["Rnn"] = ["inputSize", "hiddenSize", "activation?", "scale?"],
         ["LayerNorm"] = ["features"],
         ["Attention"] = ["length", "dim", "scale?"],
+        ["SelfAttention"] = ["dim", "scale?"],
         ["OnnxModel"] = ["path"]
     };
 

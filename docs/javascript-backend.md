@@ -161,7 +161,8 @@ This document captures the current JavaScript backend design in code and the nea
 - Adding an area: wrap one member of the `runtime` object in the two markers, add its name to
   `JsRuntimeAreas.All`, and check that nothing outside the markers reaches into it.
 - Size budget: `JsBuildSizeTests.CoreRuntime_StaysWithinItsBudget` fails when the core (no area) passes
-  `Compiler.CoreRuntimeBudgetCharacters` (300 000 characters; 285 000 when J8 landed). Code only some programs
+  `Compiler.CoreRuntimeBudgetCharacters` (310 000 characters; 306 537 after N19 added `Dropout` and
+  `SelfAttention` to the core; 285 000 when J8 landed). Code only some programs
   need belongs in an area.
 
 ## Client-side UI (`ui.*` local mode)
