@@ -17,7 +17,7 @@ public class AITheoryTrackTests : TestBase
             .Where(example => example.Category == "AI_Theory")
             .ToList();
 
-        Assert.Equal(35, examples.Count);
+        Assert.Equal(37, examples.Count);
         Assert.All(examples, example =>
         {
             Assert.Equal("student", example.Track);
@@ -304,5 +304,15 @@ public class AITheoryTrackTests : TestBase
         var output = await CaptureInterpretAsync(File.ReadAllText(path), path);
         Assert.Contains("abca -> bcab", output);
         Assert.Contains("sentence decoder ok", output);
+    }
+
+    [Fact]
+    public async Task SelfAttention_PrintsOkLine()
+    {
+        var path = PlanningPaths.ResolveRepoPath("Examples", "AI_Theory", "self_attention.malda");
+        var output = await CaptureInterpretAsync(File.ReadAllText(path), path);
+        Assert.Contains("mlp 6", output);
+        Assert.Contains("one 12", output);
+        Assert.Contains("self attention ok", output);
     }
 }

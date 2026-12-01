@@ -25,12 +25,14 @@ public class NeuralCompletionTests
         Assert.Contains(completions, item => item.Label == "MaxPool2D");
         Assert.Contains(completions, item => item.Label == "Flatten");
         Assert.Contains(completions, item => item.Label == "BatchNorm2D");
+        Assert.Contains(completions, item => item.Label == "Dropout");
         Assert.Contains(completions, item => item.Label == "Dropout2D");
         Assert.Contains(completions, item => item.Label == "Activation");
         Assert.Contains(completions, item => item.Label == "Embedding");
         Assert.Contains(completions, item => item.Label == "Rnn");
         Assert.Contains(completions, item => item.Label == "LayerNorm");
         Assert.Contains(completions, item => item.Label == "Attention");
+        Assert.Contains(completions, item => item.Label == "SelfAttention");
         Assert.Contains(completions, item => item.Label == "OnnxModel");
     }
 

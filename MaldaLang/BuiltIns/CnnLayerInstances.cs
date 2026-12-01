@@ -1145,6 +1145,111 @@ public sealed class Dropout2DInstance : ObjectInstance, INeuralLayer
     }
 }
 
+/// <summary>
+/// Element dropout on a numeric tensor of any rank: a vector, a matrix, CHW, NCHW, or deeper.
+/// <c>eval</c>, and <c>p</c> of 0, leave the tensor unchanged.
+/// </summary>
+public sealed class DropoutInstance : ObjectInstance, INeuralLayer
+{
+    string INeuralLayer.LayerType => "Dropout";
+
+    private readonly double _p;
+    private RuntimeValue? _factors;
+    private bool _seen;
+    private bool _training = true;
+
+    public DropoutInstance(List<RuntimeValue> args) : base(null)
+    {
+        if (args.Count != 1)
+            throw new RuntimeException("Dropout() expects 1 argument: (p)");
+        _p = DenseInstance.RequireFinite("Dropout", args[0], "p");
+        if (_p < 0 || _p >= 1)
+            throw new RuntimeException("Dropout() p must be in [0, 1)");
+    }
+
+    public override RuntimeValue Get(string name, ClassDefinition? accessingClass = null)
+    {
+        if (name == "p")
+            return RuntimeValue.Float(_p);
+        if (name == "training")
+            return RuntimeValue.Boolean(_training);
+        if (name is "state" or "grads" or "load" or "forward" or "backward" or "train" or "eval")
+            return NeuralLayers.Method(this, name);
+        throw new RuntimeException($"Undefined property '{name}' on Dropout.");
+    }
+
+    public RuntimeValue CallMethod(string methodName, List<RuntimeValue> args, Interpreter? interpreter = null)
+    {
+        return methodName switch
+        {
+            "forward" => Forward(args),
+            "backward" => Backward(args),
+            "train" => SetTraining(args, true),
+            "eval" => SetTraining(args, false),
+            "state" => NeuralState.State(this, args),
+            "grads" => NeuralState.Grads(this, args),
+            "load" => NeuralState.Load(this, args),
+            _ => throw new RuntimeException($"Undefined method '{methodName}' on Dropout.")
+        };
+    }
+
+    private RuntimeValue SetTraining(List<RuntimeValue> args, bool training)
+    {
+        if (args.Count != 0)
+            throw new RuntimeException(training
+                ? "Dropout.train() expects no arguments"
+                : "Dropout.eval() expects no arguments");
+        _training = training;
+        return RuntimeValue.Null();
+    }
+
+    private RuntimeValue Forward(List<RuntimeValue> args)
+    {
+        if (args.Count != 1)
+            throw new RuntimeException("Dropout.forward() expects 1 argument: (input)");
+        if (args[0].Type != ValueType.Array)
+            throw new RuntimeException("Dropout.forward() input must be an array");
+        var flat = NeuralLayers.FlattenNumbers("Dropout.forward", args[0]);
+        var factors = new double[flat.Length];
+        var output = new double[flat.Length];
+        if (_training && _p > 0)
+        {
+            var scale = 1.0 / (1.0 - _p);
+            for (var i = 0; i < flat.Length; i++)
+            {
+                var rand = BuiltInFunctions.CallBuiltIn("randomFloat", new List<RuntimeValue>
+                {
+                    RuntimeValue.Float(0.0),
+                    RuntimeValue.Float(1.0)
+                }, null).AsFloat();
+                factors[i] = rand >= _p ? scale : 0.0;
+                output[i] = flat[i] * factors[i];
+            }
+        }
+        else
+        {
+            for (var i = 0; i < flat.Length; i++)
+            {
+                factors[i] = 1.0;
+                output[i] = flat[i];
+            }
+        }
+
+        _factors = NeuralLayers.ProjectNumbers(factors, args[0]);
+        _seen = true;
+        return NeuralLayers.ProjectNumbers(output, args[0]);
+    }
+
+    private RuntimeValue Backward(List<RuntimeValue> args)
+    {
+        if (args.Count != 1)
+            throw new RuntimeException("Dropout.backward() expects 1 argument: (upstream)");
+        if (!_seen || _factors == null)
+            throw new RuntimeException("Dropout.backward() requires forward() first");
+        return NeuralLayers.ZipMultiply("Dropout.backward", args[0], _factors);
+    }
+}
+
 /// <summary>Average each channel down to one number.</summary>
 public sealed class GlobalAvgPool2DInstance : ObjectInstance, INeuralLayer
 {

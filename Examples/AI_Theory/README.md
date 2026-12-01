@@ -41,6 +41,7 @@ Agents and tools stay in [`Examples/Agents/`](../Agents/).
 | `attention_step.malda` | One head, `QK^T / sqrt(d)`, then a causal mask that hides the future |
 | `positional_encoding.malda` | Fixed sinusoidal positions; position 0 is `sin(0)` / `cos(0)` |
 | `sentence_decoder.malda` | One causal block overfits `abca` → `bcab`, with a clipped dense step |
+| `self_attention.malda` | `Dropout` after `Dense`, then `SelfAttention` on two lengths and one token |
 | `svm_linear.malda` | Soft-margin linear SVM (and why XOR needs a hidden layer) |
 | `attention_is_all_you_need.malda` | Vaswani et al. 2017 Transformer, then reverse a sequence |
 | `microgpt.malda` | Tiny decoder-only GPT (Karpathy port) |

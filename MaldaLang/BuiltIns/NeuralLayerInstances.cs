@@ -149,6 +149,20 @@ internal static class NeuralLayers
         return result;
     }
 
+    internal static double[][] Add(double[][] left, double[][] right)
+    {
+        var sum = new double[left.Length][];
+        for (var i = 0; i < left.Length; i++)
+        {
+            var row = new double[left[i].Length];
+            for (var j = 0; j < row.Length; j++)
+                row[j] = left[i][j] + right[i][j];
+            sum[i] = row;
+        }
+
+        return sum;
+    }
+
     internal static double[][] Transpose(double[][] matrix)
     {
         var rows = matrix.Length;
@@ -381,6 +395,21 @@ internal static class NeuralLayers
         foreach (var item in source)
             copy.Add(ScatterNumbers(values, item, ref index));
         return RuntimeValue.Array(copy);
+    }
+
+    internal static double[] FlattenNumbers(string name, RuntimeValue value)
+    {
+        var flat = new List<double>();
+        CollectNumbers(name, value, flat);
+        if (flat.Count == 0)
+            throw new RuntimeException($"{name} tensor must contain a number");
+        return flat.ToArray();
+    }
+
+    internal static RuntimeValue ProjectNumbers(double[] values, RuntimeValue template)
+    {
+        var index = 0;
+        return ScatterNumbers(values, template, ref index);
     }
 
     internal static string RequireActivation(string owner, RuntimeValue value)
@@ -1185,6 +1214,209 @@ public sealed class AttentionInstance : ObjectInstance, INeuralLayer
         var learningRate = DenseInstance.RequireFinite("Attention.sgd", args[0], "lr");
         NeuralLayers.ApplyMatrix(_query, _dQuery, learningRate);
         NeuralLayers.ApplyMatrix(_key, _dKey, learningRate);
+        return RuntimeValue.Null();
+    }
+}
+
+/// <summary>
+/// One self-attention head. <c>wq</c>, <c>wk</c>, and <c>wv</c> project the input,
+/// so the sequence length is the row count of <c>forward</c>, not a constructor argument.
+/// A mask entry below 0.5 blocks that score.
+/// </summary>
+public sealed class SelfAttentionInstance : ObjectInstance, INeuralLayer
+{
+    string INeuralLayer.LayerType => "SelfAttention";
+
+    IReadOnlyList<string> INeuralLayer.ParameterNames => NeuralParameterNames.SelfAttention;
+
+    RuntimeValue? INeuralLayer.ParameterGradient(string name)
+    {
+        if (_dWq == null || _dWk == null || _dWv == null)
+            return null;
+        return name switch
+        {
+            "wq" => NeuralLayers.ToMatrix(_dWq),
+            "wk" => NeuralLayers.ToMatrix(_dWk),
+            "wv" => NeuralLayers.ToMatrix(_dWv),
+            _ => null
+        };
+    }
+
+    private readonly RuntimeValue _wq;
+    private readonly RuntimeValue _wk;
+    private readonly RuntimeValue _wv;
+    private double[][]? _input;
+    private double[][]? _query;
+    private double[][]? _key;
+    private double[][]? _value;
+    private double[][]? _probs;
+    private bool[][]? _blocked;
+    private double[][]? _dWq;
+    private double[][]? _dWk;
+    private double[][]? _dWv;
+
+    public SelfAttentionInstance(List<RuntimeValue> args) : base(null)
+    {
+        if (args.Count < 1 || args.Count > 2)
+            throw new RuntimeException("SelfAttention() expects 1 or 2 arguments: (dim, scale?)");
+        Dim = DenseInstance.RequirePositiveInt("SelfAttention", args[0], "dim");
+        Scale = args.Count == 2
+            ? DenseInstance.RequireFinite("SelfAttention", args[1], "scale")
+            : 1.0 / Math.Sqrt(Dim);
+        var width = 1.0 / Math.Sqrt(Dim);
+        _wq = NeuralLayers.Matrix(Dim, Dim, width);
+        _wk = NeuralLayers.Matrix(Dim, Dim, width);
+        _wv = NeuralLayers.Matrix(Dim, Dim, width);
+    }
+
+    public int Dim { get; }
+
+    public double Scale { get; }
+
+    public override RuntimeValue Get(string name, ClassDefinition? accessingClass = null)
+    {
+        if (name == "dim")
+            return RuntimeValue.Integer(Dim);
+        if (name == "scale")
+            return RuntimeValue.Float(Scale);
+        if (name == "wq")
+            return _wq;
+        if (name == "wk")
+            return _wk;
+        if (name == "wv")
+            return _wv;
+        if (name == "probs")
+        {
+            if (_probs == null)
+                throw new RuntimeException("SelfAttention.probs requires forward() first");
+            return NeuralLayers.ToMatrix(_probs);
+        }
+
+        if (name is "state" or "grads" or "load" or "forward" or "backward" or "sgd")
+            return NeuralLayers.Method(this, name);
+        throw new RuntimeException($"Undefined property '{name}' on SelfAttention.");
+    }
+
+    public RuntimeValue CallMethod(string methodName, List<RuntimeValue> args, Interpreter? interpreter = null)
+    {
+        return methodName switch
+        {
+            "forward" => Forward(args),
+            "backward" => Backward(args),
+            "sgd" => Sgd(args),
+            "state" => NeuralState.State(this, args),
+            "grads" => NeuralState.Grads(this, args),
+            "load" => NeuralState.Load(this, args),
+            _ => throw new RuntimeException($"Undefined method '{methodName}' on SelfAttention.")
+        };
+    }
+
+    private double[][] ReadSquare(string name, RuntimeValue value, string which)
+    {
+        var matrix = NeuralLayers.ReadMatrix(name, value, which);
+        if (matrix.Length != Dim || matrix[0].Length != Dim)
+            throw new RuntimeException($"{name}() {which} must be dim x dim");
+        return matrix;
+    }
+
+    private RuntimeValue Forward(List<RuntimeValue> args)
+    {
+        if (args.Count < 1 || args.Count > 2)
+            throw new RuntimeException("SelfAttention.forward() expects 1 or 2 arguments: (x, mask?)");
+        var input = NeuralLayers.ReadMatrix("SelfAttention.forward", args[0], "x");
+        if (input[0].Length != Dim)
+            throw new RuntimeException("SelfAttention.forward() rows must have length dim");
+        var length = input.Length;
+        double[][]? mask = null;
+        if (args.Count == 2)
+        {
+            mask = NeuralLayers.ReadMatrix("SelfAttention.forward", args[1], "mask");
+            if (mask.Length != length || mask[0].Length != length)
+                throw new RuntimeException("SelfAttention.forward() mask must be sequence x sequence");
+        }
+
+        var wq = ReadSquare("SelfAttention.forward", _wq, "wq");
+        var wk = ReadSquare("SelfAttention.forward", _wk, "wk");
+        var wv = ReadSquare("SelfAttention.forward", _wv, "wv");
+        var query = NeuralLayers.Matmul(input, wq);
+        var key = NeuralLayers.Matmul(input, wk);
+        var value = NeuralLayers.Matmul(input, wv);
+        var scores = NeuralLayers.Matmul(query, NeuralLayers.Transpose(key));
+        var probs = new double[length][];
+        var blocked = new bool[length][];
+        for (var i = 0; i < length; i++)
+        {
+            var row = new double[length];
+            blocked[i] = new bool[length];
+            for (var j = 0; j < length; j++)
+            {
+                blocked[i][j] = mask != null && mask[i][j] < 0.5;
+                row[j] = blocked[i][j] ? NeuralLayers.AttentionMaskFill : scores[i][j] * Scale;
+            }
+
+            probs[i] = NeuralLayers.Softmax(row);
+        }
+
+        _input = input;
+        _query = query;
+        _key = key;
+        _value = value;
+        _probs = probs;
+        _blocked = blocked;
+        return NeuralLayers.ToMatrix(NeuralLayers.Matmul(probs, value));
+    }
+
+    private RuntimeValue Backward(List<RuntimeValue> args)
+    {
+        if (args.Count != 1)
+            throw new RuntimeException("SelfAttention.backward() expects 1 argument: (upstream)");
+        if (_input == null || _query == null || _key == null || _value == null || _probs == null)
+            throw new RuntimeException("SelfAttention.backward() requires forward() first");
+        var upstream = NeuralLayers.ReadMatrix("SelfAttention.backward", args[0], "upstream");
+        var length = _input.Length;
+        if (upstream.Length != length || upstream[0].Length != Dim)
+            throw new RuntimeException("SelfAttention.backward() upstream must match the forward output");
+        var dValue = NeuralLayers.Matmul(NeuralLayers.Transpose(_probs), upstream);
+        var dProbs = NeuralLayers.Matmul(upstream, NeuralLayers.Transpose(_value));
+        var dScores = NeuralLayers.Zeros(length, length);
+        for (var i = 0; i < length; i++)
+        {
+            var dot = 0.0;
+            for (var j = 0; j < length; j++)
+                dot += dProbs[i][j] * _probs[i][j];
+            for (var j = 0; j < length; j++)
+            {
+                var local = _probs[i][j] * (dProbs[i][j] - dot);
+                dScores[i][j] = _blocked != null && _blocked[i][j] ? 0.0 : local * Scale;
+            }
+        }
+
+        var dQuery = NeuralLayers.Matmul(dScores, _key);
+        var dKey = NeuralLayers.Matmul(NeuralLayers.Transpose(dScores), _query);
+        _dWq = NeuralLayers.Matmul(NeuralLayers.Transpose(_input), dQuery);
+        _dWk = NeuralLayers.Matmul(NeuralLayers.Transpose(_input), dKey);
+        _dWv = NeuralLayers.Matmul(NeuralLayers.Transpose(_input), dValue);
+        var wq = ReadSquare("SelfAttention.backward", _wq, "wq");
+        var wk = ReadSquare("SelfAttention.backward", _wk, "wk");
+        var wv = ReadSquare("SelfAttention.backward", _wv, "wv");
+        var dInput = NeuralLayers.Add(
+            NeuralLayers.Add(
+                NeuralLayers.Matmul(dQuery, NeuralLayers.Transpose(wq)),
+                NeuralLayers.Matmul(dKey, NeuralLayers.Transpose(wk))),
+            NeuralLayers.Matmul(dValue, NeuralLayers.Transpose(wv)));
+        return NeuralLayers.ToMatrix(dInput);
+    }
+
+    private RuntimeValue Sgd(List<RuntimeValue> args)
+    {
+        if (args.Count != 1)
+            throw new RuntimeException("SelfAttention.sgd() expects 1 argument: (lr)");
+        if (_dWq == null || _dWk == null || _dWv == null)
+            throw new RuntimeException("SelfAttention.sgd() requires backward() first");
+        var learningRate = DenseInstance.RequireFinite("SelfAttention.sgd", args[0], "lr");
+        NeuralLayers.ApplyMatrix(_wq, _dWq, learningRate);
+        NeuralLayers.ApplyMatrix(_wk, _dWk, learningRate);
+        NeuralLayers.ApplyMatrix(_wv, _dWv, learningRate);
         return RuntimeValue.Null();
     }
 }
