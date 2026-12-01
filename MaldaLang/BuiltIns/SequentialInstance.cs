@@ -63,7 +63,7 @@ public sealed class SequentialInstance : ObjectInstance, INeuralLayer
             return RuntimeValue.Array(list);
         }
 
-        if (name is "state" or "load" or "forward" or "backward" or "sgd" or "fit" or "train" or "eval")
+        if (name is "state" or "grads" or "load" or "forward" or "backward" or "sgd" or "fit" or "train" or "eval")
         {
             var wrapper = new FunctionValue(null, null, false, null)
             {
@@ -87,6 +87,7 @@ public sealed class SequentialInstance : ObjectInstance, INeuralLayer
             "train" => SetMode(args, "train", interpreter),
             "eval" => SetMode(args, "eval", interpreter),
             "state" => NeuralState.State(this, args),
+            "grads" => NeuralState.Grads(this, args),
             "load" => NeuralState.Load(this, args),
             _ => throw new RuntimeException($"Undefined method '{methodName}' on Sequential.")
         };

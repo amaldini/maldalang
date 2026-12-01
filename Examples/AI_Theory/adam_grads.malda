@@ -1,0 +1,99 @@
+// Adam and a gradient clip, on a Sequential, with no optimizer builtin.
+//
+// grads() copies the last backward into the same shape as state(): the
+// layer type, each learned array, and layers or branches. A layer with no
+// parameters returns only its type, before backward has run. A layer that
+// has parameters throws until backward. The arrays are copies, so changing
+// them does not change the step stored on the layer.
+// Clip that copy, take one Adam step you own, and load() the new weights.
+// Weight decay is the same pattern: add decay * weight onto the copy first.
+// Offline — no API key.
+
+function fmt(value: float) -> string {
+    return string(math.round(value * 1000.0) / 1000.0);
+}
+
+function scaleTensor(value, scale) {
+    if (typeOf(value) != "array") {
+        return value * scale;
+    }
+    var out = [];
+    for (var i = 0; i < value.length; i = i + 1) {
+        out.append(scaleTensor(value[i], scale));
+    }
+    return out;
+}
+
+function sumSquares(value) -> float {
+    if (typeOf(value) != "array") {
+        return value * value;
+    }
+    var sum = 0.0;
+    for (var i = 0; i < value.length; i = i + 1) {
+        sum = sum + sumSquares(value[i]);
+    }
+    return sum;
+}
+
+function clipLayer(grad, maxNorm) {
+    var length = math.sqrt(sumSquares(grad["weights"]) + sumSquares(grad["bias"]));
+    if (length <= maxNorm) {
+        return grad;
+    }
+    var scale = maxNorm / length;
+    return {
+        weights: scaleTensor(grad["weights"], scale),
+        bias: scaleTensor(grad["bias"], scale)
+    };
+}
+
+function adamScalar(param: float, grad: float, beta1: float, beta2: float, lr: float, eps: float) -> float {
+    var moment = (1.0 - beta1) * grad;
+    var second = (1.0 - beta2) * grad * grad;
+    var momentHat = moment / (1.0 - beta1);
+    var secondHat = second / (1.0 - beta2);
+    return param - lr * momentHat / (math.sqrt(secondHat) + eps);
+}
+
+math.seed(1);
+var net = new Sequential([new Dense(1, 1, "linear", 0.0)]);
+net.layers[0].weights[0][0] = 4.0;
+net.layers[0].bias[0] = 0.0;
+
+var refused = false;
+try {
+    net.grads();
+} catch (e) {
+    refused = string(e) == "Dense.grads() requires backward() first";
+    io.print("before backward: " + string(e));
+}
+
+var pred = net.forward([1.0]);
+var before = pred[0];
+net.backward(nn.mseGrad(pred, [0.0]));
+var grads = net.grads();
+var layerGrad = grads["layers"][0];
+var raw = math.sqrt(sumSquares(layerGrad["weights"]) + sumSquares(layerGrad["bias"]));
+var clipped = clipLayer(layerGrad, 1.0);
+var clippedNorm = math.sqrt(sumSquares(clipped["weights"]) + sumSquares(clipped["bias"]));
+io.print("grad norm: " + fmt(raw) + " clipped: " + fmt(clippedNorm));
+
+layerGrad["weights"][0][0] = 0.0;
+var still = int(net.grads()["layers"][0]["weights"][0][0]) == 4;
+
+var state = net.state();
+var layer = state["layers"][0];
+layer["weights"][0][0] = adamScalar(layer["weights"][0][0], clipped["weights"][0][0], 0.9, 0.999, 0.1, 0.00000001);
+layer["bias"][0] = adamScalar(layer["bias"][0], clipped["bias"][0], 0.9, 0.999, 0.1, 0.00000001);
+net.load(state);
+
+var afterPred = net.forward([1.0])[0];
+io.print("weight: " + fmt(net.layers[0].weights[0][0]) + " bias: " + fmt(net.layers[0].bias[0]));
+io.print("loss: " + fmt(before * before) + " -> " + fmt(afterPred * afterPred));
+
+var skip = new Identity();
+var bare = skip.grads()["type"] == "Identity" && skip.grads().containsKey("weights") == false;
+
+if (refused && still && bare && math.abs(clippedNorm - 1.0) < 0.000001 && math.abs(net.layers[0].weights[0][0] - 3.9) < 0.001 && math.abs(net.layers[0].bias[0] + 0.1) < 0.001 && afterPred * afterPred < before * before) {
+    io.print("adam grads ok");
+}

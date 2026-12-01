@@ -18,6 +18,18 @@ public sealed class DenseInstance : ObjectInstance, INeuralLayer
 
     IReadOnlyList<string> INeuralLayer.ParameterNames => NeuralParameterNames.WeightsBias;
 
+    RuntimeValue? INeuralLayer.ParameterGradient(string name)
+    {
+        if (_dWeights == null || _dBias == null)
+            return null;
+        return name switch
+        {
+            "weights" => _dWeights,
+            "bias" => _dBias,
+            _ => null
+        };
+    }
+
     private readonly RuntimeValue _weights;
     private readonly RuntimeValue _bias;
     private RuntimeValue? _lastInput;
@@ -72,7 +84,7 @@ public sealed class DenseInstance : ObjectInstance, INeuralLayer
             return _weights;
         if (name == "bias")
             return _bias;
-        if (name is "state" or "load" or "forward" or "backward" or "sgd")
+        if (name is "state" or "grads" or "load" or "forward" or "backward" or "sgd")
         {
             var wrapper = new FunctionValue(null, null, false, null)
             {
@@ -93,6 +105,7 @@ public sealed class DenseInstance : ObjectInstance, INeuralLayer
             "backward" => Backward(args),
             "sgd" => Sgd(args),
             "state" => NeuralState.State(this, args),
+            "grads" => NeuralState.Grads(this, args),
             "load" => NeuralState.Load(this, args),
             _ => throw new RuntimeException($"Undefined method '{methodName}' on Dense.")
         };

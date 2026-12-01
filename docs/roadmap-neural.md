@@ -1,6 +1,6 @@
 # MALDA neural-nets kit
 
-**Status:** N0–N4 and N6–N17 landed; N5 partial; N18–N21 planned  
+**Status:** N0–N4 and N6–N18 landed; N5 partial; N19–N21 planned  
 **Created:** 2026-09-20  
 **Audience:** maintainers extending `math.*`, `nn.*`, and the offline AI_Theory track after Final 1.0
 
@@ -72,7 +72,7 @@ that share an input. They are not a module zoo and not a tape.
 | 15 | **N15** Save and load weights | Landed | `state()` / `load(state)` on every layer. Train once, reload into a net built the same way. No architecture in the state, no file format of its own |
 | 16 | **N16** `INeuralLayer`, `train()`/`eval()`, custom layers | Landed | One C# layer dispatch. `train()`/`eval()` walk `Sequential` and `Parallel`. A user class with `forward` / `backward` is a layer |
 | 17 | **N17** Batched pipeline & `fit` polish | Landed | End-to-end mini-batching (`NCHW -> Flatten -> Dense`), 2D `nn.mse`, and optional deterministic shuffle / batching on `Sequential.fit` |
-| 18 | **N18** Expose gradients (`grads()`) | Planned | Mirror `state()` with `grads()` so user-written Momentum, Adam, weight decay, and gradient clipping work on `Sequential` / `Parallel` without adding optimizer builtins |
+| 18 | **N18** Expose gradients (`grads()`) | Landed | `grads()` mirrors `state()`. User-written Momentum, Adam, weight decay, and gradient clipping read that tree. No optimizer builtin |
 | 19 | **N19** Layer ergonomics | Planned | Generic N-D `Dropout(p)`, projected `SelfAttention(dim, scale?)` for variable-length sequences, and clearer init/documentation |
 | 20 | **N20** Runtime performance & SIMD | Planned | Native flat `double[]` storage, zero-alloc RNG in dropout, direct activation kernels, cache-friendly/SIMD `matmul`/`dot`/`dense`, and lighter C# transpile dispatch |
 | 21 | **N21** `OnnxModel` hardening | Planned | Recursive N-D tensor read/pack (3D/4D), separate `int32` vs `int64` tensors, `double`/`bool` support, and explicit `close()` to release `InferenceSession` |
@@ -113,8 +113,8 @@ N16 INeuralLayer + container train/eval   (landed)
     user-defined layers in Sequential / Parallel
 N17 NCHW -> Flatten -> Dense batching     (landed)
     2D nn.mse + Sequential.fit shuffle/batch
-N18 layer.grads() mirroring state()       (planned)
-    user-land Adam / clipping on Sequential
+N18 layer.grads() mirroring state()       (landed)
+    adam_grads.malda — user-land Adam + clip
 N19 N-D Dropout + projected SelfAttention (planned)
 N20 flat buffers, zero-alloc RNG, SIMD    (planned)
 N21 OnnxModel N-D tensors, int32, close() (planned)
@@ -338,12 +338,13 @@ The reference manual sections are [14.10](../ReferenceManual/14-neural-nets.html
 
 ---
 
-## N18 — Expose gradients (`grads()`) for user-land optimizers (planned)
+## N18 — Expose gradients (`grads()`) for user-land optimizers
 
-Keep Momentum, Adam, weight decay, and gradient clipping out of core builtins, while making them practical on composed `Sequential` / `Parallel` networks:
+Momentum, Adam, weight decay, and gradient clipping stay out of the builtins. `grads()` makes them practical on a `Sequential` or `Parallel`.
 
-- **`layer.grads()`** (all three backends): mirror `layer.state()` with the same `{ type, <param>..., layers? / branches? }` tree containing deep copies of the gradients from the last `backward()`. Throw a clear error if called before `backward()` on a parameterized layer; parameterless layers return `{ type }`.
-- **Example & docs:** add an offline `Examples/AI_Theory/` example applying user-written Adam + grad clipping to a `Sequential` via `state()` / `grads()` / `load()`, and document in `ReferenceManual/14-neural-nets.html` and `NeuralCompletionCatalog.cs`.
+`layer.grads()` runs on the interpreter, the C# transpile, and JavaScript. It returns the same kind of object as `state()`: `type`, a deep copy of each gradient from the last `backward`, and `layers` or `branches` for a container. The names are the learned parameters. `BatchNorm2D` still saves `runningMean` and `runningVar` in `state()`; they are buffers, so `grads()` omits them. An `Embedding` `table` is zeros except the row selected by the last `forward`. A layer with no parameters returns `{ type }` even before `backward`. A layer that has parameters throws `requires backward() first` until `backward` has stored a gradient. A user class in the tree has no gradient record, and `grads()` says so, the same way `state()` does.
+
+Changing the copy does not change the gradient `sgd` applies. The program owns the optimizer: clip or add `decay * weight` on the copy, write the new numbers into a `state()` object, and `load` it. `Examples/AI_Theory/adam_grads.malda` is one clipped Adam step. The reference manual section is [14.10.4](../ReferenceManual/14-neural-nets.html#grads).
 
 ---
 

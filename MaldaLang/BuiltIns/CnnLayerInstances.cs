@@ -18,6 +18,18 @@ public sealed class Conv2DInstance : ObjectInstance, INeuralLayer
 
     IReadOnlyList<string> INeuralLayer.ParameterNames => NeuralParameterNames.WeightsBias;
 
+    RuntimeValue? INeuralLayer.ParameterGradient(string name)
+    {
+        if (_dWeights == null || _dBias == null)
+            return null;
+        return name switch
+        {
+            "weights" => WeightGradient(_dWeights),
+            "bias" => NeuralLayers.ToVector(_dBias),
+            _ => null
+        };
+    }
+
     private readonly RuntimeValue _weights;
     private readonly RuntimeValue _bias;
     private readonly int _inChannels;
@@ -84,7 +96,7 @@ public sealed class Conv2DInstance : ObjectInstance, INeuralLayer
             return _weights;
         if (name == "bias")
             return _bias;
-        if (name is "state" or "load" or "forward" or "backward" or "sgd")
+        if (name is "state" or "grads" or "load" or "forward" or "backward" or "sgd")
             return NeuralLayers.Method(this, name);
         throw new RuntimeException($"Undefined property '{name}' on Conv2D.");
     }
@@ -97,6 +109,7 @@ public sealed class Conv2DInstance : ObjectInstance, INeuralLayer
             "backward" => Backward(args),
             "sgd" => Sgd(args),
             "state" => NeuralState.State(this, args),
+            "grads" => NeuralState.Grads(this, args),
             "load" => NeuralState.Load(this, args),
             _ => throw new RuntimeException($"Undefined method '{methodName}' on Conv2D.")
         };
@@ -233,6 +246,34 @@ public sealed class Conv2DInstance : ObjectInstance, INeuralLayer
         return ((inH - _kernelSize) / _stride + 1, (inW - _kernelSize) / _stride + 1, 0, 0);
     }
 
+    private static RuntimeValue WeightGradient(double[,,,] grad)
+    {
+        var inChannels = grad.GetLength(0);
+        var outChannels = grad.GetLength(1);
+        var kernel = grad.GetLength(2);
+        var channels = new List<RuntimeValue>(inChannels);
+        for (var ic = 0; ic < inChannels; ic++)
+        {
+            var outputs = new List<RuntimeValue>(outChannels);
+            for (var oc = 0; oc < outChannels; oc++)
+            {
+                var plane = new double[kernel][];
+                for (var kh = 0; kh < kernel; kh++)
+                {
+                    plane[kh] = new double[kernel];
+                    for (var kw = 0; kw < kernel; kw++)
+                        plane[kh][kw] = grad[ic, oc, kh, kw];
+                }
+
+                outputs.Add(NeuralLayers.ToMatrix(plane));
+            }
+
+            channels.Add(RuntimeValue.Array(outputs));
+        }
+
+        return RuntimeValue.Array(channels);
+    }
+
     private double[,,,] ReadWeights()
     {
         var weights = new double[_inChannels, _outChannels, _kernelSize, _kernelSize];
@@ -305,7 +346,7 @@ public sealed class MaxPool2DInstance : ObjectInstance, INeuralLayer
             return RuntimeValue.Integer(_poolSize);
         if (name == "stride")
             return RuntimeValue.Integer(_stride);
-        if (name is "state" or "load" or "forward" or "backward")
+        if (name is "state" or "grads" or "load" or "forward" or "backward")
             return NeuralLayers.Method(this, name);
         throw new RuntimeException($"Undefined property '{name}' on MaxPool2D.");
     }
@@ -317,6 +358,7 @@ public sealed class MaxPool2DInstance : ObjectInstance, INeuralLayer
             "forward" => Forward(args),
             "backward" => Backward(args),
             "state" => NeuralState.State(this, args),
+            "grads" => NeuralState.Grads(this, args),
             "load" => NeuralState.Load(this, args),
             _ => throw new RuntimeException($"Undefined method '{methodName}' on MaxPool2D.")
         };
@@ -437,7 +479,7 @@ public sealed class AvgPool2DInstance : ObjectInstance, INeuralLayer
             return RuntimeValue.Integer(_poolSize);
         if (name == "stride")
             return RuntimeValue.Integer(_stride);
-        if (name is "state" or "load" or "forward" or "backward")
+        if (name is "state" or "grads" or "load" or "forward" or "backward")
             return NeuralLayers.Method(this, name);
         throw new RuntimeException($"Undefined property '{name}' on AvgPool2D.");
     }
@@ -449,6 +491,7 @@ public sealed class AvgPool2DInstance : ObjectInstance, INeuralLayer
             "forward" => Forward(args),
             "backward" => Backward(args),
             "state" => NeuralState.State(this, args),
+            "grads" => NeuralState.Grads(this, args),
             "load" => NeuralState.Load(this, args),
             _ => throw new RuntimeException($"Undefined method '{methodName}' on AvgPool2D.")
         };
@@ -553,7 +596,7 @@ public sealed class FlattenInstance : ObjectInstance, INeuralLayer
 
     public override RuntimeValue Get(string name, ClassDefinition? accessingClass = null)
     {
-        if (name is "state" or "load" or "forward" or "backward")
+        if (name is "state" or "grads" or "load" or "forward" or "backward")
             return NeuralLayers.Method(this, name);
         throw new RuntimeException($"Undefined property '{name}' on Flatten.");
     }
@@ -565,6 +608,7 @@ public sealed class FlattenInstance : ObjectInstance, INeuralLayer
             "forward" => Forward(args),
             "backward" => Backward(args),
             "state" => NeuralState.State(this, args),
+            "grads" => NeuralState.Grads(this, args),
             "load" => NeuralState.Load(this, args),
             _ => throw new RuntimeException($"Undefined method '{methodName}' on Flatten.")
         };
@@ -683,6 +727,20 @@ public sealed class BatchNorm2DInstance : ObjectInstance, INeuralLayer
 
     IReadOnlyList<string> INeuralLayer.ParameterNames => NeuralParameterNames.BatchNorm;
 
+    IReadOnlyList<string> INeuralLayer.GradientNames => NeuralParameterNames.GammaBeta;
+
+    RuntimeValue? INeuralLayer.ParameterGradient(string name)
+    {
+        if (_dGamma == null || _dBeta == null)
+            return null;
+        return name switch
+        {
+            "gamma" => NeuralLayers.ToVector(_dGamma),
+            "beta" => NeuralLayers.ToVector(_dBeta),
+            _ => null
+        };
+    }
+
     private readonly RuntimeValue _gamma;
     private readonly RuntimeValue _beta;
     private readonly RuntimeValue _runningMean;
@@ -724,7 +782,7 @@ public sealed class BatchNorm2DInstance : ObjectInstance, INeuralLayer
             return _runningVar;
         if (name == "training")
             return RuntimeValue.Boolean(_training);
-        if (name is "state" or "load" or "forward" or "backward" or "sgd" or "train" or "eval")
+        if (name is "state" or "grads" or "load" or "forward" or "backward" or "sgd" or "train" or "eval")
             return NeuralLayers.Method(this, name);
         throw new RuntimeException($"Undefined property '{name}' on BatchNorm2D.");
     }
@@ -739,6 +797,7 @@ public sealed class BatchNorm2DInstance : ObjectInstance, INeuralLayer
             "train" => SetTraining(args, true),
             "eval" => SetTraining(args, false),
             "state" => NeuralState.State(this, args),
+            "grads" => NeuralState.Grads(this, args),
             "load" => NeuralState.Load(this, args),
             _ => throw new RuntimeException($"Undefined method '{methodName}' on BatchNorm2D.")
         };
@@ -960,7 +1019,7 @@ public sealed class Dropout2DInstance : ObjectInstance, INeuralLayer
             return RuntimeValue.Float(_p);
         if (name == "training")
             return RuntimeValue.Boolean(_training);
-        if (name is "state" or "load" or "forward" or "backward" or "train" or "eval")
+        if (name is "state" or "grads" or "load" or "forward" or "backward" or "train" or "eval")
             return NeuralLayers.Method(this, name);
         throw new RuntimeException($"Undefined property '{name}' on Dropout2D.");
     }
@@ -974,6 +1033,7 @@ public sealed class Dropout2DInstance : ObjectInstance, INeuralLayer
             "train" => SetTraining(args, true),
             "eval" => SetTraining(args, false),
             "state" => NeuralState.State(this, args),
+            "grads" => NeuralState.Grads(this, args),
             "load" => NeuralState.Load(this, args),
             _ => throw new RuntimeException($"Undefined method '{methodName}' on Dropout2D.")
         };
@@ -1105,7 +1165,7 @@ public sealed class GlobalAvgPool2DInstance : ObjectInstance, INeuralLayer
 
     public override RuntimeValue Get(string name, ClassDefinition? accessingClass = null)
     {
-        if (name is "state" or "load" or "forward" or "backward")
+        if (name is "state" or "grads" or "load" or "forward" or "backward")
             return NeuralLayers.Method(this, name);
         throw new RuntimeException($"Undefined property '{name}' on GlobalAvgPool2D.");
     }
@@ -1117,6 +1177,7 @@ public sealed class GlobalAvgPool2DInstance : ObjectInstance, INeuralLayer
             "forward" => Forward(args),
             "backward" => Backward(args),
             "state" => NeuralState.State(this, args),
+            "grads" => NeuralState.Grads(this, args),
             "load" => NeuralState.Load(this, args),
             _ => throw new RuntimeException($"Undefined method '{methodName}' on GlobalAvgPool2D.")
         };
@@ -1255,7 +1316,7 @@ public sealed class GlobalMaxPool2DInstance : ObjectInstance, INeuralLayer
 
     public override RuntimeValue Get(string name, ClassDefinition? accessingClass = null)
     {
-        if (name is "state" or "load" or "forward" or "backward")
+        if (name is "state" or "grads" or "load" or "forward" or "backward")
             return NeuralLayers.Method(this, name);
         throw new RuntimeException($"Undefined property '{name}' on GlobalMaxPool2D.");
     }
@@ -1267,6 +1328,7 @@ public sealed class GlobalMaxPool2DInstance : ObjectInstance, INeuralLayer
             "forward" => Forward(args),
             "backward" => Backward(args),
             "state" => NeuralState.State(this, args),
+            "grads" => NeuralState.Grads(this, args),
             "load" => NeuralState.Load(this, args),
             _ => throw new RuntimeException($"Undefined method '{methodName}' on GlobalMaxPool2D.")
         };
@@ -1354,7 +1416,7 @@ public sealed class ActivationInstance : ObjectInstance, INeuralLayer
     {
         if (name == "activation")
             return RuntimeValue.String(_activation);
-        if (name is "state" or "load" or "forward" or "backward")
+        if (name is "state" or "grads" or "load" or "forward" or "backward")
             return NeuralLayers.Method(this, name);
         throw new RuntimeException($"Undefined property '{name}' on Activation.");
     }
@@ -1366,6 +1428,7 @@ public sealed class ActivationInstance : ObjectInstance, INeuralLayer
             "forward" => Forward(args),
             "backward" => Backward(args),
             "state" => NeuralState.State(this, args),
+            "grads" => NeuralState.Grads(this, args),
             "load" => NeuralState.Load(this, args),
             _ => throw new RuntimeException($"Undefined method '{methodName}' on Activation.")
         };

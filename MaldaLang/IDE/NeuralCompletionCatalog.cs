@@ -304,9 +304,10 @@ internal static class NeuralCompletionCatalog
         return null;
     }
 
-    // Every layer saves and restores its parameters (N15).
+    // Every layer saves and restores its parameters (N15) and copies the last
+    // backward (N18). grads() takes no arguments.
     private static Member[] Layer(params Member[] members) =>
-        [.. members, Method("state"), Method("load", "state")];
+        [.. members, Method("state"), Method("grads"), Method("load", "state")];
 
     private static Member[] Model(params Member[] members) => members;
 
