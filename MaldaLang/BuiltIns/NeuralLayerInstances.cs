@@ -406,6 +406,13 @@ public sealed class ConvInstance : ObjectInstance, INeuralLayer
 
     IReadOnlyList<string> INeuralLayer.ParameterNames => NeuralParameterNames.Kernel;
 
+    RuntimeValue? INeuralLayer.ParameterGradient(string name)
+    {
+        if (name != "kernel" || _dKernel == null)
+            return null;
+        return NeuralLayers.ToMatrix(_dKernel);
+    }
+
     private readonly RuntimeValue _kernel;
     private double[][]? _image;
     private double[][]? _dKernel;
@@ -429,7 +436,7 @@ public sealed class ConvInstance : ObjectInstance, INeuralLayer
             return RuntimeValue.Integer(Size);
         if (name == "kernel")
             return _kernel;
-        if (name is "state" or "load" or "forward" or "backward" or "sgd")
+        if (name is "state" or "grads" or "load" or "forward" or "backward" or "sgd")
             return NeuralLayers.Method(this, name);
         throw new RuntimeException($"Undefined property '{name}' on Conv.");
     }
@@ -442,6 +449,7 @@ public sealed class ConvInstance : ObjectInstance, INeuralLayer
             "backward" => Backward(args),
             "sgd" => Sgd(args),
             "state" => NeuralState.State(this, args),
+            "grads" => NeuralState.Grads(this, args),
             "load" => NeuralState.Load(this, args),
             _ => throw new RuntimeException($"Undefined method '{methodName}' on Conv.")
         };
@@ -529,6 +537,24 @@ public sealed class EmbeddingInstance : ObjectInstance, INeuralLayer
 
     IReadOnlyList<string> INeuralLayer.ParameterNames => NeuralParameterNames.Table;
 
+    RuntimeValue? INeuralLayer.ParameterGradient(string name)
+    {
+        if (name != "table" || _dRow == null || _index < 0)
+            return null;
+        var rows = _table.AsArray();
+        var table = new List<RuntimeValue>(rows.Count);
+        for (var row = 0; row < rows.Count; row++)
+        {
+            var width = rows[row].AsArray().Count;
+            var values = new double[width];
+            if (row == _index)
+                Array.Copy(_dRow, values, width);
+            table.Add(NeuralLayers.ToVector(values));
+        }
+
+        return RuntimeValue.Array(table);
+    }
+
     private readonly RuntimeValue _table;
     private int _index = -1;
     private double[]? _dRow;
@@ -557,7 +583,7 @@ public sealed class EmbeddingInstance : ObjectInstance, INeuralLayer
             return RuntimeValue.Integer(Dim);
         if (name == "table")
             return _table;
-        if (name is "state" or "load" or "forward" or "backward" or "sgd")
+        if (name is "state" or "grads" or "load" or "forward" or "backward" or "sgd")
             return NeuralLayers.Method(this, name);
         throw new RuntimeException($"Undefined property '{name}' on Embedding.");
     }
@@ -570,6 +596,7 @@ public sealed class EmbeddingInstance : ObjectInstance, INeuralLayer
             "backward" => Backward(args),
             "sgd" => Sgd(args),
             "state" => NeuralState.State(this, args),
+            "grads" => NeuralState.Grads(this, args),
             "load" => NeuralState.Load(this, args),
             _ => throw new RuntimeException($"Undefined method '{methodName}' on Embedding.")
         };
@@ -627,6 +654,19 @@ public sealed class RnnInstance : ObjectInstance, INeuralLayer
 
     IReadOnlyList<string> INeuralLayer.ParameterNames => NeuralParameterNames.Rnn;
 
+    RuntimeValue? INeuralLayer.ParameterGradient(string name)
+    {
+        if (_dXh == null || _dHh == null || _dBias == null)
+            return null;
+        return name switch
+        {
+            "weightsXh" => NeuralLayers.ToMatrix(_dXh),
+            "weightsHh" => NeuralLayers.ToMatrix(_dHh),
+            "bias" => NeuralLayers.ToVector(_dBias),
+            _ => null
+        };
+    }
+
     private readonly RuntimeValue _weightsXh;
     private readonly RuntimeValue _weightsHh;
     private readonly RuntimeValue _bias;
@@ -675,7 +715,7 @@ public sealed class RnnInstance : ObjectInstance, INeuralLayer
             return _weightsHh;
         if (name == "bias")
             return _bias;
-        if (name is "state" or "load" or "forward" or "backward" or "sgd")
+        if (name is "state" or "grads" or "load" or "forward" or "backward" or "sgd")
             return NeuralLayers.Method(this, name);
         throw new RuntimeException($"Undefined property '{name}' on Rnn.");
     }
@@ -688,6 +728,7 @@ public sealed class RnnInstance : ObjectInstance, INeuralLayer
             "backward" => Backward(args),
             "sgd" => Sgd(args),
             "state" => NeuralState.State(this, args),
+            "grads" => NeuralState.Grads(this, args),
             "load" => NeuralState.Load(this, args),
             _ => throw new RuntimeException($"Undefined method '{methodName}' on Rnn.")
         };
@@ -836,6 +877,18 @@ public sealed class LayerNormInstance : ObjectInstance, INeuralLayer
 
     IReadOnlyList<string> INeuralLayer.ParameterNames => NeuralParameterNames.GammaBeta;
 
+    RuntimeValue? INeuralLayer.ParameterGradient(string name)
+    {
+        if (_dGamma == null || _dBeta == null)
+            return null;
+        return name switch
+        {
+            "gamma" => NeuralLayers.ToVector(_dGamma),
+            "beta" => NeuralLayers.ToVector(_dBeta),
+            _ => null
+        };
+    }
+
     private readonly RuntimeValue _gamma;
     private readonly RuntimeValue _beta;
     private double[]? _xhat;
@@ -862,7 +915,7 @@ public sealed class LayerNormInstance : ObjectInstance, INeuralLayer
             return _gamma;
         if (name == "beta")
             return _beta;
-        if (name is "state" or "load" or "forward" or "backward" or "sgd")
+        if (name is "state" or "grads" or "load" or "forward" or "backward" or "sgd")
             return NeuralLayers.Method(this, name);
         throw new RuntimeException($"Undefined property '{name}' on LayerNorm.");
     }
@@ -875,6 +928,7 @@ public sealed class LayerNormInstance : ObjectInstance, INeuralLayer
             "backward" => Backward(args),
             "sgd" => Sgd(args),
             "state" => NeuralState.State(this, args),
+            "grads" => NeuralState.Grads(this, args),
             "load" => NeuralState.Load(this, args),
             _ => throw new RuntimeException($"Undefined method '{methodName}' on LayerNorm.")
         };
@@ -974,6 +1028,18 @@ public sealed class AttentionInstance : ObjectInstance, INeuralLayer
 
     IReadOnlyList<string> INeuralLayer.ParameterNames => NeuralParameterNames.QueryKey;
 
+    RuntimeValue? INeuralLayer.ParameterGradient(string name)
+    {
+        if (_dQuery == null || _dKey == null)
+            return null;
+        return name switch
+        {
+            "query" => NeuralLayers.ToMatrix(_dQuery),
+            "key" => NeuralLayers.ToMatrix(_dKey),
+            _ => null
+        };
+    }
+
     private readonly RuntimeValue _query;
     private readonly RuntimeValue _key;
     private double[][]? _value;
@@ -1021,7 +1087,7 @@ public sealed class AttentionInstance : ObjectInstance, INeuralLayer
             return NeuralLayers.ToMatrix(_probs);
         }
 
-        if (name is "state" or "load" or "forward" or "backward" or "sgd")
+        if (name is "state" or "grads" or "load" or "forward" or "backward" or "sgd")
             return NeuralLayers.Method(this, name);
         throw new RuntimeException($"Undefined property '{name}' on Attention.");
     }
@@ -1034,6 +1100,7 @@ public sealed class AttentionInstance : ObjectInstance, INeuralLayer
             "backward" => Backward(args),
             "sgd" => Sgd(args),
             "state" => NeuralState.State(this, args),
+            "grads" => NeuralState.Grads(this, args),
             "load" => NeuralState.Load(this, args),
             _ => throw new RuntimeException($"Undefined method '{methodName}' on Attention.")
         };

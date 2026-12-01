@@ -14444,12 +14444,12 @@
     ["Activation", Activation, []]
   ];
 
-  function nnStateEntry(layer) {
+  function nnStateEntry(layer, verb) {
     for (let i = 0; i < NN_STATE_TYPES.length; i++) {
       if (layer instanceof NN_STATE_TYPES[i][1]) return NN_STATE_TYPES[i];
     }
     const name = layer && layer.constructor && layer.constructor.name ? layer.constructor.name : "object";
-    throw new Error("state() unsupported layer type: " + name);
+    throw new Error((verb || "state") + "() unsupported layer type: " + name);
   }
 
   function nnStateChildren(layer) {
@@ -14465,6 +14465,54 @@
     const children = nnStateChildren(layer);
     if (children) state[children.key] = children.items.map(nnStateOf);
     return state;
+  }
+
+  // grads() mirrors state() for the tensors stored by the last backward.
+  // BatchNorm running statistics are buffers, not gradients. An embedding
+  // table is zeros except the row selected by the last forward.
+  const NN_GRAD_FIELDS = {
+    Dense: [["weights", "_dWeights"], ["bias", "_dBias"]],
+    Conv: [["kernel", "_dKernel"]],
+    Rnn: [["weightsXh", "_dXh"], ["weightsHh", "_dHh"], ["bias", "_dBias"]],
+    LayerNorm: [["gamma", "_dGamma"], ["beta", "_dBeta"]],
+    Attention: [["query", "_dQuery"], ["key", "_dKey"]],
+    Conv2D: [["weights", "_dWeights"], ["bias", "_dBias"]],
+    BatchNorm2D: [["gamma", "_dGamma"], ["beta", "_dBeta"]]
+  };
+
+  function nnEmbeddingGradient(layer) {
+    if (layer._dRow == null || layer._index < 0) return null;
+    const table = [];
+    for (let row = 0; row < layer.table.length; row++) {
+      const values = [];
+      for (let col = 0; col < layer.table[row].length; col++) {
+        values.push(row === layer._index ? layer._dRow[col] : 0);
+      }
+      table.push(values);
+    }
+    return table;
+  }
+
+  function nnGradsOf(layer) {
+    const entry = nnStateEntry(layer, "grads");
+    const grads = markDict({ type: entry[0] });
+    if (entry[0] === "Embedding") {
+      const table = nnEmbeddingGradient(layer);
+      if (table == null) throw new Error("Embedding.grads() requires backward() first");
+      grads.table = table;
+    } else {
+      const fields = NN_GRAD_FIELDS[entry[0]];
+      if (fields) {
+        for (let i = 0; i < fields.length; i++) {
+          const value = layer[fields[i][1]];
+          if (value == null) throw new Error(entry[0] + ".grads() requires backward() first");
+          grads[fields[i][0]] = nnCloneDeep(value);
+        }
+      }
+    }
+    const children = nnStateChildren(layer);
+    if (children) grads[children.key] = children.items.map(nnGradsOf);
+    return grads;
   }
 
   function nnStateCopy(owner, live, saved, path, write) {
@@ -14515,6 +14563,10 @@
     entry[1].prototype.state = function () {
       if (arguments.length !== 0) throw new Error(entry[0] + ".state() expects no arguments");
       return nnStateOf(this);
+    };
+    entry[1].prototype.grads = function () {
+      if (arguments.length !== 0) throw new Error(entry[0] + ".grads() expects no arguments");
+      return nnGradsOf(this);
     };
     entry[1].prototype.load = function (state) {
       if (arguments.length !== 1) throw new Error(entry[0] + ".load() expects 1 argument: (state)");

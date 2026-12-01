@@ -26,7 +26,7 @@ python3 scripts/sync-reference-manual-it-status.py
 | 11-classes-objects.html | fd24bc5976b67df57f5403894e0d955d55ef35f254e6bd912b3fa1dde9c5c9f3 |
 | 12-input-output.html | f71088d6cb3718c6e63234f32c4b0f578f83968e409a94bf18cfe1c3bbeb9743 |
 | 13-built-in-functions.html | 725cd646f905648b248aa25765c2ddd50bdcc561a07c5d1b53e2e6e9d1cb33d1 |
-| 14-neural-nets.html | 7f63f531029f6ff1e9d4e49f3ba056acc98d1ae8ed24108e81bcc6901e4902c5 |
+| 14-neural-nets.html | 4b50ba083668b7c0f1c7a90d600863dda4db5c91d4a7bc6f67d0076b5653c38b |
 | 15-graphs.html | 4d257a0345d2a2990c30750867e1d890690b7310b97048c9694a4268b5561ca2 |
 | 16-vectordb.html | 7a4ec6c7faa066cf63f83c8a727431893b4f884f99b8335f0881d6b2f58641ba |
 | 17-database.html | e5aeb84a439b23f62219283a92ac5de39aa94c8681d084ba0a967da477a89bc7 |

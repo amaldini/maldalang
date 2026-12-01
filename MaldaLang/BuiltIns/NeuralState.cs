@@ -8,9 +8,10 @@ using MaldaLang.Interpreter;
 using ValueType = MaldaLang.Interpreter.ValueType;
 
 /// <summary>
-/// <c>state()</c> / <c>load(state)</c> for every neural layer. A state is a plain object:
+/// <c>state()</c> / <c>load(state)</c> / <c>grads()</c> for every neural layer. A state is a plain object:
 /// <c>type</c>, the named parameter tensors (deep copies), and <c>layers</c> / <c>branches</c>
-/// for containers. <c>load</c> checks the whole state before it writes, then copies the numbers
+/// for containers. <c>grads()</c> uses that same tree for the gradients stored by the last
+/// <c>backward</c>. <c>load</c> checks the whole state before it writes, then copies the numbers
 /// into the live parameter arrays, so the architecture comes from the constructor, not the state.
 /// </summary>
 internal static class NeuralState
@@ -21,6 +22,14 @@ internal static class NeuralState
         if (args.Count != 0)
             throw new RuntimeException($"{type}.state() expects no arguments");
         return State(layer);
+    }
+
+    internal static RuntimeValue Grads(ObjectInstance layer, List<RuntimeValue> args)
+    {
+        var type = TypeName(layer, "grads");
+        if (args.Count != 0)
+            throw new RuntimeException($"{type}.grads() expects no arguments");
+        return Grads(layer);
     }
 
     internal static RuntimeValue Load(ObjectInstance layer, List<RuntimeValue> args)
@@ -46,6 +55,34 @@ internal static class NeuralState
             var list = new List<RuntimeValue>(children.Count);
             foreach (var child in children)
                 list.Add(State(child));
+            dict.SetEntry(key, RuntimeValue.Array(list));
+        }
+
+        return RuntimeValue.Object(dict);
+    }
+
+    private static RuntimeValue Grads(ObjectInstance layer)
+    {
+        var type = TypeName(layer, "grads");
+        var dict = new DictionaryInstance();
+        dict.SetEntry("type", RuntimeValue.String(type));
+        if (layer is INeuralLayer neural)
+        {
+            foreach (var name in neural.GradientNames)
+            {
+                var gradient = neural.ParameterGradient(name);
+                if (gradient == null)
+                    throw new RuntimeException($"{type}.grads() requires backward() first");
+                dict.SetEntry(name, Copy(gradient));
+            }
+        }
+
+        var children = Children(layer, out var key);
+        if (children != null)
+        {
+            var list = new List<RuntimeValue>(children.Count);
+            foreach (var child in children)
+                list.Add(Grads(child));
             dict.SetEntry(key, RuntimeValue.Array(list));
         }
 
@@ -145,13 +182,13 @@ internal static class NeuralState
     private static IReadOnlyList<string> ParameterNames(ObjectInstance layer) =>
         layer is INeuralLayer neural ? neural.ParameterNames : [];
 
-    private static string TypeName(ObjectInstance layer)
+    private static string TypeName(ObjectInstance layer, string verb = "state")
     {
         if (layer is INeuralLayer neural)
             return neural.LayerType;
         if (layer is DotNetObjectInstance dot)
-            throw new RuntimeException($"state() unsupported layer type: {dot.TargetType.Name}");
+            throw new RuntimeException($"{verb}() unsupported layer type: {dot.TargetType.Name}");
         var name = layer.Class?.Name ?? layer.GetType().Name;
-        throw new RuntimeException($"state() unsupported layer type: {name}");
+        throw new RuntimeException($"{verb}() unsupported layer type: {name}");
     }
 }

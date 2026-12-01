@@ -49,7 +49,7 @@ public sealed class ParallelInstance : ObjectInstance, INeuralLayer
         if (name == "merge")
             return RuntimeValue.String(_merge);
 
-        if (name is "state" or "load" or "forward" or "backward" or "sgd" or "train" or "eval")
+        if (name is "state" or "grads" or "load" or "forward" or "backward" or "sgd" or "train" or "eval")
             return NeuralLayers.Method(this, name);
 
         throw new RuntimeException($"Undefined property '{name}' on Parallel.");
@@ -65,6 +65,7 @@ public sealed class ParallelInstance : ObjectInstance, INeuralLayer
             "train" => SetMode(args, "train", interpreter),
             "eval" => SetMode(args, "eval", interpreter),
             "state" => NeuralState.State(this, args),
+            "grads" => NeuralState.Grads(this, args),
             "load" => NeuralState.Load(this, args),
             _ => throw new RuntimeException($"Undefined method '{methodName}' on Parallel.")
         };
@@ -371,7 +372,7 @@ public sealed class IdentityInstance : ObjectInstance, INeuralLayer
 
     public override RuntimeValue Get(string name, ClassDefinition? accessingClass = null)
     {
-        if (name is "state" or "load" or "forward" or "backward")
+        if (name is "state" or "grads" or "load" or "forward" or "backward")
             return NeuralLayers.Method(this, name);
         throw new RuntimeException($"Undefined property '{name}' on Identity.");
     }
@@ -383,6 +384,7 @@ public sealed class IdentityInstance : ObjectInstance, INeuralLayer
             "forward" => Forward(args),
             "backward" => Backward(args),
             "state" => NeuralState.State(this, args),
+            "grads" => NeuralState.Grads(this, args),
             "load" => NeuralState.Load(this, args),
             _ => throw new RuntimeException($"Undefined method '{methodName}' on Identity.")
         };

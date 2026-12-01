@@ -20,6 +20,19 @@ internal interface INeuralLayer
 
     IReadOnlyList<string> ParameterNames => [];
 
+    /// <summary>
+    /// Tensors <c>grads()</c> copies, in <see cref="ParameterNames"/> order.
+    /// Buffers that are not differentiated (BatchNorm running statistics) are left out.
+    /// Empty when the layer stores no gradient.
+    /// </summary>
+    IReadOnlyList<string> GradientNames => ParameterNames;
+
+    /// <summary>
+    /// The gradient stored by the last <c>backward</c> for <paramref name="name"/>, or null.
+    /// <c>grads()</c> deep-copies the returned value.
+    /// </summary>
+    RuntimeValue? ParameterGradient(string name) => null;
+
     /// <summary><c>layers</c> for <c>Sequential</c>, <c>branches</c> for <c>Parallel</c>, otherwise none.</summary>
     string? ChildrenKey => null;
 

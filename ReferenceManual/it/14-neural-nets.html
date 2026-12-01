@@ -268,7 +268,7 @@ print(int(probs[1] * 100));</code></pre>
         <p><code>gradcheck_dense.malda</code> sposta ogni peso di un campione ReLU con una differenza centrale e lo confronta con <code>nn.denseBackward</code>. <code>init_scale.malda</code> è un forward attraverso una pila profonda. Un'estrazione uniforme larga satura le sigmoid, quindi la derivata locale di <a href="#activations">14.4</a> crolla. Dividere per <code>sqrt(in)</code> (Xavier) tiene quella pila reattiva. L'estrazione He tiene una pila ReLU più piccola della stessa estrazione uniforme. <code>new Dense</code> usa <code>1/sqrt(inFeatures)</code> di default.</p>
 
         <h3 id="track-step">14.7.4 Il passo che scrivi ancora tu</h3>
-        <p>Momentum, un tetto sulla lunghezza e Adam sono programmi. Non sono built-in. Ognuno parte dalla sottrazione di <a href="#weight-update">14.5.2</a>. <code>momentum_valley.malda</code> tiene una velocità su una quadratica ripida in un asse. <code>grad_clip.malda</code> usa una quadratica più ripida: senza tetto la magnitudine cresce; un tetto sulla lunghezza del gradiente cammina verso zero. <code>adam_valley.malda</code> tiene <code>m</code>, <code>v</code> e il contatore del passo. Il passo corretto per il bias finisce vicino all'origine, mentre l'SGD semplice resta lontano.</p>
+        <p>Momentum, un tetto sulla lunghezza e Adam sono programmi. Non sono built-in. Ognuno parte dalla sottrazione di <a href="#weight-update">14.5.2</a>. <code>momentum_valley.malda</code> tiene una velocità su una quadratica ripida in un asse. <code>grad_clip.malda</code> usa una quadratica più ripida: senza tetto la magnitudine cresce; un tetto sulla lunghezza del gradiente cammina verso zero. <code>adam_valley.malda</code> tiene <code>m</code>, <code>v</code> e il contatore del passo. Il passo corretto per il bias finisce vicino all'origine, mentre l'SGD semplice resta lontano. <code>adam_grads.malda</code> legge lo stesso tipo di passo da un <code>Sequential</code> con <code>grads()</code>, applica il clip alla copia e lo riscrive con <code>load</code> (<a href="#grads">14.10.4</a>).</p>
 
         <h3 id="track-shapes">14.7.5 Forme che non sono una sola chiamata densa</h3>
         <p>Il layout è la lezione. <code>rnn_delay.malda</code> mostra una ricorrenza sigmoid che riduce il gradiente, poi una piccola rete tanh che ricorda il bit di tre passi prima. <code>conv_stroke.malda</code> riusa un kernel 3×3 a ogni finestra di un trattino 5×5, e ogni finestra aggiunge l'upstream per il pixel sotto quel peso (<a href="#conv">14.11.1</a>). <code>conv_classifier.malda</code> allena gli stessi trattini con <code>new Conv(3)</code> e un <code>Dense</code> sigmoid. La mappa 3×3 viene appiattita, e <code>Dense.backward</code> viene rimodellata in <code>Conv.backward</code>. <code>cnn_basic_layers.malda</code> percorre una mappa CHW attraverso <code>Conv2D</code>, <code>Activation</code>, il pooling e <code>Flatten</code> (<a href="#conv2d">14.11.6</a>). <code>cnn_composable.malda</code> impila due di quei blocchi dentro un <code>Sequential</code> esterno e allena il classificatore con <code>nn.mseGrad</code> (<a href="#compose">14.10.1</a>, <a href="#conv-net">14.11.7</a>). <code>parallel_compose.malda</code> somma due rami e affianca due vettori, con un salto <code>Identity</code> (<a href="#parallel">14.10.2</a>). <code>residual_dropout.malda</code> mette un salto accanto a una pila sigmoid profonda, poi una maschera solo in training che la valutazione non applica.</p>
@@ -523,6 +523,37 @@ try {
 } catch (e) {
     print(int(wide.weights[0][0]));
 }</code></pre>
+
+        <h3 id="grads">14.10.4 Leggere i gradienti</h3>
+        <p><code>grads()</code> restituisce lo stesso tipo di oggetto di <code>state()</code>: <code>type</code>, una copia profonda di ogni gradiente dell'ultimo <code>backward</code>, e <code>layers</code> o <code>branches</code> per un contenitore. I nomi sono i parametri appresi (<code>weights</code> e <code>bias</code> su <code>Dense</code> e <code>Conv2D</code>, <code>kernel</code> su <code>Conv</code>, <code>table</code> su <code>Embedding</code>, <code>weightsXh</code>, <code>weightsHh</code> e <code>bias</code> su <code>Rnn</code>, <code>gamma</code> e <code>beta</code> su <code>LayerNorm</code> e <code>BatchNorm2D</code>, e <code>query</code> e <code>key</code> su <code>Attention</code>). <code>BatchNorm2D</code> tiene <code>runningMean</code> e <code>runningVar</code> solo in <code>state()</code>. La <code>table</code> di un <code>Embedding</code> è zeri tranne la riga scelta dall'ultimo <code>forward</code>. Un layer senza parametri restituisce solo il suo <code>type</code>, anche prima di <code>backward</code>. Un layer che ha parametri solleva un errore finché <code>backward</code> non è stato eseguito. Gli array sono copie, quindi modificarli non cambia il gradiente che applica <code>sgd</code>.</p>
+        <p>Non c'è ancora un builtin Adam. Leggi <code>grads()</code>, applicale un clip oppure aggiungi <code>decay * weight</code>, scrivi i nuovi numeri in un oggetto <code>state()</code> e passa quell'oggetto a <code>load</code>. <code>Examples/AI_Theory/adam_grads.malda</code> fa un passo di Adam con clip su un <code>Sequential</code>.</p>
+        <p>Lo snippet chiama <code>grads()</code> prima di <code>backward</code>, il che solleva un errore, poi retropropaga un upstream di <code>1</code> attraverso un peso di <code>2</code> e un input di <code>3</code>. Il gradiente del bias stampa <code>1</code>. Scrivere <code>0</code> nel gradiente del peso restituito lascia il gradiente memorizzato a <code>3</code>.</p>
+        <table class="sigs">
+        <thead>
+        <tr><th>Argomenti</th><th>Restituisce</th><th>Note</th></tr>
+        </thead>
+        <tbody>
+        <tr class="sig"><td colspan="3"><code>layer.grads()</code></td></tr>
+        <tr><td>nessun argomento</td><td>oggetto</td><td>copie dell'ultimo <code>backward</code>. Un layer con parametri solleva un errore finché <code>backward</code> non è stato eseguito</td></tr>
+        </tbody>
+        </table>
+        <pre><code data-run="true" data-expect="1\ntrue\n3">var layer = new Dense(1, 1, "linear", 0.0);
+layer.weights[0][0] = 2.0;
+layer.bias[0] = 0.0;
+var skipped = false;
+try {
+    layer.grads();
+} catch (e) {
+    skipped = true;
+}
+layer.forward([3.0]);
+layer.backward([1.0]);
+var g = layer.grads();
+g["weights"][0][0] = 0.0;
+print(int(g["bias"][0]));
+print(skipped);
+var again = layer.grads();
+print(int(again["weights"][0][0]));</code></pre>
 
         <h2 id="other-layers">14.11 Altri layer</h2>
         <p>Queste classi tengono lo stesso contratto di <code>Dense</code>. I parametri restano tuoi. <code>forward</code> ricorda l'ingresso che ha visto. <code>backward</code> tiene i gradienti. <code>sgd(lr)</code> li sottrae sul posto. Non registrano un nastro, e non sostituiscono i file scritti a mano in <a href="#examples">14.7</a>.</p>

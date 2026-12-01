@@ -210,6 +210,22 @@
       "prerequisites": ["AI_Theory/sequential_xor.malda"],
       "learningGoal": "Keep trained weights as JSON text and load them into a fresh net; see a state for another shape refused.",
       "expectedOutput": "Prints the trained and loaded XOR predictions side by side, one refused state, then save load state ok.",
+      "next": "AI_Theory/adam_grads.malda",
+      "documentationPath": "/docs/start-here.md",
+      "documentationTitle": "Start Here"
+    },
+    {
+      "name": "Adam from gradients",
+      "description": "grads() copies the last backward; a program clips that copy, takes one Adam step, and load() writes the weights",
+      "file": "adam_grads.malda",
+      "track": "student",
+      "difficulty": "intermediate",
+      "minutes": 8,
+      "requires": ["offline"],
+      "concepts": ["Adam", "gradient clipping", "Sequential", "grads", "state"],
+      "prerequisites": ["AI_Theory/save_load_state.malda", "AI_Theory/adam_valley.malda", "AI_Theory/grad_clip.malda"],
+      "learningGoal": "Apply Adam and a length cap to a Sequential without an optimizer builtin.",
+      "expectedOutput": "Prints the raw and clipped gradient norms, the updated weight and bias, and adam grads ok.",
       "documentationPath": "/docs/start-here.md",
       "documentationTitle": "Start Here"
     },
