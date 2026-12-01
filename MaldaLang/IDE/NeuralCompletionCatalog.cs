@@ -20,14 +20,14 @@ internal static class NeuralCompletionCatalog
     public static readonly (string Name, string Detail, string InsertText)[] HostClasses =
     {
         ("Dense", "new Dense(inFeatures, outFeatures, activation?, scale?) — one dense layer", "new Dense()"),
-        ("Sequential", "new Sequential(layers) — stack of neural layers; fit is online SGD; train()/eval() walk the stack", "new Sequential()"),
+        ("Sequential", "new Sequential(layers) — stack of neural layers; fit is SGD, online unless batchSize is set; train()/eval() walk the stack", "new Sequential()"),
         ("Parallel", "new Parallel(branches, merge) — add or concat branches that share an input; train()/eval() walk the branches", "new Parallel()"),
         ("Identity", "new Identity() — return the input; the skip of an add Parallel", "new Identity()"),
         ("Conv", "new Conv(size, scale?) — one square kernel, valid convolution", "new Conv()"),
         ("Conv2D", "new Conv2D(inChannels, outChannels, kernelSize, stride?, padding?, scale?) — 2D convolution with multi-channel support", "new Conv2D()"),
         ("MaxPool2D", "new MaxPool2D(poolSize, stride?) — 2D max pooling", "new MaxPool2D()"),
         ("AvgPool2D", "new AvgPool2D(poolSize, stride?) — 2D average pooling", "new AvgPool2D()"),
-        ("Flatten", "new Flatten() — flatten multi-dimensional input to 1D", "new Flatten()"),
+        ("Flatten", "new Flatten() — CHW to a vector; NCHW keeps the batch axis", "new Flatten()"),
         ("BatchNorm2D", "new BatchNorm2D(numFeatures, momentum?, eps?) — 2D batch normalization", "new BatchNorm2D()"),
         ("Dropout2D", "new Dropout2D(p) — 2D dropout", "new Dropout2D()"),
         ("GlobalAvgPool2D", "new GlobalAvgPool2D() — global average pooling", "new GlobalAvgPool2D()"),
@@ -72,7 +72,7 @@ internal static class NeuralCompletionCatalog
     {
         ["dense"] = "returns { pre, out }; weights are [in, out]",
         ["denseBackward"] = "returns { dInput, dWeights, dBias }; pass forward pre unless activation is linear",
-        ["mse"] = "mean squared error",
+        ["mse"] = "mean squared error; scalars, vectors, or matrices",
         ["mseGrad"] = "elementwise pred - target",
         ["softmaxGrad"] = "softmax(logits) minus a class index or a same-length vector",
         ["crossEntropyFromLogits"] = "classification loss from logits and a class index",
@@ -95,7 +95,7 @@ internal static class NeuralCompletionCatalog
             Method("forward", "x"),
             Method("backward", "upstream"),
             Method("sgd", "lr"),
-            Method("fit", "inputs", "targets", "epochs", "lr", "loss?"),
+            Method("fit", "inputs", "targets", "epochs", "lr", "loss?", "batchSize?", "shuffle?"),
             Method("train"),
             Method("eval")),
         ["Parallel"] = Layer(

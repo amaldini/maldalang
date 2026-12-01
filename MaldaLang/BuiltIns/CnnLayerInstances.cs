@@ -543,6 +543,7 @@ public sealed class FlattenInstance : ObjectInstance, INeuralLayer
     string INeuralLayer.LayerType => "Flatten";
 
     private RuntimeValue? _template;
+    private bool _batched;
 
     public FlattenInstance(List<RuntimeValue> args) : base(null)
     {
@@ -574,11 +575,18 @@ public sealed class FlattenInstance : ObjectInstance, INeuralLayer
         if (args.Count != 1)
             throw new RuntimeException("Flatten.forward() expects 1 argument: (input)");
         _template = NeuralLayers.CloneNumbers(args[0]);
-        var flat = new List<double>();
-        Collect(args[0], flat);
-        if (flat.Count == 0)
-            throw new RuntimeException("Flatten.forward() input must contain a number");
-        return NeuralLayers.ToVector(flat.ToArray());
+        if (IsRank4(args[0]))
+        {
+            _batched = true;
+            var samples = args[0].AsArray();
+            var rows = new List<RuntimeValue>(samples.Count);
+            foreach (var sample in samples)
+                rows.Add(FlattenOne(sample));
+            return RuntimeValue.Array(rows);
+        }
+
+        _batched = false;
+        return FlattenOne(args[0]);
     }
 
     private RuntimeValue Backward(List<RuntimeValue> args)
@@ -587,9 +595,51 @@ public sealed class FlattenInstance : ObjectInstance, INeuralLayer
             throw new RuntimeException("Flatten.backward() expects 1 argument: (upstream)");
         if (_template == null)
             throw new RuntimeException("Flatten.backward() requires forward() first");
-        var upstream = NeuralLayers.ReadVector("Flatten.backward", args[0], "upstream");
+        if (_batched)
+        {
+            if (!DenseInstance.IsMatrix(args[0]))
+                throw new RuntimeException("Flatten.backward() upstream length must match the forward output");
+            var rows = args[0].AsArray();
+            var samples = _template.AsArray();
+            if (rows.Count != samples.Count)
+                throw new RuntimeException("Flatten.backward() upstream length must match the forward output");
+            var restored = new List<RuntimeValue>(samples.Count);
+            for (var batch = 0; batch < samples.Count; batch++)
+                restored.Add(ScatterOne(rows[batch], samples[batch]));
+            return RuntimeValue.Array(restored);
+        }
+
+        return ScatterOne(args[0], _template);
+    }
+
+    private static bool IsRank4(RuntimeValue value)
+    {
+        if (value.Type != ValueType.Array)
+            return false;
+        var batch = value.AsArray();
+        if (batch.Count == 0 || batch[0].Type != ValueType.Array)
+            return false;
+        var channels = batch[0].AsArray();
+        if (channels.Count == 0 || channels[0].Type != ValueType.Array)
+            return false;
+        var rows = channels[0].AsArray();
+        return rows.Count > 0 && rows[0].Type == ValueType.Array;
+    }
+
+    private static RuntimeValue FlattenOne(RuntimeValue value)
+    {
+        var flat = new List<double>();
+        Collect(value, flat);
+        if (flat.Count == 0)
+            throw new RuntimeException("Flatten.forward() input must contain a number");
+        return NeuralLayers.ToVector(flat.ToArray());
+    }
+
+    private static RuntimeValue ScatterOne(RuntimeValue upstreamValue, RuntimeValue template)
+    {
+        var upstream = NeuralLayers.ReadVector("Flatten.backward", upstreamValue, "upstream");
         var index = 0;
-        var restored = Scatter(upstream, _template, ref index);
+        var restored = Scatter(upstream, template, ref index);
         if (index != upstream.Length)
             throw new RuntimeException("Flatten.backward() upstream length must match the forward output");
         return restored;

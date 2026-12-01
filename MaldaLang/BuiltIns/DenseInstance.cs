@@ -107,9 +107,6 @@ public sealed class DenseInstance : ObjectInstance, INeuralLayer
 
     public RuntimeValue Forward(RuntimeValue input)
     {
-        if (IsMatrix(input))
-            throw new RuntimeException("Dense.forward() expects a numeric vector");
-
         var call = new List<RuntimeValue> { input, _weights, _bias };
         if (Activation != "linear")
             call.Add(RuntimeValue.String(Activation));
