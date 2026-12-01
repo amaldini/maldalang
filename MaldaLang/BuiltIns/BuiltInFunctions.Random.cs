@@ -86,4 +86,10 @@ public static partial class BuiltInFunctions
         var range = max - min;
         return RuntimeValue.Float(min + _random.NextDouble() * range);
     }
+
+    /// <summary>
+    /// One draw from the shared generator, equal to <c>randomFloat(0, 1)</c>.
+    /// Dropout uses this so a mask does not allocate a call frame per element.
+    /// </summary>
+    internal static double NextUnitRandom() => _random.NextDouble();
 }

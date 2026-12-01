@@ -37,10 +37,12 @@ public sealed class Conv2DInstance : ObjectInstance, INeuralLayer
     private readonly int _kernelSize;
     private readonly int _stride;
     private readonly string _padding;
-    private double[,,,]? _input;
+    private Flat4<double>? _input;
     private bool _inputBatched;
-    private double[,,,]? _dWeights;
+    private Flat4<double>? _dWeights;
     private double[]? _dBias;
+    private Flat4<double>? _weightFlat;
+    private RuntimeValue[]? _weightLeaves;
 
     public Conv2DInstance(List<RuntimeValue> args) : base(null)
     {
@@ -128,7 +130,7 @@ public sealed class Conv2DInstance : ObjectInstance, INeuralLayer
 
         var weights = ReadWeights();
         var bias = NeuralLayers.ReadVector("Conv2D.forward", _bias, "bias");
-        var output = new double[input.Batch, _outChannels, outH, outW];
+        var output = new Flat4<double>(input.Batch, _outChannels, outH, outW);
         for (var b = 0; b < input.Batch; b++)
         {
             for (var oc = 0; oc < _outChannels; oc++)
@@ -179,8 +181,8 @@ public sealed class Conv2DInstance : ObjectInstance, INeuralLayer
             throw new RuntimeException("Conv2D.backward() upstream must match the forward output");
 
         var weights = ReadWeights();
-        var dInput = new double[_input.GetLength(0), _inChannels, inH, inW];
-        var dWeights = new double[_inChannels, _outChannels, _kernelSize, _kernelSize];
+        var dInput = new Flat4<double>(_input.GetLength(0), _inChannels, inH, inW);
+        var dWeights = new Flat4<double>(_inChannels, _outChannels, _kernelSize, _kernelSize);
         var dBias = new double[_outChannels];
         for (var b = 0; b < upstream.Batch; b++)
         {
@@ -246,7 +248,7 @@ public sealed class Conv2DInstance : ObjectInstance, INeuralLayer
         return ((inH - _kernelSize) / _stride + 1, (inW - _kernelSize) / _stride + 1, 0, 0);
     }
 
-    private static RuntimeValue WeightGradient(double[,,,] grad)
+    private static RuntimeValue WeightGradient(Flat4<double> grad)
     {
         var inChannels = grad.GetLength(0);
         var outChannels = grad.GetLength(1);
@@ -274,9 +276,14 @@ public sealed class Conv2DInstance : ObjectInstance, INeuralLayer
         return RuntimeValue.Array(channels);
     }
 
-    private double[,,,] ReadWeights()
+    private Flat4<double> ReadWeights()
     {
-        var weights = new double[_inChannels, _outChannels, _kernelSize, _kernelSize];
+        if (WeightLeavesMatch())
+            return _weightFlat!;
+
+        var weights = new Flat4<double>(_inChannels, _outChannels, _kernelSize, _kernelSize);
+        var leaves = new RuntimeValue[weights.Data.Length];
+        var n = 0;
         var wArr = _weights.AsArray();
         for (var ic = 0; ic < _inChannels; ic++)
         {
@@ -286,18 +293,67 @@ public sealed class Conv2DInstance : ObjectInstance, INeuralLayer
                 var kernel = NeuralLayers.ReadMatrix("Conv2D", ocArr[oc], "weights");
                 for (var kh = 0; kh < _kernelSize; kh++)
                 {
+                    var rowArr = ocArr[oc].AsArray()[kh].AsArray();
                     for (var kw = 0; kw < _kernelSize; kw++)
+                    {
                         weights[ic, oc, kh, kw] = kernel[kh][kw];
+                        leaves[n++] = rowArr[kw];
+                    }
                 }
             }
         }
 
+        _weightFlat = weights;
+        _weightLeaves = leaves;
         return weights;
     }
 
-    private void ApplyWeights(double[,,,] grad, double lr)
+    private bool WeightLeavesMatch()
+    {
+        if (_weightFlat == null || _weightLeaves == null)
+            return false;
+        var n = 0;
+        var wArr = _weights.AsArray();
+        if (wArr.Count != _inChannels)
+            return false;
+        for (var ic = 0; ic < _inChannels; ic++)
+        {
+            if (wArr[ic].Type != ValueType.Array)
+                return false;
+            var ocArr = wArr[ic].AsArray();
+            if (ocArr.Count != _outChannels)
+                return false;
+            for (var oc = 0; oc < _outChannels; oc++)
+            {
+                if (ocArr[oc].Type != ValueType.Array)
+                    return false;
+                var kernelArr = ocArr[oc].AsArray();
+                if (kernelArr.Count != _kernelSize)
+                    return false;
+                for (var kh = 0; kh < _kernelSize; kh++)
+                {
+                    if (kernelArr[kh].Type != ValueType.Array)
+                        return false;
+                    var rowArr = kernelArr[kh].AsArray();
+                    if (rowArr.Count != _kernelSize)
+                        return false;
+                    for (var kw = 0; kw < _kernelSize; kw++)
+                    {
+                        if (n >= _weightLeaves.Length || !ReferenceEquals(rowArr[kw], _weightLeaves[n]))
+                            return false;
+                        n++;
+                    }
+                }
+            }
+        }
+
+        return n == _weightLeaves.Length;
+    }
+
+    private void ApplyWeights(Flat4<double> grad, double lr)
     {
         var wArr = _weights.AsArray();
+        var index = 0;
         for (var ic = 0; ic < _inChannels; ic++)
         {
             var ocArr = wArr[ic].AsArray();
@@ -309,8 +365,16 @@ public sealed class Conv2DInstance : ObjectInstance, INeuralLayer
                     var rowArr = kernelArr[kh].AsArray();
                     for (var kw = 0; kw < _kernelSize; kw++)
                     {
-                        var current = DenseInstance.AsNumber(rowArr[kw]);
-                        rowArr[kw] = RuntimeValue.Float(current - lr * grad[ic, oc, kh, kw]);
+                        var updated = DenseInstance.AsNumber(rowArr[kw]) - lr * grad[ic, oc, kh, kw];
+                        var cell = RuntimeValue.Float(updated);
+                        rowArr[kw] = cell;
+                        if (_weightFlat != null && _weightLeaves != null && index < _weightLeaves.Length)
+                        {
+                            _weightLeaves[index] = cell;
+                            _weightFlat.Data[index] = updated;
+                        }
+
+                        index++;
                     }
                 }
             }
@@ -325,7 +389,7 @@ public sealed class MaxPool2DInstance : ObjectInstance, INeuralLayer
 
     private readonly int _poolSize;
     private readonly int _stride;
-    private int[,,,]? _maxIndices;
+    private Flat4<int>? _maxIndices;
     private int _batch;
     private int _channels;
     private int _inH;
@@ -374,8 +438,8 @@ public sealed class MaxPool2DInstance : ObjectInstance, INeuralLayer
         if (outH < 1 || outW < 1)
             throw new RuntimeException("MaxPool2D.forward() input is smaller than the pool");
 
-        var output = new double[input.Batch, input.Channels, outH, outW];
-        var indices = new int[input.Batch, input.Channels, outH, outW];
+        var output = new Flat4<double>(input.Batch, input.Channels, outH, outW);
+        var indices = new Flat4<int>(input.Batch, input.Channels, outH, outW);
         for (var b = 0; b < input.Batch; b++)
         {
             for (var c = 0; c < input.Channels; c++)
@@ -429,7 +493,7 @@ public sealed class MaxPool2DInstance : ObjectInstance, INeuralLayer
         if (upstream.Batch != _batch || upstream.Channels != _channels || upstream.Height != outH || upstream.Width != outW)
             throw new RuntimeException("MaxPool2D.backward() upstream must match the forward output");
 
-        var dInput = new double[_batch, _channels, _inH, _inW];
+        var dInput = new Flat4<double>(_batch, _channels, _inH, _inW);
         for (var b = 0; b < _batch; b++)
         {
             for (var c = 0; c < _channels; c++)
@@ -507,7 +571,7 @@ public sealed class AvgPool2DInstance : ObjectInstance, INeuralLayer
         if (outH < 1 || outW < 1)
             throw new RuntimeException("AvgPool2D.forward() input is smaller than the pool");
 
-        var output = new double[input.Batch, input.Channels, outH, outW];
+        var output = new Flat4<double>(input.Batch, input.Channels, outH, outW);
         var poolArea = _poolSize * _poolSize;
         for (var b = 0; b < input.Batch; b++)
         {
@@ -553,7 +617,7 @@ public sealed class AvgPool2DInstance : ObjectInstance, INeuralLayer
         if (upstream.Batch != _batch || upstream.Channels != _channels || upstream.Height != outH || upstream.Width != outW)
             throw new RuntimeException("AvgPool2D.backward() upstream must match the forward output");
 
-        var dInput = new double[_batch, _channels, _inH, _inW];
+        var dInput = new Flat4<double>(_batch, _channels, _inH, _inW);
         var poolArea = _poolSize * _poolSize;
         for (var b = 0; b < _batch; b++)
         {
@@ -748,7 +812,7 @@ public sealed class BatchNorm2DInstance : ObjectInstance, INeuralLayer
     private readonly double _momentum;
     private readonly double _eps;
     private readonly int _numFeatures;
-    private double[,,,]? _normalized;
+    private Flat4<double>? _normalized;
     private double[]? _std;
     private double[]? _dGamma;
     private double[]? _dBeta;
@@ -822,7 +886,7 @@ public sealed class BatchNorm2DInstance : ObjectInstance, INeuralLayer
             throw new RuntimeException($"BatchNorm2D.forward() expected {_numFeatures} channels, got {input.Channels}");
         var gamma = NeuralLayers.ReadVector("BatchNorm2D.forward", _gamma, "gamma");
         var beta = NeuralLayers.ReadVector("BatchNorm2D.forward", _beta, "beta");
-        var output = new double[input.Batch, input.Channels, input.Height, input.Width];
+        var output = new Flat4<double>(input.Batch, input.Channels, input.Height, input.Width);
         _batched = input.Batched;
 
         if (_training)
@@ -873,7 +937,7 @@ public sealed class BatchNorm2DInstance : ObjectInstance, INeuralLayer
             WriteOwnedVector(_runningVar, runningVar);
 
             _std = new double[input.Channels];
-            _normalized = new double[input.Batch, input.Channels, input.Height, input.Width];
+            _normalized = new Flat4<double>(input.Batch, input.Channels, input.Height, input.Width);
             for (var c = 0; c < input.Channels; c++)
             {
                 _std[c] = Math.Sqrt(variance[c] + _eps);
@@ -931,7 +995,7 @@ public sealed class BatchNorm2DInstance : ObjectInstance, INeuralLayer
         var gamma = NeuralLayers.ReadVector("BatchNorm2D", _gamma, "gamma");
         var dGamma = new double[channels];
         var dBeta = new double[channels];
-        var dInput = new double[batch, channels, height, width];
+        var dInput = new Flat4<double>(batch, channels, height, width);
         var spatial = batch * height * width;
         for (var c = 0; c < channels; c++)
         {
@@ -999,7 +1063,7 @@ public sealed class Dropout2DInstance : ObjectInstance, INeuralLayer
     string INeuralLayer.LayerType => "Dropout2D";
 
     private readonly double _p;
-    private bool[,,,]? _mask;
+    private Flat4<bool>? _mask;
     private bool _batched;
     private bool _seen;
     private bool _training = true;
@@ -1054,12 +1118,12 @@ public sealed class Dropout2DInstance : ObjectInstance, INeuralLayer
         if (args.Count != 1)
             throw new RuntimeException("Dropout2D.forward() expects 1 argument: (input)");
         var input = NeuralLayers.ReadVolume("Dropout2D.forward", args[0]);
-        var output = new double[input.Batch, input.Channels, input.Height, input.Width];
+        var output = new Flat4<double>(input.Batch, input.Channels, input.Height, input.Width);
         _batched = input.Batched;
         _seen = true;
         if (_training && _p > 0)
         {
-            _mask = new bool[input.Batch, input.Channels, input.Height, input.Width];
+            _mask = new Flat4<bool>(input.Batch, input.Channels, input.Height, input.Width);
             var scale = 1.0 / (1.0 - _p);
             for (var b = 0; b < input.Batch; b++)
             {
@@ -1069,11 +1133,7 @@ public sealed class Dropout2DInstance : ObjectInstance, INeuralLayer
                     {
                         for (var w = 0; w < input.Width; w++)
                         {
-                            var rand = BuiltInFunctions.CallBuiltIn("randomFloat", new List<RuntimeValue>
-                            {
-                                RuntimeValue.Float(0.0),
-                                RuntimeValue.Float(1.0)
-                            }, null).AsFloat();
+                            var rand = BuiltInFunctions.NextUnitRandom();
                             _mask[b, c, h, w] = rand >= _p;
                             output[b, c, h, w] = _mask[b, c, h, w] ? input.Data[b, c, h, w] * scale : 0.0;
                         }
@@ -1107,7 +1167,7 @@ public sealed class Dropout2DInstance : ObjectInstance, INeuralLayer
         if (!_seen)
             throw new RuntimeException("Dropout2D.backward() requires forward() first");
         var upstream = NeuralLayers.ReadVolume("Dropout2D.backward", args[0]);
-        var dInput = new double[upstream.Batch, upstream.Channels, upstream.Height, upstream.Width];
+        var dInput = new Flat4<double>(upstream.Batch, upstream.Channels, upstream.Height, upstream.Width);
         if (_mask != null)
         {
             if (_mask.GetLength(0) != upstream.Batch || _mask.GetLength(1) != upstream.Channels
@@ -1217,11 +1277,7 @@ public sealed class DropoutInstance : ObjectInstance, INeuralLayer
             var scale = 1.0 / (1.0 - _p);
             for (var i = 0; i < flat.Length; i++)
             {
-                var rand = BuiltInFunctions.CallBuiltIn("randomFloat", new List<RuntimeValue>
-                {
-                    RuntimeValue.Float(0.0),
-                    RuntimeValue.Float(1.0)
-                }, null).AsFloat();
+                var rand = BuiltInFunctions.NextUnitRandom();
                 factors[i] = rand >= _p ? scale : 0.0;
                 output[i] = flat[i] * factors[i];
             }
@@ -1293,7 +1349,7 @@ public sealed class GlobalAvgPool2DInstance : ObjectInstance, INeuralLayer
         if (args.Count != 1)
             throw new RuntimeException("GlobalAvgPool2D.forward() expects 1 argument: (input)");
         var input = NeuralLayers.ReadVolume("GlobalAvgPool2D.forward", args[0]);
-        var output = new double[input.Batch, input.Channels];
+        var output = new Flat2<double>(input.Batch, input.Channels);
         var spatial = input.Height * input.Width;
         for (var b = 0; b < input.Batch; b++)
         {
@@ -1328,7 +1384,7 @@ public sealed class GlobalAvgPool2DInstance : ObjectInstance, INeuralLayer
         var upstream = ReadChannels("GlobalAvgPool2D.backward", args[0]);
         if (upstream.GetLength(0) != _batch || upstream.GetLength(1) != _channels)
             throw new RuntimeException("GlobalAvgPool2D.backward() upstream must match the forward output");
-        var dInput = new double[_batch, _channels, _height, _width];
+        var dInput = new Flat4<double>(_batch, _channels, _height, _width);
         var grad = 1.0 / (_height * _width);
         for (var b = 0; b < _batch; b++)
         {
@@ -1346,7 +1402,7 @@ public sealed class GlobalAvgPool2DInstance : ObjectInstance, INeuralLayer
         return NeuralLayers.WriteVolume(dInput, _batched);
     }
 
-    internal static RuntimeValue WriteChannels(double[,] values, bool batched)
+    internal static RuntimeValue WriteChannels(Flat2<double> values, bool batched)
     {
         var batch = values.GetLength(0);
         var channels = values.GetLength(1);
@@ -1370,7 +1426,7 @@ public sealed class GlobalAvgPool2DInstance : ObjectInstance, INeuralLayer
         return RuntimeValue.Array(rows);
     }
 
-    internal static double[,] ReadChannels(string name, RuntimeValue value)
+    internal static Flat2<double> ReadChannels(string name, RuntimeValue value)
     {
         if (value.Type != ValueType.Array)
             throw new RuntimeException($"{name} upstream must be an array");
@@ -1380,7 +1436,7 @@ public sealed class GlobalAvgPool2DInstance : ObjectInstance, INeuralLayer
         if (arr[0].Type == ValueType.Array)
         {
             var channels = arr[0].AsArray().Count;
-            var tensor = new double[arr.Count, channels];
+            var tensor = new Flat2<double>(arr.Count, channels);
             for (var b = 0; b < arr.Count; b++)
             {
                 var row = NeuralLayers.ReadVector(name, arr[b], "upstream");
@@ -1394,7 +1450,7 @@ public sealed class GlobalAvgPool2DInstance : ObjectInstance, INeuralLayer
         }
 
         var vector = NeuralLayers.ReadVector(name, value, "upstream");
-        var single = new double[1, vector.Length];
+        var single = new Flat2<double>(1, vector.Length);
         for (var c = 0; c < vector.Length; c++)
             single[0, c] = vector[c];
         return single;
@@ -1411,7 +1467,7 @@ public sealed class GlobalMaxPool2DInstance : ObjectInstance, INeuralLayer
     private int _height;
     private int _width;
     private bool _batched;
-    private int[,]? _maxIndices;
+    private Flat2<int>? _maxIndices;
 
     public GlobalMaxPool2DInstance(List<RuntimeValue> args) : base(null)
     {
@@ -1444,8 +1500,8 @@ public sealed class GlobalMaxPool2DInstance : ObjectInstance, INeuralLayer
         if (args.Count != 1)
             throw new RuntimeException("GlobalMaxPool2D.forward() expects 1 argument: (input)");
         var input = NeuralLayers.ReadVolume("GlobalMaxPool2D.forward", args[0]);
-        var output = new double[input.Batch, input.Channels];
-        var indices = new int[input.Batch, input.Channels];
+        var output = new Flat2<double>(input.Batch, input.Channels);
+        var indices = new Flat2<int>(input.Batch, input.Channels);
         for (var b = 0; b < input.Batch; b++)
         {
             for (var c = 0; c < input.Channels; c++)
@@ -1488,7 +1544,7 @@ public sealed class GlobalMaxPool2DInstance : ObjectInstance, INeuralLayer
         var upstream = GlobalAvgPool2DInstance.ReadChannels("GlobalMaxPool2D.backward", args[0]);
         if (upstream.GetLength(0) != _batch || upstream.GetLength(1) != _channels)
             throw new RuntimeException("GlobalMaxPool2D.backward() upstream must match the forward output");
-        var dInput = new double[_batch, _channels, _height, _width];
+        var dInput = new Flat4<double>(_batch, _channels, _height, _width);
         for (var b = 0; b < _batch; b++)
         {
             for (var c = 0; c < _channels; c++)

@@ -135,18 +135,16 @@ internal static class NeuralLayers
         var rows = left.Length;
         var inner = left[0].Length;
         var cols = right[0].Length;
-        var result = Zeros(rows, cols);
-        for (var i = 0; i < rows; i++)
-        {
-            for (var k = 0; k < inner; k++)
-            {
-                var value = left[i][k];
-                for (var j = 0; j < cols; j++)
-                    result[i][j] += value * right[k][j];
-            }
-        }
-
-        return result;
+        var product = new double[rows * cols];
+        NeuralKernels.Gemm(
+            NeuralKernels.PackRows(left),
+            rows,
+            inner,
+            NeuralKernels.PackRows(right),
+            cols,
+            product,
+            ReadOnlySpan<double>.Empty);
+        return NeuralKernels.UnpackRows(product, rows, cols);
     }
 
     internal static double[][] Add(double[][] left, double[][] right)
@@ -179,23 +177,18 @@ internal static class NeuralLayers
 
     internal static double[] Activate(string activation, double[] pre, string owner = "Rnn")
     {
-        if (activation == "linear")
-            return (double[])pre.Clone();
-        return ReadVector(owner, NnStdLib.Call(activation, new List<RuntimeValue> { ToVector(pre) }), "activation");
+        var dest = new double[pre.Length];
+        NnStdLib.MapActivation(activation, pre, dest, derivative: false);
+        _ = owner;
+        return dest;
     }
 
     internal static double[] ActivateDerivative(string activation, double[] pre, string owner = "Rnn")
     {
-        if (activation == "linear")
-        {
-            var ones = new double[pre.Length];
-            for (var i = 0; i < ones.Length; i++)
-                ones[i] = 1.0;
-            return ones;
-        }
-
-        var name = "d" + char.ToUpperInvariant(activation[0]) + activation[1..];
-        return ReadVector(owner, NnStdLib.Call(name, new List<RuntimeValue> { ToVector(pre) }), "derivative");
+        var dest = new double[pre.Length];
+        NnStdLib.MapActivation(activation, pre, dest, derivative: true);
+        _ = owner;
+        return dest;
     }
 
     /// <summary>
@@ -203,13 +196,13 @@ internal static class NeuralLayers
     /// </summary>
     internal readonly struct NeuralVolume
     {
-        public NeuralVolume(double[,,,] data, bool batched)
+        public NeuralVolume(Flat4<double> data, bool batched)
         {
             Data = data;
             Batched = batched;
         }
 
-        public double[,,,] Data { get; }
+        public Flat4<double> Data { get; }
 
         public bool Batched { get; }
 
@@ -242,7 +235,7 @@ internal static class NeuralLayers
         return new NeuralVolume(ParseNchw(name, nchw), batched);
     }
 
-    internal static RuntimeValue WriteVolume(double[,,,] data, bool batched)
+    internal static RuntimeValue WriteVolume(Flat4<double> data, bool batched)
     {
         var batch = data.GetLength(0);
         var channels = data.GetLength(1);
@@ -317,7 +310,7 @@ internal static class NeuralLayers
         return RuntimeValue.Float(DenseInstance.AsNumber(left) * DenseInstance.AsNumber(right));
     }
 
-    private static double[,,,] ParseNchw(string name, List<RuntimeValue> batches)
+    private static Flat4<double> ParseNchw(string name, List<RuntimeValue> batches)
     {
         var sample0 = Nested(name, batches[0]);
         var channels = sample0.Count;
@@ -331,7 +324,7 @@ internal static class NeuralLayers
         var width = row0.Count;
         if (width == 0)
             throw new RuntimeException($"{name} tensor must have at least one column");
-        var data = new double[batches.Count, channels, height, width];
+        var data = new Flat4<double>(batches.Count, channels, height, width);
         for (var b = 0; b < batches.Count; b++)
         {
             var sample = Nested(name, batches[b]);

@@ -2411,10 +2411,10 @@
     if (left.length === 0 || right.length === 0 || left.length !== right.length) {
       throw new Error("dot() expects two non-empty numeric vectors of the same length");
     }
+    const leftF = Float64Array.from(left);
+    const rightF = Float64Array.from(right);
     let sum = 0;
-    for (let i = 0; i < left.length; i++) {
-      sum += left[i] * right[i];
-    }
+    for (let i = 0; i < leftF.length; i++) sum += leftF[i] * rightF[i];
     return sum;
   }
 
@@ -2439,19 +2439,7 @@
       if (left[0].length !== right.length) {
         throw new Error("matmul() inner dimensions must match");
       }
-      const out = [];
-      for (let i = 0; i < left.length; i++) {
-        const row = [];
-        for (let j = 0; j < right[0].length; j++) {
-          let sum = 0;
-          for (let k = 0; k < right.length; k++) {
-            sum += left[i][k] * right[k][j];
-          }
-          row.push(sum);
-        }
-        out.push(row);
-      }
-      return out;
+      return neuralGemmRows(left, right, null);
     }
     if (leftIsMatrix) {
       const left = neuralRequireMatrix("matmul", a, "first");
@@ -2910,18 +2898,11 @@
     if (neuralIsMatrix(x)) {
       const batch = neuralRequireMatrix("dense", x, "x");
       if (batch[0].length !== w.length) throw new Error("dense() inner dimensions must match");
-      const pre = [];
+      const pre = neuralGemmRows(batch, w, b);
       const out = [];
-      for (let row = 0; row < batch.length; row++) {
-        const preRow = [];
+      for (let row = 0; row < pre.length; row++) {
         const outRow = [];
-        for (let j = 0; j < b.length; j++) {
-          let sum = b[j];
-          for (let i = 0; i < w.length; i++) sum += batch[row][i] * w[i][j];
-          preRow.push(sum);
-          outRow.push(nnApplyActivation(act, sum));
-        }
-        pre.push(preRow);
+        for (let j = 0; j < pre[row].length; j++) outRow.push(nnApplyActivation(act, pre[row][j]));
         out.push(outRow);
       }
       return markDict({ pre: pre, out: out });
@@ -2929,14 +2910,9 @@
     const vector = neuralRequireVector("dense", x, "x");
     if (vector.length === 0) throw new Error("dense() expects non-empty input");
     if (vector.length !== w.length) throw new Error("dense() inner dimensions must match");
-    const pre = [];
+    const pre = neuralGemmRows([vector], w, b)[0];
     const out = [];
-    for (let j = 0; j < b.length; j++) {
-      let sum = b[j];
-      for (let i = 0; i < w.length; i++) sum += vector[i] * w[i][j];
-      pre.push(sum);
-      out.push(nnApplyActivation(act, sum));
-    }
+    for (let j = 0; j < pre.length; j++) out.push(nnApplyActivation(act, pre[j]));
     return markDict({ pre: pre, out: out });
   }
 
@@ -13075,18 +13051,39 @@
     return matrix;
   }
 
-  function nnLayerMatmul(left, right) {
+  function neuralGemmRows(left, right, bias) {
     const rows = left.length;
     const inner = left[0].length;
     const cols = right[0].length;
-    const result = nnLayerZeros(rows, cols);
-    for (let i = 0; i < rows; i++) {
-      for (let k = 0; k < inner; k++) {
-        const value = left[i][k];
-        for (let j = 0; j < cols; j++) result[i][j] += value * right[k][j];
-      }
+    const packed = new Float64Array(inner * cols);
+    for (let k = 0; k < inner; k++) {
+      const row = right[k];
+      const base = k * cols;
+      for (let j = 0; j < cols; j++) packed[base + j] = row[j];
     }
-    return result;
+    const acc = new Float64Array(cols);
+    const out = [];
+    for (let i = 0; i < rows; i++) {
+      if (bias) {
+        for (let j = 0; j < cols; j++) acc[j] = bias[j];
+      } else {
+        acc.fill(0);
+      }
+      const leftRow = left[i];
+      for (let k = 0; k < inner; k++) {
+        const value = leftRow[k];
+        const base = k * cols;
+        for (let j = 0; j < cols; j++) acc[j] += value * packed[base + j];
+      }
+      const row = [];
+      for (let j = 0; j < cols; j++) row.push(acc[j]);
+      out.push(row);
+    }
+    return out;
+  }
+
+  function nnLayerMatmul(left, right) {
+    return neuralGemmRows(left, right, null);
   }
 
   function nnLayerTranspose(matrix) {

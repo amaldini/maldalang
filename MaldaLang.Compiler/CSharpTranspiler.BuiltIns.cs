@@ -212,6 +212,12 @@ public partial class CSharpTranspiler
 
         switch (name)
         {
+            case "dot":
+                EmitNeuralFast(nameof(MaldaLang.BuiltIns.NeuralFast.Dot), arguments);
+                break;
+            case "matmul":
+                EmitNeuralFast(nameof(MaldaLang.BuiltIns.NeuralFast.MatMul), arguments);
+                break;
             case "print":
                 if (ProfilingEnabled)
                 {
@@ -1131,6 +1137,21 @@ public partial class CSharpTranspiler
         }
     }
 
+    private void EmitNeuralFast(string method, List<Expression> arguments)
+    {
+        _output.Append("MaldaLang.BuiltIns.NeuralFast.");
+        _output.Append(method);
+        _output.Append("(");
+        for (int i = 0; i < arguments.Count; i++)
+        {
+            if (i > 0)
+                _output.Append(", ");
+            TranspileExpression(arguments[i]);
+        }
+
+        _output.Append(")");
+    }
+
     private bool TryTranspileVariantStdLibCall(MemberAccessExpression memberAccess, FunctionCallExpression call)
     {
         if (memberAccess.Object is not IdentifierExpression moduleId)
@@ -1315,6 +1336,21 @@ public partial class CSharpTranspiler
         if (moduleId.Name != StdLibNamespaces.NnModule
             || !StdLibNamespaces.NnMethodNames.Contains(memberAccess.Member))
             return false;
+
+        if (memberAccess.Member is "dense" or "denseBackward" or "relu" or "sigmoid" or "tanh")
+        {
+            _output.Append("MaldaLang.BuiltIns.NeuralFast.Nn(\"");
+            _output.Append(memberAccess.Member);
+            _output.Append("\"");
+            for (int i = 0; i < call.Arguments.Count; i++)
+            {
+                _output.Append(", ");
+                TranspileExpression(call.Arguments[i]);
+            }
+
+            _output.Append(")");
+            return true;
+        }
 
         _output.Append("RuntimeHelpers.UnwrapRuntimeValue(MaldaLang.BuiltIns.NnStdLib.Call(\"");
         _output.Append(memberAccess.Member);
