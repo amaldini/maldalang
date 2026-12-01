@@ -158,18 +158,16 @@ public static class NnStdLib
             var batch = RequireMatrix("dense", args[0], "x");
             if (batch[0].Length != weights.Length)
                 throw new RuntimeException("dense() inner dimensions must match");
-            var pre = new double[batch.Length][];
-            for (var b = 0; b < batch.Length; b++)
-            {
-                pre[b] = new double[bias.Length];
-                for (var j = 0; j < bias.Length; j++)
-                {
-                    var sum = bias[j];
-                    for (var i = 0; i < weights.Length; i++)
-                        sum += batch[b][i] * weights[i][j];
-                    pre[b][j] = sum;
-                }
-            }
+            var flat = new double[batch.Length * bias.Length];
+            NeuralKernels.Gemm(
+                NeuralKernels.PackRows(batch),
+                batch.Length,
+                weights.Length,
+                NeuralKernels.PackRows(weights),
+                bias.Length,
+                flat,
+                bias);
+            var pre = NeuralKernels.UnpackRows(flat, batch.Length, bias.Length);
 
             return Dict(
                 ("pre", ToMatrix(pre)),
@@ -182,13 +180,7 @@ public static class NnStdLib
         if (vector.Length != weights.Length)
             throw new RuntimeException("dense() inner dimensions must match");
         var preRow = new double[bias.Length];
-        for (var j = 0; j < bias.Length; j++)
-        {
-            var sum = bias[j];
-            for (var i = 0; i < weights.Length; i++)
-                sum += vector[i] * weights[i][j];
-            preRow[j] = sum;
-        }
+        NeuralKernels.Gemm(vector, 1, vector.Length, NeuralKernels.PackRows(weights), bias.Length, preRow, bias);
 
         return Dict(
             ("pre", ToVector(preRow)),
@@ -226,18 +218,16 @@ public static class NnStdLib
             if (preValue != null && (pre.Length != upstream.Length || pre[0].Length != upstream[0].Length))
                 throw new RuntimeException("denseBackward() pre shape must match upstream");
             var dZ = ActivateDerivativeMatrix(activation, pre, upstream);
-            var dW = new double[weights.Length][];
+            var batchT = new double[weights.Length * batch.Length];
             for (var i = 0; i < weights.Length; i++)
             {
-                dW[i] = new double[outFeatures];
-                for (var j = 0; j < outFeatures; j++)
-                {
-                    var sum = 0.0;
-                    for (var b = 0; b < batch.Length; b++)
-                        sum += batch[b][i] * dZ[b][j];
-                    dW[i][j] = sum;
-                }
+                for (var b = 0; b < batch.Length; b++)
+                    batchT[i * batch.Length + b] = batch[b][i];
             }
+
+            var dWFlat = new double[weights.Length * outFeatures];
+            NeuralKernels.Gemm(batchT, weights.Length, batch.Length, NeuralKernels.PackRows(dZ), outFeatures, dWFlat, ReadOnlySpan<double>.Empty);
+            var dW = NeuralKernels.UnpackRows(dWFlat, weights.Length, outFeatures);
 
             var dBias = new double[outFeatures];
             for (var j = 0; j < outFeatures; j++)
@@ -248,18 +238,16 @@ public static class NnStdLib
                 dBias[j] = sum;
             }
 
-            var dInput = new double[batch.Length][];
-            for (var b = 0; b < batch.Length; b++)
+            var weightColumns = new double[outFeatures * weights.Length];
+            for (var j = 0; j < outFeatures; j++)
             {
-                dInput[b] = new double[weights.Length];
                 for (var i = 0; i < weights.Length; i++)
-                {
-                    var sum = 0.0;
-                    for (var j = 0; j < outFeatures; j++)
-                        sum += dZ[b][j] * weights[i][j];
-                    dInput[b][i] = sum;
-                }
+                    weightColumns[j * weights.Length + i] = weights[i][j];
             }
+
+            var dInputFlat = new double[batch.Length * weights.Length];
+            NeuralKernels.Gemm(NeuralKernels.PackRows(dZ), batch.Length, outFeatures, weightColumns, weights.Length, dInputFlat, ReadOnlySpan<double>.Empty);
+            var dInput = NeuralKernels.UnpackRows(dInputFlat, batch.Length, weights.Length);
 
             return Dict(
                 ("dInput", ToMatrix(dInput)),
@@ -287,14 +275,15 @@ public static class NnStdLib
                 dWRow[i][j] = vector[i] * dZRow[j];
         }
 
-        var dInputRow = new double[weights.Length];
-        for (var i = 0; i < weights.Length; i++)
+        var weightT = new double[outFeatures * weights.Length];
+        for (var j = 0; j < outFeatures; j++)
         {
-            var sum = 0.0;
-            for (var j = 0; j < outFeatures; j++)
-                sum += dZRow[j] * weights[i][j];
-            dInputRow[i] = sum;
+            for (var i = 0; i < weights.Length; i++)
+                weightT[j * weights.Length + i] = weights[i][j];
         }
+
+        var dInputRow = new double[weights.Length];
+        NeuralKernels.Gemm(dZRow, 1, outFeatures, weightT, weights.Length, dInputRow, ReadOnlySpan<double>.Empty);
 
         return Dict(
             ("dInput", ToVector(dInputRow)),
@@ -447,6 +436,13 @@ public static class NnStdLib
         for (var i = 0; i < upstream.Length; i++)
             result[i] = ActivateDerivativeVector(activation, pre[i], upstream[i]);
         return result;
+    }
+
+    internal static void MapActivation(string activation, ReadOnlySpan<double> pre, Span<double> dest, bool derivative)
+    {
+        var name = activation == "linear" ? null : activation;
+        for (var i = 0; i < pre.Length; i++)
+            dest[i] = derivative ? ApplyDerivative(name, pre[i]) : ApplyActivation(name, pre[i]);
     }
 
     private static double ApplyActivation(string? activation, double x) =>

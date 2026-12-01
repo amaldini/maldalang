@@ -21,10 +21,7 @@ internal static class MathNeural
             throw new RuntimeException("dot() expects two non-empty numeric vectors of the same length");
         if (a.Count != b.Count)
             throw new RuntimeException("dot() expects two non-empty numeric vectors of the same length");
-        var sum = 0.0;
-        for (var i = 0; i < a.Count; i++)
-            sum += a[i] * b[i];
-        return RuntimeValue.Float(sum);
+        return RuntimeValue.Float(NeuralKernels.Dot(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(a), System.Runtime.InteropServices.CollectionsMarshal.AsSpan(b)));
     }
 
     public static RuntimeValue MatMul(List<RuntimeValue> args)
@@ -48,20 +45,11 @@ internal static class MathNeural
             var rows = a.Count;
             var inner = b.Count;
             var cols = b[0].Count;
-            var outRows = new List<RuntimeValue>(rows);
-            for (var i = 0; i < rows; i++)
-            {
-                var row = new List<RuntimeValue>(cols);
-                for (var j = 0; j < cols; j++)
-                {
-                    var sum = 0.0;
-                    for (var k = 0; k < inner; k++)
-                        sum += a[i][k] * b[k][j];
-                    row.Add(RuntimeValue.Float(sum));
-                }
-                outRows.Add(RuntimeValue.Array(row));
-            }
-            return RuntimeValue.Array(outRows);
+            var left = NeuralKernels.Pack(a);
+            var right = NeuralKernels.Pack(b);
+            var product = new double[rows * cols];
+            NeuralKernels.Gemm(left, rows, inner, right, cols, product, ReadOnlySpan<double>.Empty);
+            return ToMatrixValue(NeuralKernels.UnpackRows(product, rows, cols));
         }
 
         if (leftIsMatrix)
@@ -72,15 +60,12 @@ internal static class MathNeural
                 throw new RuntimeException("matmul() expects non-empty matrices");
             if (a[0].Count != x.Count)
                 throw new RuntimeException("matmul() inner dimensions must match");
-            var result = new List<RuntimeValue>(a.Count);
-            for (var i = 0; i < a.Count; i++)
-            {
-                var sum = 0.0;
-                for (var k = 0; k < x.Count; k++)
-                    sum += a[i][k] * x[k];
-                result.Add(RuntimeValue.Float(sum));
-            }
-            return RuntimeValue.Array(result);
+            var rows = a.Count;
+            var left = NeuralKernels.Pack(a);
+            var right = x.ToArray();
+            var product = new double[rows];
+            NeuralKernels.Gemm(left, rows, right.Length, right, 1, product, ReadOnlySpan<double>.Empty);
+            return ToVectorValue(product);
         }
 
         var v = RequireVector("matmul", args[0], "first");
@@ -90,15 +75,10 @@ internal static class MathNeural
         if (v.Count != m.Count)
             throw new RuntimeException("matmul() inner dimensions must match");
         var colsOut = m[0].Count;
-        var rowOut = new List<RuntimeValue>(colsOut);
-        for (var j = 0; j < colsOut; j++)
-        {
-            var sum = 0.0;
-            for (var k = 0; k < v.Count; k++)
-                sum += v[k] * m[k][j];
-            rowOut.Add(RuntimeValue.Float(sum));
-        }
-        return RuntimeValue.Array(rowOut);
+        var packed = NeuralKernels.Pack(m);
+        var wide = new double[colsOut];
+        NeuralKernels.Gemm(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(v), 1, v.Count, packed, colsOut, wide, ReadOnlySpan<double>.Empty);
+        return ToVectorValue(wide);
     }
 
     public static RuntimeValue Transpose(List<RuntimeValue> args)
@@ -184,6 +164,22 @@ internal static class MathNeural
             sum += d * d;
         }
         return RuntimeValue.Float(sum / pred.Count);
+    }
+
+    private static RuntimeValue ToVectorValue(double[] values)
+    {
+        var row = new List<RuntimeValue>(values.Length);
+        foreach (var value in values)
+            row.Add(RuntimeValue.Float(value));
+        return RuntimeValue.Array(row);
+    }
+
+    private static RuntimeValue ToMatrixValue(double[][] rows)
+    {
+        var list = new List<RuntimeValue>(rows.Length);
+        foreach (var row in rows)
+            list.Add(ToVectorValue(row));
+        return RuntimeValue.Array(list);
     }
 
     private static double SigmoidScalar(double x)

@@ -1,6 +1,6 @@
 # MALDA neural-nets kit
 
-**Status:** N0–N4 and N6–N19 landed; N5 partial; N20–N21 planned  
+**Status:** N0–N4 and N6–N20 landed; N5 partial; N21 planned  
 **Created:** 2026-09-20  
 **Audience:** maintainers extending `math.*`, `nn.*`, and the offline AI_Theory track after Final 1.0
 
@@ -74,7 +74,7 @@ that share an input. They are not a module zoo and not a tape.
 | 17 | **N17** Batched pipeline & `fit` polish | Landed | End-to-end mini-batching (`NCHW -> Flatten -> Dense`), 2D `nn.mse`, and optional deterministic shuffle / batching on `Sequential.fit` |
 | 18 | **N18** Expose gradients (`grads()`) | Landed | `grads()` mirrors `state()`. User-written Momentum, Adam, weight decay, and gradient clipping read that tree. No optimizer builtin |
 | 19 | **N19** Layer ergonomics | Landed | Generic N-D `Dropout(p)`, projected `SelfAttention(dim, scale?)` for variable-length sequences, and clearer init/documentation |
-| 20 | **N20** Runtime performance & SIMD | Planned | Native flat `double[]` storage, zero-alloc RNG in dropout, direct activation kernels, cache-friendly/SIMD `matmul`/`dot`/`dense`, and lighter C# transpile dispatch |
+| 20 | **N20** Runtime performance & SIMD | Landed | Flat `double[]` spatial storage, cached conv weights, direct dropout RNG and activation kernels, `i,k,j` SIMD `dot`/`matmul`/`dense`, `Float64Array` in JS, and a C# transpile path that skips `RuntimeValue` wrapping |
 | 21 | **N21** `OnnxModel` hardening | Planned | Recursive N-D tensor read/pack (3D/4D), separate `int32` vs `int64` tensors, `double`/`bool` support, and explicit `close()` to release `InferenceSession` |
 
 ```text
@@ -116,7 +116,7 @@ N17 NCHW -> Flatten -> Dense batching     (landed)
 N18 layer.grads() mirroring state()       (landed)
     adam_grads.malda — user-land Adam + clip
 N19 N-D Dropout + projected SelfAttention (landed)
-N20 flat buffers, zero-alloc RNG, SIMD    (planned)
+N20 flat buffers, zero-alloc RNG, SIMD    (landed)
 N21 OnnxModel N-D tensors, int32, close() (planned)
 ```
 
@@ -365,14 +365,15 @@ Seeded defaults are unchanged. A bias, when the layer has one, is drawn from the
 
 ---
 
-## N20 — Runtime performance & SIMD (planned)
+## N20 — Runtime performance & SIMD
 
-Speed up training across interpreter, C# transpile, and JS without changing semantics or seeded outputs:
+The numbers and the seeded draws stay the same. Each output cell of a product still adds along the inner index from 0, so a vectorized `i, k, j` loop matches the old scalar loop.
 
-- **Flat native buffers:** replace `double[,,,]` in spatial layers with flat `double[]` storage and avoid re-parsing `RuntimeValue` weight trees on every `forward` / `backward` pass (synchronizing cleanly on mutations and `load()`).
-- **Zero-alloc inner loops:** draw dropout masks directly from the shared seeded RNG instead of allocating `List<RuntimeValue>` per pixel; call scalar/array activation kernels directly in `Rnn` and `Activation` without `RuntimeValue` roundtrips.
-- **Cache-friendly & SIMD math:** switch `MathNeural.MatMul` loop order from `i, j, k` to `i, k, j` and use .NET 8 `TensorPrimitives` / `Vector<double>` in `dot`, `matmul`, and `nn.dense` / `denseBackward`.
-- **JS & C# transpile fast paths:** use `Float64Array` internally in hot JS layer loops and reduce `RuntimeHelpers.Wrap`/`UnwrapRuntimeValue` overhead in transpiled C# neural calls.
+Spatial maps (`Conv2D`, pooling, `BatchNorm2D`, `Dropout2D`, the global pools) keep their values in one `Flat4<T>` / `Flat2<T>` array instead of a rank-4 CLR array. `Conv2D` keeps a flat copy of the kernel and the `RuntimeValue` leaves that produced it. A later `forward` reuses that copy while every leaf is the same object. `sgd` writes the new cells into the copy. A program that replaces a weight, or `load()`, changes a leaf, and the next pass reads the tree again.
+
+`Dropout` and `Dropout2D` draw each mask element with `NextUnitRandom()`, one `NextDouble` and no argument list. That is `randomFloat(0, 1)`. `Rnn` and `Activation` call `NnStdLib.MapActivation` on the `double[]` they already hold.
+
+`math.dot`, `math.matmul`, and `nn.dense` / `denseBackward` multiply with `Vector<double>` and then add in inner-index order. JavaScript packs the same products into a `Float64Array` and adds in that order. A transpiled `math.dot`, `math.matmul`, `nn.dense`, `nn.denseBackward`, `nn.relu`, `nn.sigmoid`, or `nn.tanh` calls `NeuralFast` on the values the expression already produced, and returns a `double`, a `List<object>`, or a dictionary.
 
 ---
 
