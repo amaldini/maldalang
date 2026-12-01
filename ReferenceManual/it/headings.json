@@ -1333,6 +1333,12 @@
   },
   {
     "file": "14-neural-nets.html",
+    "level": 3,
+    "id": "grads",
+    "title": "14.10.4 Leggere i gradienti"
+  },
+  {
+    "file": "14-neural-nets.html",
     "level": 2,
     "id": "other-layers",
     "title": "14.11 Altri layer"
