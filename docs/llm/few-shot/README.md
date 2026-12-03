@@ -54,6 +54,7 @@ After generating a snippet, diagnose with `malda check path.malda --json` before
 | `46_policy_deny.malda` | `policy { shell: deny }` (declaration; consume would throw) |
 | `47_stream_for_await.malda` | `for await` + `stream("…")` |
 | `48_trace_journal.malda` | `evalPrompt` + `cap.dirList` / `cap.list` + `trace.journal()` |
+| `49_inference_harness.malda` | open-weight author, closed `review` verdict, one escalation (offline) |
 
 Also useful from the main tree:
 

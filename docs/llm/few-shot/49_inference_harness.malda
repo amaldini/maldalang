@@ -1,0 +1,69 @@
+// Open-weight author, closed-model verdict, one escalation when the open draft fails.
+// Clients stay null (no model download). Full golden: Examples/Agents/inference_harness.malda
+schema Patch { path: string; summary: string; }
+type Stakes = Low | High;
+
+function tierFor(stakes) {
+    if (stakes == "High") return "closed";
+    return "open";
+}
+
+function stakesName(variant) {
+    match variant {
+        case Low(): return "Low";
+        case High(): return "High";
+    }
+}
+
+function quotePullRequest(stakes, openOk) {
+    var closed = 0;
+    var escalations = 0;
+    var tier = tierFor(stakes);
+    if (tier == "open" && openOk == false) {
+        escalations = 1;
+        tier = "closed";
+    }
+    if (tier == "closed") closed = closed + 3;
+    closed = closed + 3;
+    return { closed: closed, escalations: escalations };
+}
+
+@budget(tokens: 8000, cost: 0.05)
+prompt classify(task) -> Stakes {
+    user: "{task}";
+}
+
+@budget(tokens: 8000, cost: 0.05)
+prompt draft(task) -> Patch {
+    user: "{task}";
+}
+
+var openClient = null;
+var closedClient = null;
+var team = agents.team(
+    [
+        { name: "Coder", role: "programmer", instructions: "Smallest correct diff.", client: openClient },
+        { name: "Supervisor", role: "reviewer", instructions: "Reject what you would not merge.", client: closedClient }
+    ],
+    graph directed {
+        nodes: ["Coder", "Supervisor"],
+        edges: [
+            { from: "Coder", to: "Supervisor", rel: "review", contract: "Patch" },
+            { from: "Supervisor", to: "Coder", rel: "reject", contract: "Patch" }
+        ]
+    }
+);
+
+var low = evalPrompt(classify("rename a helper"), dict { "tag": "Low" });
+io.print(tierFor(stakesName(low.data)));
+var lowQuote = quotePullRequest("Low", true);
+io.print(lowQuote.closed);
+io.print(lowQuote.escalations);
+
+var bad = evalPrompt(draft("rename a helper"), dict { "path": 1, "summary": "nope" });
+var escalated = quotePullRequest("Low", bad.ok);
+io.print(escalated.escalations);
+io.print(escalated.closed);
+
+var hop = team.review("Coder", "Supervisor", { path: "a.malda", summary: "rename" });
+io.print(hop.approved);

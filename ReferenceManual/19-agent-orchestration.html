@@ -1264,8 +1264,12 @@ print(badOut.skipped[0]);</code></pre>
             <li><code>Examples/Agents/agent_team_plan_verdict.malda</code> — <code>approved</code> vs <code>reject</code> branching</li>
             <li><code>Examples/Agents/agent_team_consult.malda</code> — typed <code>consult</code></li>
             <li><code>Examples/Agents/agent_team_plan_out.malda</code> — <code>step.out</code> + <code>fixture</code></li>
+            <li><code>Examples/Agents/inference_harness.malda</code> — open-weight author, closed verdict, one escalation</li>
         </ul>
-        <p>Few-shots for agents: <code>docs/llm/few-shot/34_agents_team.malda</code> through <code>41_agents_plan_out.malda</code>. Static team topology (literal graphs / plans) is also reported as <code>malda-agents</code> by <code>malda check</code> — see <a href="24-agentic-runs.html">24.10</a>.</p>
+        <p>Few-shots for agents: <code>docs/llm/few-shot/34_agents_team.malda</code> through <code>41_agents_plan_out.malda</code>, plus <code>49_inference_harness.malda</code>. Static team topology (literal graphs / plans) is also reported as <code>malda-agents</code> by <code>malda check</code> — see <a href="24-agentic-runs.html">24.10</a>.</p>
+        <h3 id="inference-harness">19.17.9 Inference harness</h3>
+        <p>A coding harness keeps model ids on the clients and the routing policy in ordinary functions. <code>tierFor</code> sends the common draft to the open-weight client. The closed client writes a short verdict on a <code>review</code> edge, and it rewrites the draft when the task is high-stakes or the open draft fails <code>validate</code>. One escalation, then stop. <code>@budget(cost:)</code> caps a live turn. With <code>think: false</code> and fixtures, a ledger of declared tier prices (open <code>0</code>, closed a constant) stands in for <code>usage.cost</code>.</p>
+        <p>Offline golden: <code>Examples/Agents/inference_harness.malda</code>. Few-shot: <code>docs/llm/few-shot/49_inference_harness.malda</code>. On a live run, assign <code>LlamaCppClient</code> (or any OpenAI-compatible server you host) to the open client and <code>OpenRouterClient</code> or <code>LLMClient</code> to the closed client. The prompts, the team graph, and the ledger stay the same when those clients are swapped. Keep <code>await prompt</code> out of a workflow body; a durable pipeline runs the model inside a memoized <code>step</code> (see <code>Examples/Workflows/runprogram_in_step.malda</code>).</p>
         <div class="see-also">
             <h3>See Also</h3>
             <ul>

@@ -1265,8 +1265,12 @@ print(badOut.skipped[0]);</code></pre>
             <li><code>Examples/Agents/agent_team_plan_verdict.malda</code> — diramazione <code>approved</code> vs <code>reject</code></li>
             <li><code>Examples/Agents/agent_team_consult.malda</code> — <code>consult</code> tipizzato</li>
             <li><code>Examples/Agents/agent_team_plan_out.malda</code> — <code>step.out</code> + <code>fixture</code></li>
+            <li><code>Examples/Agents/inference_harness.malda</code> — autore open-weight, verdetto chiuso, una escalation</li>
         </ul>
-        <p>Few-shot per gli agenti: <code>docs/llm/few-shot/34_agents_team.malda</code> fino a <code>41_agents_plan_out.malda</code>. La topologia statica del team (grafi / plan letterali) è anche segnalata come <code>malda-agents</code> da <code>malda check</code> — vedi <a href="24-agentic-runs.html">24.10</a>.</p>
+        <p>Few-shot per gli agenti: <code>docs/llm/few-shot/34_agents_team.malda</code> fino a <code>41_agents_plan_out.malda</code>, più <code>49_inference_harness.malda</code>. La topologia statica del team (grafi / plan letterali) è anche segnalata come <code>malda-agents</code> da <code>malda check</code> — vedi <a href="24-agentic-runs.html">24.10</a>.</p>
+        <h3 id="inference-harness">19.17.9 Harness di inferenza</h3>
+        <p>Un harness di coding tiene gli id dei modelli sui client e la politica di instradamento in funzioni ordinarie. <code>tierFor</code> manda la bozza comune al client open-weight. Il client chiuso scrive un verdetto breve su un arco <code>review</code>, e riscrive la bozza quando la posta in gioco è alta o la bozza open fallisce <code>validate</code>. Una escalation, poi stop. <code>@budget(cost:)</code> limita un turno live. Con <code>think: false</code> e le fixture, un registro di prezzi dichiarati per tier (open <code>0</code>, closed una costante) sostituisce <code>usage.cost</code>.</p>
+        <p>Golden offline: <code>Examples/Agents/inference_harness.malda</code>. Few-shot: <code>docs/llm/few-shot/49_inference_harness.malda</code>. In un'esecuzione live assegna <code>LlamaCppClient</code> (o un server compatibile OpenAI che ospiti tu) al client open e <code>OpenRouterClient</code> o <code>LLMClient</code> al client closed. Prompt, grafo del team e registro restano gli stessi quando quei client vengono scambiati. Tieni <code>await prompt</code> fuori dal corpo di un workflow; una pipeline durevole esegue il modello dentro uno <code>step</code> memoizzato (vedi <code>Examples/Workflows/runprogram_in_step.malda</code>).</p>
         <div class="see-also">
             <h3>Vedi anche</h3>
             <ul>

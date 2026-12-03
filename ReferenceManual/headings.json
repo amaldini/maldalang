@@ -1861,6 +1861,12 @@
   },
   {
     "file": "19-agent-orchestration.html",
+    "level": 3,
+    "id": "inference-harness",
+    "title": "19.17.9 Inference harness"
+  },
+  {
+    "file": "19-agent-orchestration.html",
     "level": 2,
     "id": "using-agents-with-actors",
     "title": "19.18 Using Agents with Actors"
