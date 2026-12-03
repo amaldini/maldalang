@@ -98,7 +98,7 @@ internal static class MemoryReflectService
         throw new InvalidOperationException("LLM reflect response did not contain text content.");
     }
     
-    private static List<ReflectedFact> ParseFactsJson(string text)
+    internal static List<ReflectedFact> ParseFactsJson(string text)
     {
         var json = ExtractJsonObject(text);
         using var doc = JsonDocument.Parse(json);

@@ -506,6 +506,129 @@ public partial class GraphMemoryInstance
         return RuntimeValue.Integer(removed);
     }
 
+    /// <summary>
+    /// One durable fact per category, such as the user's name. A later statement
+    /// replaces the previous fact in the same scope instead of stacking copies.
+    /// </summary>
+    internal void ReplaceCategoryFact(string category, string fact, string? scope, string type = "semantic")
+    {
+        ForgetCategory(category, scope);
+        EnsureInitialized();
+
+        var metadata = new JsonObject();
+        metadata.Set("type", RuntimeValue.String(string.IsNullOrWhiteSpace(type) ? "semantic" : type));
+        metadata.Set("source", RuntimeValue.String("user"));
+        metadata.Set("category", RuntimeValue.String(category));
+        if (!string.IsNullOrWhiteSpace(scope))
+            metadata.Set("scope", RuntimeValue.String(scope));
+        CallRemember(new List<RuntimeValue>
+        {
+            RuntimeValue.String(fact),
+            RuntimeValue.Object(metadata)
+        });
+    }
+
+    internal string? FindCategoryFact(string category, string? scope)
+    {
+        string? bestFact = null;
+        var bestStamp = "";
+        foreach (var kvp in _nodeMetadata)
+        {
+            if (kvp.Value.Type != ValueType.Object || kvp.Value.AsObject() is not JsonObject nodeObj)
+                continue;
+            if (!CategoryFactMatches(kvp.Value, category, scope))
+                continue;
+            var fact = nodeObj.Get("fact", null);
+            if (fact == null || fact.Type != ValueType.String || string.IsNullOrWhiteSpace(fact.AsString()))
+                continue;
+            var stampVal = nodeObj.Get("timestamp", null);
+            var stamp = stampVal != null && stampVal.Type == ValueType.String ? stampVal.AsString() : "";
+            if (bestFact != null && string.CompareOrdinal(stamp, bestStamp) <= 0)
+                continue;
+            bestFact = fact.AsString();
+            bestStamp = stamp;
+        }
+        return bestFact;
+    }
+
+    internal int ForgetCategory(string category, string? scope)
+    {
+        var toRemove = new List<string>();
+        foreach (var kvp in _nodeMetadata)
+        {
+            if (!CategoryFactMatches(kvp.Value, category, scope))
+                continue;
+            toRemove.Add(kvp.Key);
+        }
+        var removed = 0;
+        foreach (var nodeId in toRemove)
+        {
+            if (RemoveNodeById(nodeId))
+                removed++;
+        }
+        return removed;
+    }
+
+    internal List<string> ListSemanticFacts(string? scope, int max)
+    {
+        var found = new List<(string Stamp, string Fact)>();
+        foreach (var kvp in _nodeMetadata)
+        {
+            if (kvp.Value.Type != ValueType.Object || kvp.Value.AsObject() is not JsonObject nodeObj)
+                continue;
+            var typeVal = nodeObj.Get("type", null);
+            if (typeVal == null || typeVal.Type != ValueType.String
+                || !string.Equals(typeVal.AsString(), "semantic", StringComparison.OrdinalIgnoreCase))
+                continue;
+            var nodeScope = GetNodeScope(nodeObj);
+            var wanted = string.IsNullOrWhiteSpace(scope) ? "global" : scope;
+            if (!string.Equals(nodeScope, wanted, StringComparison.OrdinalIgnoreCase))
+                continue;
+            var fact = nodeObj.Get("fact", null);
+            if (fact == null || fact.Type != ValueType.String || string.IsNullOrWhiteSpace(fact.AsString()))
+                continue;
+            var stampVal = nodeObj.Get("timestamp", null);
+            var stamp = stampVal != null && stampVal.Type == ValueType.String ? stampVal.AsString() : "";
+            found.Add((stamp, fact.AsString().Trim()));
+        }
+        return found
+            .OrderByDescending(item => item.Stamp, StringComparer.Ordinal)
+            .Take(Math.Max(0, max))
+            .Select(item => item.Fact)
+            .ToList();
+    }
+
+    internal bool HasSimilarSemanticFact(string fact, string? scope)
+    {
+        if (string.IsNullOrWhiteSpace(fact))
+            return false;
+        foreach (var known in ListSemanticFacts(scope, 200))
+        {
+            if (string.Equals(known, fact, StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (known.Length >= 12 && fact.Length >= 12
+                && (known.Contains(fact, StringComparison.OrdinalIgnoreCase)
+                    || fact.Contains(known, StringComparison.OrdinalIgnoreCase)))
+                return true;
+            if (ComputeLexicalScore(fact, known) >= 0.5)
+                return true;
+        }
+        return false;
+    }
+
+    private static bool CategoryFactMatches(RuntimeValue nodeValue, string category, string? scope)
+    {
+        if (nodeValue.Type != ValueType.Object || nodeValue.AsObject() is not JsonObject nodeObj)
+            return false;
+        var categoryVal = nodeObj.Get("category", null);
+        if (categoryVal == null || categoryVal.Type != ValueType.String
+            || !string.Equals(categoryVal.AsString(), category, StringComparison.OrdinalIgnoreCase))
+            return false;
+        var nodeScope = GetNodeScope(nodeObj);
+        var wanted = string.IsNullOrWhiteSpace(scope) ? "global" : scope;
+        return string.Equals(nodeScope, wanted, StringComparison.OrdinalIgnoreCase);
+    }
+
     private RuntimeValue CallForgetByTag(List<RuntimeValue> args)
     {
         if (args.Count < 1 || args[0].Type != ValueType.String)

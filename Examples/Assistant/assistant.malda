@@ -283,7 +283,7 @@ if (client == null) {
             true
         );
     } else {
-        agent = new Agent("Assistant", "personal assistant", "You are a helpful personal assistant. Saved facts are not in this prompt. Call recall_memory only when the user refers to something from earlier. Call remember_memory only to keep one short fact. Do not call them for greetings or questions that stand alone. Skills are not loaded until you call activate_skill.", client);
+        agent = new Agent("Assistant", "personal assistant", "You are a helpful personal assistant. Saved facts are not in this prompt. Call recall_memory when a question depends on something the user said earlier. Call remember_memory only to keep one short fact during the chat. Do not call them for greetings or questions that stand alone. A stated name is saved immediately. Other facts the user tells you are summarized at the end of the session. If a looked-up fact answers the question, use it. Skills are not loaded until you call activate_skill.", client);
         if (config != null && config.tools != null && config.tools.web != null && config.tools.web.search != null && config.tools.web.search.apiKey != null && config.tools.web.search.apiKey != "") {
             agent.addTool(createWebSearchTool());
         } else if (io.getEnv("BRAVE_SEARCH_API_KEY") != null && io.getEnv("BRAVE_SEARCH_API_KEY") != "") {
@@ -396,10 +396,24 @@ if (client == null) {
             }
         }
     }
+    function flushToldFacts() {
+        if (agentKind == "dev" || agentKind == "malda") {
+            return;
+        }
+        var saved = agent.saveSessionFacts();
+        if (saved >= 0) {
+            memory.save(memoryPath, buildMemorySaveOpts(config));
+            if (saved > 0) {
+                io.print("Memorizzati " + string(saved) + " fatti.");
+            }
+        }
+    }
+    flushToldFacts();
     var oneShot = io.getEnv("MALDA_AGENT_MESSAGE");
     if (oneShot != null && oneShot != "") {
         var r = agent.think(oneShot);
         io.print(r.content);
+        flushToldFacts();
         maintainMemory(memory, activeMemoryScope, config);
         memory.save(memoryPath, buildMemorySaveOpts(config));
         scheduleDeferredReflect(memory, activeMemoryScope, config, memoryPath);
@@ -407,6 +421,7 @@ if (client == null) {
         while (true) {
             var msg = io.input("You: ");
             if (msg == null || msg == "" || msg == "exit" || msg == "quit") {
+                flushToldFacts();
                 break;
             }
             var turnScope = refreshMemoryScopeForTurn();

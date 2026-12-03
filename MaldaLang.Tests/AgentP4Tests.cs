@@ -382,6 +382,103 @@ print(recent.length >= 1);
     }
 
     [Fact]
+    public void StatedName_IsSavedAndFoundAfterReload()
+    {
+        Assert.Null(AgentInstance.TryExtractStatedName("ciao come stai?"));
+        Assert.Null(AgentInstance.TryExtractStatedName("come mi chiamo?"));
+        Assert.Equal("Andrea", AgentInstance.TryExtractStatedName("mi chiamo Andrea"));
+        Assert.Equal("Andrea Maldini", AgentInstance.TryExtractStatedName("mi chiamo Andrea Maldini e ho finito"));
+        Assert.Equal("Andrea", AgentInstance.TryExtractStatedName("il mio nome è Andrea"));
+        Assert.Equal("Sam", AgentInstance.TryExtractStatedName("my name is Sam, thanks"));
+
+        var interpreter = new Interpreter.Interpreter();
+        var memory = new GraphMemoryInstance();
+        memory.SetInterpreter(interpreter);
+        memory.CallMethod("initialize", new List<RuntimeValue>(), interpreter);
+        var agent = new AgentInstance();
+        agent.SetInterpreter(interpreter);
+        agent.CallMethod("useMemory", new List<RuntimeValue> { RuntimeValue.Object(memory) });
+
+        agent.CaptureStatedName("ciao, mi chiamo Andrea");
+        Assert.Equal("The user's name is Andrea.", agent.LookupUserNameFact("come mi chiamo?"));
+        Assert.Null(agent.LookupUserNameFact("ciao come stai?"));
+
+        agent.CaptureStatedName("my name is Bianca");
+        Assert.Equal("The user's name is Bianca.", agent.LookupUserNameFact("what is my name?"));
+        Assert.DoesNotContain("Andrea", agent.LookupUserNameFact("il mio nome") ?? "");
+
+        var tempDir = CreateTempDirectory("malda_name_");
+        var basePath = Path.Combine(tempDir, "assistant");
+        try
+        {
+            memory.CallMethod("save", new List<RuntimeValue> { RuntimeValue.String(basePath) }, interpreter);
+            var reloaded = new GraphMemoryInstance();
+            reloaded.SetInterpreter(interpreter);
+            reloaded.CallMethod("initialize", new List<RuntimeValue>(), interpreter);
+            reloaded.CallMethod("load", new List<RuntimeValue> { RuntimeValue.String(basePath) }, interpreter);
+            var again = new AgentInstance();
+            again.SetInterpreter(interpreter);
+            again.CallMethod("useMemory", new List<RuntimeValue> { RuntimeValue.Object(reloaded) });
+            Assert.Equal("The user's name is Bianca.", again.LookupUserNameFact("come mi chiamo?"));
+        }
+        finally
+        {
+            SafeDeleteDirectory(tempDir);
+        }
+    }
+
+    [Fact]
+    public void SaveSessionFacts_StoresNewStatementsAndSkipsKnownOnes()
+    {
+        Assert.True(AgentInstance.IsSessionSmallTalk("ciao come stai?"));
+        Assert.False(AgentInstance.SessionLineStatesFact("che ore sono?"));
+        Assert.True(AgentInstance.SessionLineStatesFact("abito a Milano"));
+        var parsed = AgentInstance.ParseSessionFacts("{\"facts\":[{\"fact\":\"The user lives in Milan.\",\"confidence\":0.9}]}");
+        Assert.Equal("The user lives in Milan.", Assert.Single(parsed));
+        Assert.Empty(AgentInstance.ParseSessionFacts("{\"facts\":[]}"));
+
+        var interpreter = new Interpreter.Interpreter();
+        var memory = new GraphMemoryInstance();
+        memory.SetInterpreter(interpreter);
+        memory.CallMethod("initialize", new List<RuntimeValue>(), interpreter);
+        var agent = new AgentInstance();
+        agent.SetInterpreter(interpreter);
+        agent.CallMethod("useMemory", new List<RuntimeValue> { RuntimeValue.Object(memory) });
+
+        agent.NoteSessionLine("ciao");
+        agent.NoteSessionLine("che ore sono?");
+        Assert.Equal(0, agent.SaveSessionFacts(new List<string> { "ignored" }));
+
+        agent.NoteSessionLine("abito a Milano e lavoro da casa");
+        Assert.Equal(1, agent.SaveSessionFacts(new List<string> { "The user lives in Milan and works from home." }));
+        agent.NoteSessionLine("abito a Milano e lavoro da casa");
+        Assert.Equal(0, agent.SaveSessionFacts(new List<string> { "The user lives in Milan and works from home." }));
+        Assert.Equal(-1, agent.SaveSessionFacts(null));
+
+        agent.NoteSessionLine("il mio colore preferito e' il verde");
+        var tempDir = CreateTempDirectory("malda_session_");
+        var basePath = Path.Combine(tempDir, "assistant");
+        try
+        {
+            memory.CallMethod("save", new List<RuntimeValue> { RuntimeValue.String(basePath) }, interpreter);
+            var reloaded = new GraphMemoryInstance();
+            reloaded.SetInterpreter(interpreter);
+            reloaded.CallMethod("initialize", new List<RuntimeValue>(), interpreter);
+            reloaded.CallMethod("load", new List<RuntimeValue> { RuntimeValue.String(basePath) }, interpreter);
+            var again = new AgentInstance();
+            again.SetInterpreter(interpreter);
+            again.CallMethod("useMemory", new List<RuntimeValue> { RuntimeValue.Object(reloaded) });
+            Assert.Equal(1, again.SaveSessionFacts(new List<string> { "The user's favorite color is green." }));
+            Assert.Null(reloaded.FindCategoryFact(AgentInstance.SessionPendingCategory, null));
+            Assert.Contains("green", reloaded.FindCategoryFact("told-by-user", null));
+        }
+        finally
+        {
+            SafeDeleteDirectory(tempDir);
+        }
+    }
+
+    [Fact]
     public void ListSkills_ReadsDescriptionWithoutLoading()
     {
         var dir = CreateTempDirectory("malda_skills_");

@@ -39,6 +39,7 @@ public class AgentInstance : ObjectInstance
     public string? TraceFilePath { get; private set; }
     
     private ConversationInstance? _conversation;
+    private ObjectInstance? _completeClient;
     private List<ToolInstance> _tools = new();
     protected GraphMemoryInstance? _memory;
     protected Interpreter? _interpreter;
@@ -48,6 +49,7 @@ public class AgentInstance : ObjectInstance
     private bool _memoryToolsAdded;
     private bool _skillToolsAdded;
     private readonly HashSet<string> _activatedSkills = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<string> _sessionLines = new();
     private string? _memoryScope;
     private string? _memoryScopeParent;
     private List<string>? _memoryScopeHierarchy;
@@ -78,7 +80,7 @@ public class AgentInstance : ObjectInstance
         if (name == "think" || name == "addTool" || name == "getConversation" || name == "reset" ||
             name == "addToolByName" || name == "addAllTools" || name == "getAvailableTools" || name == "addSubAgent" ||
             name == "enableMemory" || name == "useMemory" || name == "getMemory" || name == "saveMemory" || name == "remember" ||
-            name == "setAutoRememberOnThink" || name == "setInjectMemoryOnThink" || name == "setMemoryScope" || name == "setMemoryScopeParent" || name == "setMemoryScopeHierarchy" || name == "setMemoryRerank" || name == "addMemoryProgressTools" || name == "addMemoryTools" || name == "addSkillTools" ||
+            name == "setAutoRememberOnThink" || name == "setInjectMemoryOnThink" || name == "setMemoryScope" || name == "setMemoryScopeParent" || name == "setMemoryScopeHierarchy" || name == "setMemoryRerank" || name == "addMemoryProgressTools" || name == "addMemoryTools" || name == "addSkillTools" || name == "saveSessionFacts" ||
             name == "setContextTrimHandoff" || name == "getEstimatedContextTokens" || name == "enableTracing")
         {
             var wrapper = new FunctionValue(null, null, false, null);
@@ -103,6 +105,12 @@ public class AgentInstance : ObjectInstance
         Instructions = instructions;
         
         var systemPrompt = $"You are {name}, a {role}.\n\n{instructions}";
+        if (client != null)
+            _completeClient = client;
+        else if (llamaClient != null)
+            _completeClient = llamaClient;
+        else
+            _completeClient = bridgeClient;
         _conversation = new ConversationInstance();
         _conversation.Initialize(client, llamaClient, bridgeClient, systemPrompt, inputProvider);
         
@@ -243,6 +251,16 @@ public class AgentInstance : ObjectInstance
         // Remember the raw user text. Memory injection appends prior facts, and those
         // facts must not be stored again or each turn nests the previous prompt.
         var userText = prompt;
+        try
+        {
+            CaptureStatedName(userText);
+            if (_memoryToolsAdded && !_autoRememberOnThink)
+                NoteSessionLine(userText);
+        }
+        catch
+        {
+            // A failed save must not block the turn.
+        }
         
         // Report think() call to dashboard (non-blocking)
         try
@@ -330,7 +348,7 @@ public class AgentInstance : ObjectInstance
         {
             try
             {
-                var recalled = QueryMemoryForQuestion(userText);
+                var recalled = RecallPromptSuffix(userText);
                 if (!string.IsNullOrEmpty(recalled))
                     prompt += recalled;
             }
@@ -464,6 +482,284 @@ public class AgentInstance : ObjectInstance
         return MemoryQuestionPattern.IsMatch(text);
     }
 
+    internal const string UserNameCategory = "user-name";
+
+    private static readonly System.Text.RegularExpressions.Regex StatedNamePattern = new(
+        @"\b(?:mi\s+chiamo|il\s+mio\s+nome\s+(?:è|e)(?![\p{L}])|chiamami|my\s+name\s+is|i\s+am\s+called|call\s+me)\b\s*[:\-–]?\s*(?<name>[^\r\n]+)",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase
+        | System.Text.RegularExpressions.RegexOptions.CultureInvariant
+        | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private static readonly System.Text.RegularExpressions.Regex NameWordPattern = new(
+        @"^[\p{L}][\p{L}'’\-]{1,40}$",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant
+        | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private static readonly HashSet<string> NameStopWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "e", "ed", "ma", "però", "pero", "per", "perché", "perche", "and", "but",
+        "please", "grazie", "thanks", "ok", "okay", "che", "the", "a", "an"
+    };
+
+    private static readonly System.Text.RegularExpressions.Regex AsksForUserNamePattern = new(
+        @"\b(come mi chiamo|il mio nome|what(?:'s| is) my name)\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase
+        | System.Text.RegularExpressions.RegexOptions.CultureInvariant
+        | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    internal static string? TryExtractStatedName(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return null;
+        var match = StatedNamePattern.Match(text);
+        if (!match.Success)
+            return null;
+        var words = new List<string>();
+        foreach (var piece in match.Groups["name"].Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var word = piece.Trim('"', '\'', '`', '.', ',', ';', ':', '!', '?', '“', '”');
+            if (word.Length == 0)
+                continue;
+            if (NameStopWords.Contains(word))
+                break;
+            if (!NameWordPattern.IsMatch(word))
+                break;
+            words.Add(word);
+            if (words.Count == 4)
+                break;
+        }
+        return words.Count == 0 ? null : string.Join(" ", words);
+    }
+
+    internal static bool AsksForUserName(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+        return AsksForUserNamePattern.IsMatch(text);
+    }
+
+    internal static string FormatUserNameFact(string name) => "The user's name is " + name + ".";
+
+    internal void CaptureStatedName(string? userText)
+    {
+        if (_memory == null)
+            return;
+        var name = TryExtractStatedName(userText);
+        if (name == null)
+            return;
+        var fact = FormatUserNameFact(name);
+        var scope = ResolveMemoryScope();
+        if (string.Equals(_memory.FindCategoryFact(UserNameCategory, scope), fact, StringComparison.Ordinal))
+            return;
+        _memory.ReplaceCategoryFact(UserNameCategory, fact, scope);
+    }
+
+    internal string? LookupUserNameFact(string? userText)
+    {
+        if (_memory == null || !AsksForUserName(userText))
+            return null;
+        return _memory.FindCategoryFact(UserNameCategory, ResolveMemoryScope());
+    }
+
+    private string? RecallPromptSuffix(string userText)
+    {
+        var recalled = QueryMemoryForQuestion(userText);
+        var nameFact = LookupUserNameFact(userText);
+        if (string.IsNullOrWhiteSpace(nameFact))
+            return recalled;
+        if (recalled != null && recalled.Contains(nameFact, StringComparison.Ordinal))
+            return recalled;
+        if (string.IsNullOrEmpty(recalled))
+        {
+            return "\n[Looked up because this message refers to something earlier:]\n- " + nameFact + "\n";
+        }
+        return recalled.TrimEnd() + "\n- " + nameFact + "\n";
+    }
+
+    internal const string SessionPendingCategory = "session-pending";
+    internal const int MaxSessionLines = 40;
+    internal const int MaxSessionLineChars = 500;
+
+    private static readonly HashSet<string> SessionSmallTalk = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "ciao", "ciao come stai", "hello", "hi", "hey", "grazie", "thanks", "thank you",
+        "ok", "okay", "buongiorno", "buonasera", "salve", "exit", "quit"
+    };
+
+    internal static bool IsSessionSmallTalk(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return true;
+        var trimmed = text.Trim().TrimEnd('.', '!', '?').Trim();
+        return SessionSmallTalk.Contains(trimmed);
+    }
+
+    internal static bool SessionLineStatesFact(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+        var trimmed = text.Trim();
+        if (trimmed.Length < 8 || trimmed.EndsWith('?'))
+            return false;
+        if (IsSessionSmallTalk(trimmed) || AsksForUserName(trimmed))
+            return false;
+        return true;
+    }
+
+    internal void NoteSessionLine(string? userText)
+    {
+        if (_memory == null || IsSessionSmallTalk(userText))
+            return;
+        var line = TruncateMemoryText(userText!.Trim(), MaxSessionLineChars);
+        if (_sessionLines.Count > 0 && string.Equals(_sessionLines[^1], line, StringComparison.Ordinal))
+            return;
+        _sessionLines.Add(line);
+        if (_sessionLines.Count > MaxSessionLines)
+            _sessionLines.RemoveAt(0);
+        _memory.ReplaceCategoryFact(SessionPendingCategory, string.Join("\n", _sessionLines), ResolveMemoryScope(), "pending");
+    }
+
+    /// <summary>
+    /// Writes a short summary of facts the user stated. Returns the number stored,
+    /// 0 when the session had nothing new, and -1 when there was nothing to review.
+    /// </summary>
+    public int SaveSessionFacts() => SaveSessionFacts(null);
+
+    internal int SaveSessionFacts(IReadOnlyList<string>? injectedFacts)
+    {
+        if (_memory == null)
+            return -1;
+        var lines = CollectSessionLines();
+        if (lines.Count == 0)
+            return -1;
+        var statements = lines.Where(SessionLineStatesFact).ToList();
+        if (statements.Count == 0)
+        {
+            ClearSessionPending();
+            return 0;
+        }
+
+        List<string> facts;
+        if (injectedFacts != null)
+        {
+            facts = injectedFacts.Where(fact => !string.IsNullOrWhiteSpace(fact)).Select(fact => fact.Trim()).Take(8).ToList();
+        }
+        else
+        {
+            var summarized = TrySummarizeSession(lines);
+            facts = summarized ?? statements.Take(6).Select(line => "The user said: " + line).ToList();
+        }
+
+        var scope = ResolveMemoryScope();
+        var stored = 0;
+        foreach (var fact in facts)
+        {
+            var kept = TruncateMemoryText(fact, MaxSessionLineChars);
+            if (kept.Length < 8 || _memory.HasSimilarSemanticFact(kept, scope))
+                continue;
+            var metadata = new JsonObject();
+            metadata.Set("type", RuntimeValue.String("semantic"));
+            metadata.Set("source", RuntimeValue.String("session"));
+            metadata.Set("category", RuntimeValue.String("told-by-user"));
+            if (!string.IsNullOrWhiteSpace(scope))
+                metadata.Set("scope", RuntimeValue.String(scope));
+            _memory.CallMethod("remember", new List<RuntimeValue>
+            {
+                RuntimeValue.String(kept),
+                RuntimeValue.Object(metadata)
+            }, _interpreter!);
+            stored++;
+        }
+        ClearSessionPending();
+        return stored;
+    }
+
+    private List<string> CollectSessionLines()
+    {
+        if (_sessionLines.Count > 0)
+            return _sessionLines.ToList();
+        var pending = _memory?.FindCategoryFact(SessionPendingCategory, ResolveMemoryScope());
+        if (string.IsNullOrWhiteSpace(pending))
+            return new List<string>();
+        return pending.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+    }
+
+    private void ClearSessionPending()
+    {
+        _sessionLines.Clear();
+        _memory?.ForgetCategory(SessionPendingCategory, ResolveMemoryScope());
+    }
+
+    private List<string>? TrySummarizeSession(List<string> lines)
+    {
+        if (_completeClient == null || _interpreter == null)
+            return null;
+        try
+        {
+            var known = _memory!.ListSemanticFacts(ResolveMemoryScope(), 12)
+                .Select(fact => TruncateMemoryText(fact, 180))
+                .ToList();
+            var prompt = BuildSessionFactPrompt(lines, known);
+            var response = MemoryReflectService.CallClientComplete(_completeClient, prompt, _interpreter);
+            var text = response.Type == ValueType.String
+                ? response.AsString()
+                : response.Type == ValueType.Object && response.AsObject() is JsonObject obj
+                    && obj.Get("content", null) is { Type: ValueType.String } content
+                    ? content.AsString()
+                    : "";
+            if (string.IsNullOrWhiteSpace(text) || IsLlmTransportError(text))
+                return null;
+            return ParseSessionFacts(text);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    internal static string BuildSessionFactPrompt(IReadOnlyList<string> said, IReadOnlyList<string> known)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("Extract durable facts the user stated. Reply with JSON only.");
+        sb.AppendLine("Format: {\"facts\":[{\"fact\":\"...\",\"confidence\":0.8}]}");
+        sb.AppendLine("Keep facts the user told you that are worth remembering later: identity, preferences, plans, decisions, constraints.");
+        sb.AppendLine("Skip greetings, small talk, questions that state nothing, and anything already known.");
+        sb.AppendLine("One short sentence per fact, in the user's language. At most 8. If nothing new, return {\"facts\":[]}.");
+        sb.AppendLine();
+        sb.AppendLine("Known:");
+        if (known == null || known.Count == 0)
+            sb.AppendLine("- (none)");
+        else
+        {
+            foreach (var fact in known)
+                sb.Append("- ").AppendLine(fact);
+        }
+        sb.AppendLine();
+        sb.AppendLine("User said:");
+        foreach (var line in said)
+            sb.Append("- ").AppendLine(line);
+        return sb.ToString();
+    }
+
+    internal static List<string> ParseSessionFacts(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return new List<string>();
+        var start = text.IndexOf('{');
+        var end = text.LastIndexOf('}');
+        if (start < 0 || end <= start)
+            return new List<string>();
+        try
+        {
+            var parsed = MemoryReflectService.ParseFactsJson(text.Substring(start, end - start + 1));
+            return parsed.Select(fact => fact.Fact).Where(fact => !string.IsNullOrWhiteSpace(fact)).Take(8).ToList();
+        }
+        catch
+        {
+            return new List<string>();
+        }
+    }
+
     private static readonly System.Text.RegularExpressions.Regex MemoryQuestionPattern = new(
         @"\b(ricordi|ti ricordi|come mi chiamo|il mio nome|la volta scorsa|la scorsa volta|cosa ti ho detto|che ti ho detto|ti ho detto|do you remember|what did i (?:tell|say)|what(?:'s| is) my name|last time)\b|l'altra volta",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase
@@ -481,6 +777,7 @@ public class AgentInstance : ObjectInstance
         options.Set("synapse", RuntimeValue.Boolean(true));
         options.Set("hybridLexical", RuntimeValue.Boolean(true));
         options.Set("lexicalWeight", RuntimeValue.Float(0.65f));
+        options.Set("excludeType", RuntimeValue.String("pending"));
         var memoryScope = ResolveMemoryScope();
         if (!string.IsNullOrWhiteSpace(memoryScope))
             options.Set("scope", RuntimeValue.String(memoryScope));
@@ -743,6 +1040,11 @@ public class AgentInstance : ObjectInstance
                 if (args.Count != 0)
                     throw new Exception("addMemoryTools() expects no arguments");
                 return AddMemoryTools();
+
+            case "saveSessionFacts":
+                if (args.Count != 0)
+                    throw new Exception("saveSessionFacts() expects no arguments");
+                return RuntimeValue.Integer(SaveSessionFacts());
 
             case "addSkillTools":
                 if (args.Count > 1)
@@ -1111,7 +1413,8 @@ public class AgentInstance : ObjectInstance
             "\nMemory is not preloaded. remember_memory(note) saves one short fact. " +
             "recall_memory(query) searches saved facts and old episodic turns. " +
             "Call recall_memory only when the user refers to something from earlier. " +
-            "Do not call it for greetings or questions that stand alone.");
+            "Do not call it for greetings or questions that stand alone. " +
+            "A name the user states is saved on that turn. Other facts they state are summarized when the session ends; call recall_memory when a later question depends on something they told you.");
 
         return RuntimeValue.Null();
     }

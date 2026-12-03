@@ -215,6 +215,7 @@ public class MemoryProgressToolInstance : ToolInstance
         options.Set("synapse", RuntimeValue.Boolean(true));
         options.Set("hybridLexical", RuntimeValue.Boolean(true));
         options.Set("lexicalWeight", RuntimeValue.Float(_searchAllTypes ? 0.65f : 0.25f));
+        options.Set("excludeType", RuntimeValue.String("pending"));
         if (!_searchAllTypes)
         {
             options.Set("includeTypes", RuntimeValue.Array(new List<RuntimeValue>
