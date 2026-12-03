@@ -228,4 +228,50 @@ public class DoctorCommandRunnerTests : TestBase
             SafeDeleteDirectory(root);
         }
     }
+
+    [Fact]
+    public void CollectChecks_PersonalAssistantScript_WarnsWhenMemoryIsStillInjected()
+    {
+        var root = CreateTempDirectory("malda_doctor_script_");
+        var home = Path.Combine(root, ".malda-home");
+        try
+        {
+            Directory.CreateDirectory(home);
+            File.WriteAllText(Path.Combine(home, "assistant.malda"), "agent.useMemory(memory);\nagent.think(msg);\n");
+
+            var runner = new DoctorCommandRunner(home);
+            var check = runner.CollectChecks(root).First(c => c.Title == "Assistant script");
+
+            Assert.Equal(DoctorCommandRunner.DoctorStatus.Warning, check.Status);
+            Assert.Contains("overrides", check.Message);
+            Assert.Contains("setInjectMemoryOnThink(false)", check.Action);
+        }
+        finally
+        {
+            SafeDeleteDirectory(root);
+        }
+    }
+
+    [Fact]
+    public void CollectChecks_PersonalAssistantScript_OkWhenInjectionIsOff()
+    {
+        var root = CreateTempDirectory("malda_doctor_script_ok_");
+        var home = Path.Combine(root, ".malda-home");
+        try
+        {
+            Directory.CreateDirectory(home);
+            File.WriteAllText(
+                Path.Combine(home, "assistant.malda"),
+                "agent.setInjectMemoryOnThink(false);\nagent.addMemoryTools();\n");
+
+            var runner = new DoctorCommandRunner(home);
+            var check = runner.CollectChecks(root).First(c => c.Title == "Assistant script");
+
+            Assert.Equal(DoctorCommandRunner.DoctorStatus.Ok, check.Status);
+        }
+        finally
+        {
+            SafeDeleteDirectory(root);
+        }
+    }
 }

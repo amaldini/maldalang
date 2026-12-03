@@ -383,7 +383,9 @@ public static class TraceCli
         "remember_progress",
         "recall_progress",
         "remember_memory",
-        "recall_memory"
+        "recall_memory",
+        "list_skills",
+        "activate_skill"
     };
 
     private static string BoolLabel(bool? value) =>

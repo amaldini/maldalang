@@ -359,4 +359,88 @@ print(recent.length >= 1);
             SafeDeleteDirectory(tempDir);
         }
     }
+
+    [Fact]
+    public void FormatApiFailure_ContextLimitIsOneSentence()
+    {
+        var body = "{\"error\":{\"message\":\"This endpoint's maximum context length is 1048576 tokens. However, you requested about 1423238 tokens (1421238 of text input, 2000 in the output).\"}}";
+        var text = LLMClientInstance.FormatApiFailure(System.Net.HttpStatusCode.BadRequest, body);
+        Assert.Contains("about 1423238 tokens requested, limit 1048576", text);
+        Assert.StartsWith("Error: The prompt is too long", text);
+        Assert.DoesNotContain("provider_name", text);
+    }
+
+    [Fact]
+    public void LooksLikeMemoryQuestion_MatchesPastReferencesOnly()
+    {
+        Assert.False(AgentInstance.LooksLikeMemoryQuestion("ciao come stai?"));
+        Assert.False(AgentInstance.LooksLikeMemoryQuestion("prima di tutto compila"));
+        Assert.True(AgentInstance.LooksLikeMemoryQuestion("come mi chiamo?"));
+        Assert.True(AgentInstance.LooksLikeMemoryQuestion("ti ricordi il progetto?"));
+        Assert.True(AgentInstance.LooksLikeMemoryQuestion("what is my name?"));
+        Assert.True(AgentInstance.LooksLikeMemoryQuestion("l'altra volta avevamo deciso"));
+    }
+
+    [Fact]
+    public void ListSkills_ReadsDescriptionWithoutLoading()
+    {
+        var dir = CreateTempDirectory("malda_skills_");
+        try
+        {
+            File.WriteAllText(
+                Path.Combine(dir, "greeting.malda"),
+                "var agentDescription = \"Greets users by name.\";\nvar tools = [];\n");
+            var listed = SkillCatalogToolInstance.ListSkills(dir);
+            Assert.Contains("greeting: Greets users by name.", listed);
+        }
+        finally
+        {
+            SafeDeleteDirectory(dir);
+        }
+    }
+
+    [Fact]
+    public void ActivateSkill_LoadsExportedToolsOnce()
+    {
+        var dir = CreateTempDirectory("malda_skill_activate_");
+        try
+        {
+            File.WriteAllText(
+                Path.Combine(dir, "tiny.malda"),
+                """
+                @Tool("tiny_ping", "Returns pong", "{\"type\":\"object\",\"properties\":{}}")
+                function tinyPingTool(args) {
+                    return "pong";
+                }
+                var tools = ["tiny_ping"];
+                var agentDescription = "Pings.";
+                var agent = null;
+                """);
+
+            var client = new LLMClientInstance
+            {
+                ApiUrl = "https://example.com",
+                ApiKey = "test",
+                Model = "test"
+            };
+            var interpreter = new Interpreter.Interpreter();
+            var agent = new AgentInstance();
+            agent.Initialize("Assistant", "personal assistant", "Help.", client, null, null, null);
+            agent.SetInterpreter(interpreter);
+            agent.CallMethod("addSkillTools", new List<RuntimeValue> { RuntimeValue.String(dir) });
+
+            var args = new JsonObject();
+            args.Set("name", RuntimeValue.String("tiny"));
+            var tool = SkillCatalogToolInstance.CreateActivateTool(agent, interpreter, dir);
+            var first = tool.ExecuteSkillTool(RuntimeValue.Object(args)).AsString();
+            var second = tool.ExecuteSkillTool(RuntimeValue.Object(args)).AsString();
+            Assert.Contains("Activated skill 'tiny'", first);
+            Assert.Contains("tiny_ping", first);
+            Assert.Contains("already active", second);
+        }
+        finally
+        {
+            SafeDeleteDirectory(dir);
+        }
+    }
 }

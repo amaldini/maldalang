@@ -249,7 +249,7 @@ partial class Program
         Console.WriteLine("  malda trace show <traceFile> [--from N] [--to M] [--type TYPE]");
         Console.WriteLine("  malda trace replay <traceFile> [--output <directory>]");
         Console.WriteLine("  malda trace replay-tools <traceFile> --workdir <directory>");
-        Console.WriteLine("  replay-tools re-runs recorded tool calls in --workdir (no LLM). Skips web_search, ask_user, remember_progress, recall_progress, remember_memory, and recall_memory.");
+        Console.WriteLine("  replay-tools re-runs recorded tool calls in --workdir (no LLM). Skips web_search, ask_user, remember_progress, recall_progress, remember_memory, recall_memory, list_skills, and activate_skill.");
     }
 
     static void ShowCronHelp()

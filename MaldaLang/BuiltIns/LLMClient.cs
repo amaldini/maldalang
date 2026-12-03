@@ -448,6 +448,43 @@ public class LLMClientInstance : ObjectInstance
         return requestBody;
     }
 
+    internal static string FormatApiFailure(System.Net.HttpStatusCode status, string? responseContent)
+    {
+        var body = responseContent ?? "";
+        var contextLimit = TryFormatContextLimitMessage(body);
+        if (contextLimit != null)
+        {
+            if (!IsVerboseAgentLogging())
+                return contextLimit;
+            var detail = body.Length > 2000 ? body.Substring(0, 2000) + "..." : body;
+            return contextLimit + "\n" + detail;
+        }
+
+        return $"Error: API request failed with status {status}. Response: {body}";
+    }
+
+    private static string? TryFormatContextLimitMessage(string body)
+    {
+        var match = System.Text.RegularExpressions.Regex.Match(
+            body,
+            @"maximum context length is (\d+) tokens\..*?requested about (\d+) tokens",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
+        if (!match.Success)
+            return null;
+        return "Error: The prompt is too long for this model (about " + match.Groups[2].Value
+            + " tokens requested, limit " + match.Groups[1].Value
+            + "). Ask a shorter question or start a fresh session.";
+    }
+
+    private static bool IsVerboseAgentLogging()
+    {
+        var raw = System.Environment.GetEnvironmentVariable("MALDA_AGENT_VERBOSE");
+        if (string.IsNullOrWhiteSpace(raw))
+            return false;
+        var lower = raw.Trim().ToLowerInvariant();
+        return lower is "1" or "true" or "yes" or "on";
+    }
+
     private RuntimeValue ChatNonStreaming(Dictionary<string, object?> requestBody)
     {
         var json = JsonSerializer.Serialize(requestBody);
@@ -474,7 +511,7 @@ public class LLMClientInstance : ObjectInstance
         if (!response.IsSuccessStatusCode)
         {
             var errorObj = new JsonObject();
-            errorObj.Set("content", RuntimeValue.String($"Error: API request failed with status {response.StatusCode}. Response: {responseContent}"));
+            errorObj.Set("content", RuntimeValue.String(FormatApiFailure(response.StatusCode, responseContent)));
             return RuntimeValue.Object(errorObj);
         }
 
@@ -501,7 +538,7 @@ public class LLMClientInstance : ObjectInstance
         {
             var responseContent = response.Content.ReadAsStringAsync().Result;
             var errorObj = new JsonObject();
-            errorObj.Set("content", RuntimeValue.String($"Error: API request failed with status {response.StatusCode}. Response: {responseContent}"));
+            errorObj.Set("content", RuntimeValue.String(FormatApiFailure(response.StatusCode, responseContent)));
             return RuntimeValue.Object(errorObj);
         }
 

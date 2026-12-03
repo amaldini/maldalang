@@ -50,6 +50,7 @@ internal sealed class DoctorCommandRunner
             BuildMemoryCheck(),
             BuildOnnxRerankCheck(config, _maldaHomePath),
             BuildSkillsCheck(),
+            BuildAssistantScriptCheck(),
             BuildSearchCheck(config),
             BuildProjectCheck(workingDirectory)
         };
@@ -336,13 +337,51 @@ internal sealed class DoctorCommandRunner
             return DoctorCheck.Error(
                 "Skills",
                 $"{files.Length} skill file(s); {parseErrors.Count} failed parse check ({parseErrors[0]}).",
-                "Fix skill syntax; the assistant skips skills that fail to load.");
+                "Fix skill syntax before activate_skill loads that file.");
         }
 
         var withAgent = files.Count(f => File.ReadAllText(f).Contains("var agent", StringComparison.Ordinal));
         return DoctorCheck.Ok(
             "Skills",
-            $"{files.Length} skill file(s) in ~/.malda/skills ({withAgent} export agent sub-agents).");
+            $"{files.Length} skill file(s) in ~/.malda/skills ({withAgent} export agent sub-agents). malda agent loads a skill only after activate_skill.");
+    }
+
+    private DoctorCheck BuildAssistantScriptCheck()
+    {
+        var path = Path.Combine(_maldaHomePath, "assistant.malda");
+        if (!File.Exists(path))
+        {
+            return DoctorCheck.Info(
+                "Assistant script",
+                "no ~/.malda/assistant.malda; malda agent uses the built-in script.");
+        }
+
+        string text;
+        try
+        {
+            text = File.ReadAllText(path);
+        }
+        catch (Exception ex)
+        {
+            return DoctorCheck.Warning(
+                "Assistant script",
+                "could not read ~/.malda/assistant.malda (" + ex.Message + ").",
+                "Fix the file permissions or remove it so malda agent uses the built-in script.");
+        }
+
+        if (System.Text.RegularExpressions.Regex.IsMatch(
+                text,
+                @"setInjectMemoryOnThink\s*\(\s*false\s*\)"))
+        {
+            return DoctorCheck.Ok(
+                "Assistant script",
+                "~/.malda/assistant.malda overrides the built-in script and leaves memory out of the prompt.");
+        }
+
+        return DoctorCheck.Warning(
+            "Assistant script",
+            "~/.malda/assistant.malda overrides the built-in assistant and still injects memory on every turn.",
+            "Add setInjectMemoryOnThink(false) and addMemoryTools(), or remove the file to use the current built-in script.");
     }
 
     private static DoctorCheck BuildSearchCheck(DoctorConfigSummary config)

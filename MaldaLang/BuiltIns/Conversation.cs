@@ -100,6 +100,7 @@ public partial class ConversationInstance : ObjectInstance
         "git_branch",
         "recall_progress",
         "recall_memory",
+        "list_skills",
     };
 
     private static readonly HashSet<string> ParallelSafeToolNames = new(StringComparer.OrdinalIgnoreCase)
@@ -121,6 +122,7 @@ public partial class ConversationInstance : ObjectInstance
         "git_branch",
         "recall_progress",
         "recall_memory",
+        "list_skills",
     };
 
     private static readonly HashSet<string> WriteToolNames = new(StringComparer.OrdinalIgnoreCase)

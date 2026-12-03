@@ -46,7 +46,7 @@ public partial class ConversationInstance
         if (string.IsNullOrEmpty(lastUser))
             return;
 
-        var handoff = _contextTrimHandoffNote;
+        var handoff = CombineHandoff(_contextTrimHandoffNote, BuildEarlierTurnSummary(lastUser));
         _contextTrimHandoffNote = null;
 
         var preserved = BuildPreservedUserMessage(lastUser, handoff);
@@ -61,7 +61,7 @@ public partial class ConversationInstance
         {
             var plain =
                 $"[llm] context trimmed (~{previousEstimate} est. tokens > {budget} budget; " +
-                $"removed {previousCount - _messages.Count} message(s), kept system prompt + current task)";
+                $"removed {previousCount - _messages.Count} message(s), kept system prompt, a short summary, and the current task)";
             WriteVerboseLine(
                 plain,
                 IsAgentRichCli()
@@ -162,6 +162,92 @@ public partial class ConversationInstance
         msg.Set("role", RuntimeValue.String("user"));
         msg.Set("content", RuntimeValue.String(preservedUser));
         _messages.Add(RuntimeValue.Object(msg));
+    }
+
+    private string? BuildEarlierTurnSummary(string lastUser)
+    {
+        const int lineCap = 120;
+        const int totalCap = 1000;
+        var lastUserIndex = -1;
+        for (var i = _messages.Count - 1; i >= 0; i--)
+        {
+            if (!IsMessageRole(_messages[i], "user"))
+                continue;
+            var content = GetMessageContent(_messages[i]);
+            if (string.Equals(content, lastUser, StringComparison.Ordinal))
+            {
+                lastUserIndex = i;
+                break;
+            }
+        }
+
+        var lines = new List<string>();
+        for (var i = 0; i < _messages.Count; i++)
+        {
+            if (i == lastUserIndex)
+                continue;
+            var role = GetMessageRole(_messages[i]);
+            if (role != "user" && role != "assistant")
+                continue;
+            var content = CollapseWhitespace(GetMessageContent(_messages[i]));
+            if (string.IsNullOrWhiteSpace(content))
+                continue;
+            if (content.Length > lineCap)
+                content = content.Substring(0, lineCap) + "...";
+            lines.Add((role == "user" ? "User: " : "Assistant: ") + content);
+        }
+
+        if (lines.Count == 0)
+            return null;
+
+        var kept = new List<string>();
+        var used = 0;
+        for (var i = lines.Count - 1; i >= 0; i--)
+        {
+            if (kept.Count > 0 && used + lines[i].Length > totalCap)
+                break;
+            kept.Add(lines[i]);
+            used += lines[i].Length;
+        }
+
+        kept.Reverse();
+        return "[Earlier turns, shortened]\n" + string.Join("\n", kept);
+    }
+
+    private static string? CombineHandoff(string? note, string? summary)
+    {
+        if (string.IsNullOrWhiteSpace(note))
+            return summary;
+        if (string.IsNullOrWhiteSpace(summary))
+            return note;
+        return note.Trim() + "\n\n" + summary;
+    }
+
+    private bool IsMessageRole(RuntimeValue msg, string role)
+    {
+        return string.Equals(GetMessageRole(msg), role, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private string? GetMessageRole(RuntimeValue msg)
+    {
+        if (msg.Type != ValueType.Object || msg.AsObject() is not JsonObject msgObj)
+            return null;
+        return GetStringProperty(msgObj, "role");
+    }
+
+    private string? GetMessageContent(RuntimeValue msg)
+    {
+        if (msg.Type != ValueType.Object || msg.AsObject() is not JsonObject msgObj)
+            return null;
+        return GetStringProperty(msgObj, "content");
+    }
+
+    private static string CollapseWhitespace(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return "";
+        var parts = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        return string.Join(" ", parts);
     }
 
     private static string BuildPreservedUserMessage(string lastUser, string? handoff)

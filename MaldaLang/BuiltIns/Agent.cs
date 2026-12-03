@@ -46,6 +46,8 @@ public class AgentInstance : ObjectInstance
     private bool _injectMemoryOnThink = true;
     private bool _memoryProgressToolsAdded;
     private bool _memoryToolsAdded;
+    private bool _skillToolsAdded;
+    private readonly HashSet<string> _activatedSkills = new(StringComparer.OrdinalIgnoreCase);
     private string? _memoryScope;
     private string? _memoryScopeParent;
     private List<string>? _memoryScopeHierarchy;
@@ -76,7 +78,7 @@ public class AgentInstance : ObjectInstance
         if (name == "think" || name == "addTool" || name == "getConversation" || name == "reset" ||
             name == "addToolByName" || name == "addAllTools" || name == "getAvailableTools" || name == "addSubAgent" ||
             name == "enableMemory" || name == "useMemory" || name == "getMemory" || name == "saveMemory" || name == "remember" ||
-            name == "setAutoRememberOnThink" || name == "setInjectMemoryOnThink" || name == "setMemoryScope" || name == "setMemoryScopeParent" || name == "setMemoryScopeHierarchy" || name == "setMemoryRerank" || name == "addMemoryProgressTools" || name == "addMemoryTools" ||
+            name == "setAutoRememberOnThink" || name == "setInjectMemoryOnThink" || name == "setMemoryScope" || name == "setMemoryScopeParent" || name == "setMemoryScopeHierarchy" || name == "setMemoryRerank" || name == "addMemoryProgressTools" || name == "addMemoryTools" || name == "addSkillTools" ||
             name == "setContextTrimHandoff" || name == "getEstimatedContextTokens" || name == "enableTracing")
         {
             var wrapper = new FunctionValue(null, null, false, null);
@@ -324,6 +326,19 @@ public class AgentInstance : ObjectInstance
                 // Silently ignore memory query errors - don't break agent execution
             }
         }
+        else if (_memory != null && LooksLikeMemoryQuestion(userText))
+        {
+            try
+            {
+                var recalled = QueryMemoryForQuestion(userText);
+                if (!string.IsNullOrEmpty(recalled))
+                    prompt += recalled;
+            }
+            catch
+            {
+                // A missed lookup must not block the turn.
+            }
+        }
         
         _conversation.AddUserMessage(prompt, attachments);
         var timeoutMs = promptOrInstance.Type == ValueType.Object &&
@@ -440,6 +455,50 @@ public class AgentInstance : ObjectInstance
         suffix.AppendLine("[Relevant memories from past interactions:]");
         suffix.Append(body);
         return suffix.ToString();
+    }
+
+    internal static bool LooksLikeMemoryQuestion(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+        return MemoryQuestionPattern.IsMatch(text);
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex MemoryQuestionPattern = new(
+        @"\b(ricordi|ti ricordi|come mi chiamo|il mio nome|la volta scorsa|la scorsa volta|cosa ti ho detto|che ti ho detto|ti ho detto|do you remember|what did i (?:tell|say)|what(?:'s| is) my name|last time)\b|l'altra volta",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase
+        | System.Text.RegularExpressions.RegexOptions.CultureInvariant
+        | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private string? QueryMemoryForQuestion(string question)
+    {
+        if (_memory == null || _interpreter == null)
+            return null;
+        var options = new JsonObject();
+        options.Set("recentCount", RuntimeValue.Integer(0));
+        options.Set("hybrid", RuntimeValue.Boolean(false));
+        options.Set("minScore", RuntimeValue.Float(0.2f));
+        options.Set("synapse", RuntimeValue.Boolean(true));
+        options.Set("hybridLexical", RuntimeValue.Boolean(true));
+        options.Set("lexicalWeight", RuntimeValue.Float(0.65f));
+        var memoryScope = ResolveMemoryScope();
+        if (!string.IsNullOrWhiteSpace(memoryScope))
+            options.Set("scope", RuntimeValue.String(memoryScope));
+        var results = _memory.CallMethod("query", new List<RuntimeValue>
+        {
+            RuntimeValue.String(question),
+            RuntimeValue.Integer(5),
+            RuntimeValue.Object(options)
+        }, _interpreter);
+        if (results.Type != ValueType.Array || results.AsArray().Count == 0)
+            return null;
+        var injected = new List<string>();
+        var suffix = BuildWorkingMemorySuffix(results.AsArray(), injected);
+        if (suffix == null)
+            return null;
+        return suffix.Replace(
+            "[Relevant memories from past interactions:]",
+            "[Looked up because this message refers to something earlier:]");
     }
 
     internal static string TruncateMemoryText(string? text, int maxChars)
@@ -684,6 +743,13 @@ public class AgentInstance : ObjectInstance
                 if (args.Count != 0)
                     throw new Exception("addMemoryTools() expects no arguments");
                 return AddMemoryTools();
+
+            case "addSkillTools":
+                if (args.Count > 1)
+                    throw new Exception("addSkillTools() expects at most 1 argument (skills directory)");
+                if (args.Count == 1 && args[0].Type != ValueType.String)
+                    throw new Exception("addSkillTools() directory must be a string");
+                return AddSkillTools(args.Count == 1 ? args[0].AsString() : null);
             
             case "setMemoryScope":
                 if (args.Count != 1 || args[0].Type != ValueType.String)
@@ -1048,5 +1114,32 @@ public class AgentInstance : ObjectInstance
             "Do not call it for greetings or questions that stand alone.");
 
         return RuntimeValue.Null();
+    }
+
+    public RuntimeValue AddSkillTools(string? skillsDirectory = null)
+    {
+        if (_interpreter == null)
+            throw new Exception("Interpreter not set for Agent");
+        if (_skillToolsAdded)
+            return RuntimeValue.Null();
+
+        var directory = string.IsNullOrWhiteSpace(skillsDirectory)
+            ? SkillCatalogToolInstance.DefaultSkillsDirectory()
+            : skillsDirectory.Trim();
+        AddTool(SkillCatalogToolInstance.CreateListTool(this, directory));
+        AddTool(SkillCatalogToolInstance.CreateActivateTool(this, _interpreter, directory));
+        _skillToolsAdded = true;
+        AppendToSystemPrompt(
+            "\nSkills are not loaded up front. list_skills shows names and descriptions. " +
+            "activate_skill(name) loads one skill when the request needs it.");
+        return RuntimeValue.Null();
+    }
+
+    internal bool IsSkillActivated(string name) => _activatedSkills.Contains(name);
+
+    internal void MarkSkillActivated(string name)
+    {
+        if (!string.IsNullOrWhiteSpace(name))
+            _activatedSkills.Add(name.Trim());
     }
 }

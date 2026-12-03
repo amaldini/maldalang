@@ -38,6 +38,7 @@ internal static class AgentToolCompletionCatalog
         Member("setMemoryRerank", "method", "setMemoryRerank(enabled, mode?, modelPath?, topK?)", "setMemoryRerank()"),
         Member("addMemoryProgressTools", "method", "addMemoryProgressTools()", "addMemoryProgressTools()"),
         Member("addMemoryTools", "method", "addMemoryTools() — remember_memory and recall_memory", "addMemoryTools()"),
+        Member("addSkillTools", "method", "addSkillTools(directory?) — list_skills and activate_skill", "addSkillTools()"),
         Member("setContextTrimHandoff", "method", "setContextTrimHandoff(note)", "setContextTrimHandoff()"),
         Member("getEstimatedContextTokens", "method", "getEstimatedContextTokens()", "getEstimatedContextTokens()")
     };

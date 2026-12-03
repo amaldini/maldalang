@@ -152,6 +152,11 @@ public partial class ConversationInstance
                 return memoryProgressTool.ExecuteMemoryTool(arguments);
             }
 
+            if (tool is SkillCatalogToolInstance skillTool)
+            {
+                return skillTool.ExecuteSkillTool(arguments);
+            }
+
             if (tool is DevAgentCodeMemoryToolInstance codeMemoryTool)
             {
                 return codeMemoryTool.ExecuteCodeMemoryTool(arguments);

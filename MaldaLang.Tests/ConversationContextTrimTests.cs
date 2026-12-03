@@ -43,8 +43,9 @@ public class ConversationContextTrimTests
             Assert.Equal("user", user.Get("role", null)!.AsString());
             Assert.Contains("Context trimmed", content);
             Assert.Contains("current task", content);
-            Assert.DoesNotContain("first task", content);
-            Assert.DoesNotContain("old assistant reply", content);
+            Assert.Contains("Earlier turns", content);
+            Assert.Contains("first task", content);
+            Assert.DoesNotContain(new string('a', 200), content);
         }
         finally
         {

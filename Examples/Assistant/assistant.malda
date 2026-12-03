@@ -283,7 +283,7 @@ if (client == null) {
             true
         );
     } else {
-        agent = new Agent("Assistant", "personal assistant", "You are a helpful personal assistant. Saved facts are not in this prompt. Call recall_memory only when the user refers to something from earlier. Call remember_memory only to keep one short fact. Do not call them for greetings or questions that stand alone.", client);
+        agent = new Agent("Assistant", "personal assistant", "You are a helpful personal assistant. Saved facts are not in this prompt. Call recall_memory only when the user refers to something from earlier. Call remember_memory only to keep one short fact. Do not call them for greetings or questions that stand alone. Skills are not loaded until you call activate_skill.", client);
         if (config != null && config.tools != null && config.tools.web != null && config.tools.web.search != null && config.tools.web.search.apiKey != null && config.tools.web.search.apiKey != "") {
             agent.addTool(createWebSearchTool());
         } else if (io.getEnv("BRAVE_SEARCH_API_KEY") != null && io.getEnv("BRAVE_SEARCH_API_KEY") != "") {
@@ -381,31 +381,7 @@ if (client == null) {
         return turnScope;
     }
     var activeMemoryScope = refreshMemoryScopeForTurn();
-    var skills = loadSkillsFromDir();
-    for (var i = 0; i < skills.length; i++) {
-        var s = skills[i];
-        if (s == null) {
-            continue;
-        }
-        if (s.error != null && s.error != "") {
-            io.print("Skill '" + s.name + "' skipped: " + s.error);
-            continue;
-        }
-        if (s.tools != null) {
-            for (var j = 0; j < s.tools.length; j++) {
-                agent.addTool(s.tools[j]);
-            }
-        }
-        if (s.agent != null) {
-            var skillDesc = "Delegates to the " + s.name + " skill specialist.";
-            if (s.agentDescription != null && s.agentDescription != "") {
-                skillDesc = s.agentDescription;
-            } else if (s.description != null && s.description != "") {
-                skillDesc = s.description;
-            }
-            agent.addSubAgent(s.agent, skillDesc);
-        }
-    }
+    agent.addSkillTools();
     if (agentKind == "dev" || agentKind == "malda") {
         var traceSetting = io.getEnv("MALDA_AGENT_TRACE");
         if (traceSetting != null && traceSetting != "" && traceSetting != "0" && traceSetting != "false") {
