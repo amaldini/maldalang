@@ -54,6 +54,7 @@ public partial class ConversationInstance
         var previousEstimate = estimated;
 
         ReplaceConversationWithTrimmedTask(preserved);
+        ShrinkMessagesToBudget(budget);
 
         EnsureVerboseLoggingSetup();
         if (_verboseLoggingEnabled)
@@ -67,6 +68,82 @@ public partial class ConversationInstance
                     ? $"[yellow][llm][/] context trimmed · ~{previousEstimate} tok > {budget} budget"
                     : null);
         }
+    }
+
+    /// <summary>
+    /// Drops the tail of the longest message until the estimate fits the budget.
+    /// History trim keeps the last user message verbatim; that message is what
+    /// overflows when injected memory has already grown past the provider limit.
+    /// </summary>
+    private void ShrinkMessagesToBudget(int budget)
+    {
+        if (budget <= 0)
+            return;
+
+        for (var pass = 0; pass < 8 && EstimateContextTokens() > budget; pass++)
+        {
+            if (!TryShrinkOnce(budget))
+                return;
+        }
+    }
+
+    private bool TryShrinkOnce(int budget)
+    {
+        var targetChars = budget * 4;
+        var currentChars = EstimateContextChars();
+        if (currentChars <= targetChars)
+            return false;
+        var excessChars = currentChars - targetChars;
+
+        JsonObject? longestMsg = null;
+        var longestRole = "";
+        var longest = _systemPrompt ?? "";
+        var longestIsSystemField = true;
+
+        foreach (var msg in _messages)
+        {
+            if (msg.Type != ValueType.Object || msg.AsObject() is not JsonObject msgObj)
+                continue;
+            var content = GetStringProperty(msgObj, "content");
+            if (string.IsNullOrEmpty(content) || content.Length <= longest.Length)
+                continue;
+            longest = content;
+            longestMsg = msgObj;
+            longestRole = GetStringProperty(msgObj, "role") ?? "";
+            longestIsSystemField = false;
+        }
+
+        if (longest.Length <= 32)
+            return false;
+
+        const string notice = "\n[truncated to fit context budget]";
+        var countedTwice = longestIsSystemField
+            || string.Equals(longestRole, "system", StringComparison.OrdinalIgnoreCase);
+        var multiplier = countedTwice ? 2 : 1;
+        var drop = (excessChars + multiplier - 1) / multiplier;
+        var room = longest.Length - drop - notice.Length;
+        var truncated = room <= 0
+            ? "[truncated to fit context budget]"
+            : longest.Substring(0, room).TrimEnd() + notice;
+        if (truncated.Length >= longest.Length)
+            return false;
+
+        if (longestIsSystemField || string.Equals(longestRole, "system", StringComparison.OrdinalIgnoreCase))
+        {
+            _systemPrompt = truncated;
+            foreach (var msg in _messages)
+            {
+                if (msg.Type != ValueType.Object || msg.AsObject() is not JsonObject msgObj)
+                    continue;
+                if (!string.Equals(GetStringProperty(msgObj, "role"), "system", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                msgObj.Set("content", RuntimeValue.String(truncated));
+            }
+            return true;
+        }
+
+        longestMsg!.Set("content", RuntimeValue.String(truncated));
+        return true;
     }
 
     private void ReplaceConversationWithTrimmedTask(string preservedUser)

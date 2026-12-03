@@ -31,11 +31,13 @@ internal static class AgentToolCompletionCatalog
         Member("saveMemory", "method", "saveMemory(path?)", "saveMemory()"),
         Member("remember", "method", "remember(fact, context?)", "remember()"),
         Member("setAutoRememberOnThink", "method", "setAutoRememberOnThink(enabled)", "setAutoRememberOnThink()"),
+        Member("setInjectMemoryOnThink", "method", "setInjectMemoryOnThink(enabled)", "setInjectMemoryOnThink()"),
         Member("setMemoryScope", "method", "setMemoryScope(scope)", "setMemoryScope()"),
         Member("setMemoryScopeParent", "method", "setMemoryScopeParent(parentScope)", "setMemoryScopeParent()"),
         Member("setMemoryScopeHierarchy", "method", "setMemoryScopeHierarchy(scopes)", "setMemoryScopeHierarchy()"),
         Member("setMemoryRerank", "method", "setMemoryRerank(enabled, mode?, modelPath?, topK?)", "setMemoryRerank()"),
         Member("addMemoryProgressTools", "method", "addMemoryProgressTools()", "addMemoryProgressTools()"),
+        Member("addMemoryTools", "method", "addMemoryTools() — remember_memory and recall_memory", "addMemoryTools()"),
         Member("setContextTrimHandoff", "method", "setContextTrimHandoff(note)", "setContextTrimHandoff()"),
         Member("getEstimatedContextTokens", "method", "getEstimatedContextTokens()", "getEstimatedContextTokens()")
     };

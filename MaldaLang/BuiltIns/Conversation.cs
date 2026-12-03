@@ -99,6 +99,7 @@ public partial class ConversationInstance : ObjectInstance
         "git_diff",
         "git_branch",
         "recall_progress",
+        "recall_memory",
     };
 
     private static readonly HashSet<string> ParallelSafeToolNames = new(StringComparer.OrdinalIgnoreCase)
@@ -119,6 +120,7 @@ public partial class ConversationInstance : ObjectInstance
         "git_diff",
         "git_branch",
         "recall_progress",
+        "recall_memory",
     };
 
     private static readonly HashSet<string> WriteToolNames = new(StringComparer.OrdinalIgnoreCase)
@@ -346,6 +348,28 @@ public partial class ConversationInstance : ObjectInstance
         if (string.IsNullOrEmpty(text))
             return;
         _systemPrompt = string.IsNullOrEmpty(_systemPrompt) ? text : _systemPrompt + text;
+        ReplaceSystemMessageContent(_systemPrompt);
+    }
+
+    private void ReplaceSystemMessageContent(string content)
+    {
+        foreach (var msg in _messages)
+        {
+            if (msg.Type != ValueType.Object || msg.AsObject() is not JsonObject msgObj)
+                continue;
+            if (!string.Equals(GetStringProperty(msgObj, "role"), "system", StringComparison.OrdinalIgnoreCase))
+                continue;
+            msgObj.Set("content", RuntimeValue.String(content));
+            return;
+        }
+
+        if (string.IsNullOrEmpty(content))
+            return;
+
+        var systemMsg = new JsonObject();
+        systemMsg.Set("role", RuntimeValue.String("system"));
+        systemMsg.Set("content", RuntimeValue.String(content));
+        _messages.Insert(0, RuntimeValue.Object(systemMsg));
     }
 
     public RuntimeValue AddUserMessage(string content, IReadOnlyList<PromptAttachment>? attachments = null)

@@ -620,7 +620,8 @@ memory.clear();
             <li>Optionally stores the full prompt/response after each <code>think()</code> when <code>setAutoRememberOnThink(true)</code> (default: <code>true</code> for generic agents, often <code>false</code> in long autonomous loops), tagged with metadata <code>type: episodic</code>, <code>source: agent</code>, and <code>scope</code> when a memory scope is active</li>
             <li>Queries memory before each <code>think()</code> with <code>minScore: 0.5</code>, <code>excludeType: episodic</code> on the semantic path (recent episodic turns are still included via <code>recentCount</code>), and optional <code>scope</code> from <code>setMemoryScope()</code> or <code>MALDA_CHAT_ID</code> (Telegram sets <code>chat:{id}</code> per message)</li>
             <li>Allows manual memory storage via <code>agent.remember()</code></li>
-            <li>Supports explicit LLM tools via <code>agent.addMemoryProgressTools()</code></li>
+            <li>Supports explicit LLM tools via <code>agent.addMemoryProgressTools()</code> and <code>agent.addMemoryTools()</code></li>
+            <li><code>setInjectMemoryOnThink(false)</code> skips that automatic injection. <code>malda agent</code> does this and lets the model call <code>recall_memory</code> or <code>recall_progress</code> only when a prior fact is needed</li>
         </ul>
 
         <pre><code>var client = new OpenRouterClient();
@@ -654,7 +655,9 @@ if (memory != null) {
             <li><code>agent.getMemory()</code> - Get the GraphMemory instance (or null if not enabled)</li>
             <li><code>agent.setAutoRememberOnThink(enabled)</code> - Control whether <code>think()</code> auto-stores the full prompt and response (default: <code>true</code>)</li>
             <li><code>agent.setMemoryScope(scope)</code> - Pin memory reads/writes to a scope (e.g. <code>chat:123</code>); overrides <code>MALDA_CHAT_ID</code> when set. Use <code>MALDA_MEMORY_SCOPE</code> in <code>assistant.malda</code> for a custom default</li>
+            <li><code>agent.setInjectMemoryOnThink(enabled)</code> - When <code>false</code>, <code>think()</code> does not paste memory into the prompt (default: <code>true</code>)</li>
             <li><code>agent.addMemoryProgressTools()</code> - Register <code>remember_progress</code> and <code>recall_progress</code> tools (requires memory enabled first)</li>
+            <li><code>agent.addMemoryTools()</code> - Register <code>remember_memory</code> and <code>recall_memory</code>. <code>recall_memory(query)</code> searches saved facts, including older episodic turns, and returns a short excerpt</li>
         </ul>
 
         <h3>20.9.1 Progress memory tools</h3>
@@ -662,6 +665,7 @@ if (memory != null) {
         <ul>
             <li><code>remember_progress(note, type?, phase?)</code> - Save a concise note (<code>type</code>: <code>progress</code>, <code>decision</code>, <code>file</code>, <code>error</code>)</li>
             <li><code>recall_progress(query?, maxResults?, phase?)</code> - Retrieve recent + semantically relevant notes (read-only; may run in parallel with other read-only tools)</li>
+            <li><code>remember_memory(note)</code> / <code>recall_memory(query)</code> - Same idea for the personal assistant. <code>recall_memory</code> is read-only and does not run unless the model calls it</li>
             <li>When the agent has an active memory scope (<code>setMemoryScope</code> or <code>MALDA_CHAT_ID</code>), progress notes are saved and recalled within that scope; recall uses <code>minScore: 0.5</code> and excludes <code>episodic</code> from the semantic path (same as agent <code>think()</code>)</li>
         </ul>
         <pre><code>agent.enableMemory();

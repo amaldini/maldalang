@@ -81,6 +81,34 @@ public class ConversationContextTrimTests
     }
 
     [Fact]
+    public void TrimContextIfOverBudget_TruncatesOversizedUserMessage()
+    {
+        var previousBudget = System.Environment.GetEnvironmentVariable("MALDA_AGENT_CONTEXT_BUDGET_TOKENS");
+        try
+        {
+            System.Environment.SetEnvironmentVariable("MALDA_AGENT_CONTEXT_BUDGET_TOKENS", "200");
+
+            var conversation = new ConversationInstance();
+            conversation.Initialize((LLMClientInstance?)null, "system", (IInputProvider?)null);
+            conversation.AddUserMessage("ciao come stai?\n" + new string('M', 20000));
+
+            var trim = typeof(ConversationInstance).GetMethod(
+                "TrimContextIfOverBudget",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+            trim.Invoke(conversation, null);
+
+            Assert.True(conversation.EstimateContextTokens() <= 200);
+            var content = conversation.GetMessages().AsArray()[^1].AsObject().Get("content", null)!.AsString();
+            Assert.Contains("ciao come stai?", content);
+            Assert.Contains("truncated to fit context budget", content);
+        }
+        finally
+        {
+            System.Environment.SetEnvironmentVariable("MALDA_AGENT_CONTEXT_BUDGET_TOKENS", previousBudget);
+        }
+    }
+
+    [Fact]
     public void EstimateContextTokens_IncreasesWithLongerMessages()
     {
         var conversation = new ConversationInstance();

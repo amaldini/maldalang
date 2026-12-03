@@ -815,6 +815,34 @@ public class GraphMemoryTests : TestBase
     }
 
     [Fact]
+    public void RecallMemory_RequiresQuery_AndTruncatesHits()
+    {
+        var memory = new GraphMemoryInstance();
+        var interpreter = new MaldaLang.Interpreter.Interpreter();
+        memory.CallMethod("initialize", new List<MaldaLang.Interpreter.RuntimeValue>(), interpreter);
+
+        var huge = string.Join(" ", Enumerable.Repeat("zephyr-token", 5000));
+        memory.CallMethod("remember", new List<MaldaLang.Interpreter.RuntimeValue>
+        {
+            MaldaLang.Interpreter.RuntimeValue.String(huge),
+            MaldaLang.Interpreter.RuntimeValue.Null(),
+            MaldaLang.Interpreter.RuntimeValue.Object(new JsonObject())
+        }, interpreter);
+
+        var recall = MemoryProgressToolInstance.CreateRecallMemoryTool(memory, interpreter);
+        var missing = new JsonObject();
+        var missingResult = recall.ExecuteMemoryTool(MaldaLang.Interpreter.RuntimeValue.Object(missing));
+        Assert.Contains("requires a query", missingResult.AsString());
+
+        var args = new JsonObject();
+        args.Set("query", MaldaLang.Interpreter.RuntimeValue.String("zephyr-token"));
+        var found = recall.ExecuteMemoryTool(MaldaLang.Interpreter.RuntimeValue.Object(args)).AsString();
+        Assert.Contains("zephyr-token", found);
+        Assert.True(found.Length < 2000);
+        Assert.True(huge.Length > 10000);
+    }
+
+    [Fact]
     public void ProgressTool_AppliesMemoryScope()
     {
         var memory = new GraphMemoryInstance();

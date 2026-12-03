@@ -14,6 +14,8 @@ public class MemoryProgressToolInstance : ToolInstance
     private readonly GraphMemoryInstance _memory;
     private readonly Interpreter _interpreter;
     private readonly bool _isRecallTool;
+    private readonly bool _searchAllTypes;
+    private readonly string _defaultType;
     private readonly string? _memoryScope;
 
     private MemoryProgressToolInstance(
@@ -23,12 +25,16 @@ public class MemoryProgressToolInstance : ToolInstance
         string name,
         string description,
         RuntimeValue parameters,
-        bool isRecallTool)
+        bool isRecallTool,
+        bool searchAllTypes = false,
+        string defaultType = "progress")
     {
         _memory = memory;
         _interpreter = interpreter;
         _memoryScope = memoryScope;
         _isRecallTool = isRecallTool;
+        _searchAllTypes = searchAllTypes;
+        _defaultType = defaultType;
         Initialize(name, description, parameters, null);
     }
 
@@ -99,6 +105,63 @@ public class MemoryProgressToolInstance : ToolInstance
             isRecallTool: true);
     }
 
+    public static MemoryProgressToolInstance CreateRememberMemoryTool(GraphMemoryInstance memory, Interpreter interpreter, string? memoryScope = null)
+    {
+        var parameters = new JsonObject();
+        var properties = new JsonObject();
+
+        var noteProp = new JsonObject();
+        noteProp.Set("type", RuntimeValue.String("string"));
+        noteProp.Set("description", RuntimeValue.String("One short fact worth keeping, such as a name, preference, or decision."));
+        properties.Set("note", RuntimeValue.Object(noteProp));
+
+        parameters.Set("type", RuntimeValue.String("object"));
+        parameters.Set("properties", RuntimeValue.Object(properties));
+        parameters.Set("required", RuntimeValue.Array(new List<RuntimeValue> { RuntimeValue.String("note") }));
+
+        return new MemoryProgressToolInstance(
+            memory,
+            interpreter,
+            memoryScope,
+            "remember_memory",
+            "Save one short fact for a later turn. Skip greetings and questions that stand alone.",
+            RuntimeValue.Object(parameters),
+            isRecallTool: false,
+            searchAllTypes: true,
+            defaultType: "semantic");
+    }
+
+    public static MemoryProgressToolInstance CreateRecallMemoryTool(GraphMemoryInstance memory, Interpreter interpreter, string? memoryScope = null)
+    {
+        var parameters = new JsonObject();
+        var properties = new JsonObject();
+
+        var queryProp = new JsonObject();
+        queryProp.Set("type", RuntimeValue.String("string"));
+        queryProp.Set("description", RuntimeValue.String("What to look up. Required. Use the user's words, not an empty query."));
+        properties.Set("query", RuntimeValue.Object(queryProp));
+
+        var maxResultsProp = new JsonObject();
+        maxResultsProp.Set("type", RuntimeValue.String("integer"));
+        maxResultsProp.Set("description", RuntimeValue.String("Maximum matches to return (default 5)."));
+        properties.Set("maxResults", RuntimeValue.Object(maxResultsProp));
+
+        parameters.Set("type", RuntimeValue.String("object"));
+        parameters.Set("properties", RuntimeValue.Object(properties));
+        parameters.Set("required", RuntimeValue.Array(new List<RuntimeValue> { RuntimeValue.String("query") }));
+
+        return new MemoryProgressToolInstance(
+            memory,
+            interpreter,
+            memoryScope,
+            "recall_memory",
+            "Search saved facts. Call only when the user refers to something from earlier. Do not call for greetings or self-contained questions.",
+            RuntimeValue.Object(parameters),
+            isRecallTool: true,
+            searchAllTypes: true,
+            defaultType: "semantic");
+    }
+
     public RuntimeValue ExecuteMemoryTool(RuntimeValue arguments)
     {
         if (arguments.Type != ValueType.Object)
@@ -114,8 +177,8 @@ public class MemoryProgressToolInstance : ToolInstance
         if (noteVal == null || noteVal.Type != ValueType.String || string.IsNullOrWhiteSpace(noteVal.AsString()))
             return RuntimeValue.String("Error: remember_progress requires a non-empty 'note' string");
 
-        var note = noteVal.AsString().Trim();
-        var memType = GetOptionalString(argsObj, "type") ?? "progress";
+        var note = AgentInstance.TruncateMemoryText(noteVal.AsString().Trim(), AgentInstance.MaxInjectedMemoryLineChars);
+        var memType = GetOptionalString(argsObj, "type") ?? _defaultType;
         var phase = GetOptionalString(argsObj, "phase");
 
         var metadata = new JsonObject();
@@ -136,27 +199,33 @@ public class MemoryProgressToolInstance : ToolInstance
 
     private RuntimeValue ExecuteRecall(ObjectInstance argsObj)
     {
-        var query = GetOptionalString(argsObj, "query") ?? "project progress files changed decisions";
+        var query = GetOptionalString(argsObj, "query");
+        if (_searchAllTypes && query == null)
+            return RuntimeValue.String("recall_memory requires a query. Pass what to look up, not an empty search.");
+        query ??= "project progress files changed decisions";
         var maxResults = 5;
         var maxVal = argsObj.Get("maxResults", null);
         if (maxVal != null && maxVal.Type == ValueType.Integer)
             maxResults = Math.Max(1, maxVal.AsInteger());
 
         var options = new JsonObject();
-        options.Set("recentCount", RuntimeValue.Integer(5));
-        options.Set("hybrid", RuntimeValue.Boolean(true));
-        options.Set("minScore", RuntimeValue.Float(0.5));
+        options.Set("recentCount", RuntimeValue.Integer(_searchAllTypes ? 0 : 5));
+        options.Set("hybrid", RuntimeValue.Boolean(!_searchAllTypes));
+        options.Set("minScore", RuntimeValue.Float(_searchAllTypes ? 0.2f : 0.5f));
         options.Set("synapse", RuntimeValue.Boolean(true));
         options.Set("hybridLexical", RuntimeValue.Boolean(true));
-        options.Set("lexicalWeight", RuntimeValue.Float(0.25));
-        options.Set("includeTypes", RuntimeValue.Array(new List<RuntimeValue>
+        options.Set("lexicalWeight", RuntimeValue.Float(_searchAllTypes ? 0.65f : 0.25f));
+        if (!_searchAllTypes)
         {
-            RuntimeValue.String("progress"),
-            RuntimeValue.String("decision"),
-            RuntimeValue.String("file"),
-            RuntimeValue.String("error"),
-            RuntimeValue.String("semantic")
-        }));
+            options.Set("includeTypes", RuntimeValue.Array(new List<RuntimeValue>
+            {
+                RuntimeValue.String("progress"),
+                RuntimeValue.String("decision"),
+                RuntimeValue.String("file"),
+                RuntimeValue.String("error"),
+                RuntimeValue.String("semantic")
+            }));
+        }
         var phase = GetOptionalString(argsObj, "phase");
         if (!string.IsNullOrWhiteSpace(phase))
             options.Set("phase", RuntimeValue.String(phase));
@@ -174,13 +243,31 @@ public class MemoryProgressToolInstance : ToolInstance
             _interpreter);
 
         if (results.Type != ValueType.Array || results.AsArray().Count == 0)
-            return RuntimeValue.String("No matching progress notes found.");
+            return RuntimeValue.String(_searchAllTypes ? "No matching facts found." : "No matching progress notes found.");
 
+        return RuntimeValue.String(FormatBoundedLines(results.AsArray()));
+    }
+
+    private static string FormatBoundedLines(List<RuntimeValue> memories)
+    {
         var lines = new List<string>();
-        foreach (var mem in results.AsArray())
-            lines.Add("- " + GraphMemoryInstance.FormatMemoryLine(mem));
+        var used = 0;
+        foreach (var mem in memories)
+        {
+            var line = GraphMemoryInstance.FormatMemoryLine(mem);
+            if (string.IsNullOrWhiteSpace(line))
+                continue;
+            line = AgentInstance.TruncateMemoryText(line, AgentInstance.MaxInjectedMemoryLineChars);
+            var room = AgentInstance.MaxInjectedMemoryChars - used;
+            if (room <= 0)
+                break;
+            if (line.Length > room)
+                line = AgentInstance.TruncateMemoryText(line, Math.Max(0, room - 3));
+            lines.Add("- " + line);
+            used += line.Length;
+        }
 
-        return RuntimeValue.String(string.Join("\n", lines));
+        return lines.Count == 0 ? "No matching facts found." : string.Join("\n", lines);
     }
 
     private static string? GetOptionalString(ObjectInstance argsObj, string key)

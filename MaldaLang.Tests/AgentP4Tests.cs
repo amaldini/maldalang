@@ -14,6 +14,42 @@ namespace MaldaLang.Tests;
 public class AgentP4Tests : TestBase
 {
     [Fact]
+    public void BuildWorkingMemorySuffix_CapsOversizedFacts()
+    {
+        var huge = new JsonObject();
+        huge.Set("fact", RuntimeValue.String(new string('A', 200_000)));
+        huge.Set("nodeId", RuntimeValue.String("n1"));
+        huge.Set("type", RuntimeValue.String("episodic"));
+        var second = new JsonObject();
+        second.Set("fact", RuntimeValue.String(new string('B', 200_000)));
+        second.Set("nodeId", RuntimeValue.String("n2"));
+
+        var injected = new List<string>();
+        var suffix = AgentInstance.BuildWorkingMemorySuffix(
+            new List<RuntimeValue>
+            {
+                RuntimeValue.Object(huge),
+                RuntimeValue.Object(second)
+            },
+            injected);
+
+        Assert.NotNull(suffix);
+        Assert.Contains("Relevant memories", suffix);
+        Assert.True(suffix!.Length < AgentInstance.MaxInjectedMemoryChars + 200);
+        Assert.DoesNotContain(new string('A', 2000), suffix);
+        Assert.Contains("n1", injected);
+    }
+
+    [Fact]
+    public void IsLlmTransportError_MatchesContextOverflowResponse()
+    {
+        var content = "Error: API request failed with status BadRequest. Response: {\"error\":{\"message\":\"maximum context length\"}}";
+        Assert.True(AgentInstance.IsLlmTransportError(content));
+        Assert.False(AgentInstance.IsLlmTransportError("Error: the file was not found"));
+        Assert.Equal(1503, AgentInstance.TruncateMemoryText(new string('x', 4000), AgentInstance.MaxInjectedMemoryLineChars).Length);
+    }
+
+    [Fact]
     public void LLMClient_BuildRequestBody_AppliesPromptOverrides()
     {
         var client = new LLMClientInstance

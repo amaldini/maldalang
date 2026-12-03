@@ -597,7 +597,8 @@ memory.clear();
             <li>Opzionalmente memorizza il prompt/risposta completi dopo ogni <code>think()</code> quando <code>setAutoRememberOnThink(true)</code> (default: <code>true</code> per gli agenti generici, spesso <code>false</code> nei loop autonomi lunghi), taggati con metadata <code>type: episodic</code>, <code>source: agent</code> e <code>scope</code> quando è attivo uno scope di memoria</li>
             <li>Interroga la memoria prima di ogni <code>think()</code> con <code>minScore: 0.5</code>, <code>excludeType: episodic</code> sul path semantico (i turni episodici recenti restano inclusi via <code>recentCount</code>), e <code>scope</code> opzionale da <code>setMemoryScope()</code> o <code>MALDA_CHAT_ID</code> (Telegram imposta <code>chat:{id}</code> per messaggio)</li>
             <li>Consente la memorizzazione manuale via <code>agent.remember()</code></li>
-            <li>Supporta tool LLM espliciti via <code>agent.addMemoryProgressTools()</code></li>
+            <li>Supporta tool LLM espliciti via <code>agent.addMemoryProgressTools()</code> e <code>agent.addMemoryTools()</code></li>
+            <li><code>setInjectMemoryOnThink(false)</code> salta l'iniezione automatica. <code>malda agent</code> lo fa e lascia al modello <code>recall_memory</code> o <code>recall_progress</code> solo quando serve un fatto precedente</li>
         </ul>
         <pre><code>var client = new OpenRouterClient();
 var agent = new Agent("Assistant", "helper", "You help users.", client);
@@ -629,7 +630,9 @@ if (memory != null) {
             <li><code>agent.getMemory()</code> - Ottiene l'istanza GraphMemory (o null se non abilitata)</li>
             <li><code>agent.setAutoRememberOnThink(enabled)</code> - Controlla se <code>think()</code> memorizza automaticamente il prompt e la risposta completi (default: <code>true</code>)</li>
             <li><code>agent.setMemoryScope(scope)</code> - Fissa letture/scritture di memoria a uno scope (es. <code>chat:123</code>); ha priorità su <code>MALDA_CHAT_ID</code> quando impostato. Usa <code>MALDA_MEMORY_SCOPE</code> in <code>assistant.malda</code> per un default personalizzato</li>
+            <li><code>agent.setInjectMemoryOnThink(enabled)</code> - Con <code>false</code>, <code>think()</code> non incolla la memoria nel prompt (default: <code>true</code>)</li>
             <li><code>agent.addMemoryProgressTools()</code> - Registra i tool <code>remember_progress</code> e <code>recall_progress</code> (richiede prima la memoria abilitata)</li>
+            <li><code>agent.addMemoryTools()</code> - Registra <code>remember_memory</code> e <code>recall_memory</code>. <code>recall_memory(query)</code> cerca i fatti salvati, inclusi i turni episodici vecchi, e restituisce un estratto breve</li>
         </ul>
 
         <h3>20.9.1 Tool di memoria del progresso</h3>

@@ -43,7 +43,9 @@ public class AgentInstance : ObjectInstance
     protected GraphMemoryInstance? _memory;
     protected Interpreter? _interpreter;
     private bool _autoRememberOnThink = true;
+    private bool _injectMemoryOnThink = true;
     private bool _memoryProgressToolsAdded;
+    private bool _memoryToolsAdded;
     private string? _memoryScope;
     private string? _memoryScopeParent;
     private List<string>? _memoryScopeHierarchy;
@@ -74,7 +76,7 @@ public class AgentInstance : ObjectInstance
         if (name == "think" || name == "addTool" || name == "getConversation" || name == "reset" ||
             name == "addToolByName" || name == "addAllTools" || name == "getAvailableTools" || name == "addSubAgent" ||
             name == "enableMemory" || name == "useMemory" || name == "getMemory" || name == "saveMemory" || name == "remember" ||
-            name == "setAutoRememberOnThink" || name == "setMemoryScope" || name == "setMemoryScopeParent" || name == "setMemoryScopeHierarchy" || name == "setMemoryRerank" || name == "addMemoryProgressTools" ||
+            name == "setAutoRememberOnThink" || name == "setInjectMemoryOnThink" || name == "setMemoryScope" || name == "setMemoryScopeParent" || name == "setMemoryScopeHierarchy" || name == "setMemoryRerank" || name == "addMemoryProgressTools" || name == "addMemoryTools" ||
             name == "setContextTrimHandoff" || name == "getEstimatedContextTokens" || name == "enableTracing")
         {
             var wrapper = new FunctionValue(null, null, false, null);
@@ -235,6 +237,10 @@ public class AgentInstance : ObjectInstance
         {
             throw new Exception("think() expects a string or PromptInstance argument.");
         }
+
+        // Remember the raw user text. Memory injection appends prior facts, and those
+        // facts must not be stored again or each turn nests the previous prompt.
+        var userText = prompt;
         
         // Report think() call to dashboard (non-blocking)
         try
@@ -246,8 +252,9 @@ public class AgentInstance : ObjectInstance
             // Silently ignore - dashboard reporting should not affect agent execution
         }
         
-        // If memory is enabled, query for relevant context and inject into prompt
-        if (_memory != null)
+        // If memory is enabled, query for relevant context and inject into prompt.
+        // malda agent turns this off and exposes recall_memory instead.
+        if (_memory != null && _injectMemoryOnThink)
         {
             try
             {
@@ -300,26 +307,12 @@ public class AgentInstance : ObjectInstance
                 var recentContext = _memory.CallMethod("getRecent", recentArgs, _interpreter!);
                 
                 var mergedMemories = MergeWorkingMemory(semanticContext, recentContext);
-                if (mergedMemories.Count > 0)
+                var injectedNodeIds = new List<string>();
+                var memorySuffix = BuildWorkingMemorySuffix(mergedMemories, injectedNodeIds);
+                if (memorySuffix != null)
                 {
-                    // Build context string from memories
-                    var contextBuilder = new System.Text.StringBuilder();
-                    contextBuilder.AppendLine("\n[Relevant memories from past interactions:]");
-                    foreach (var mem in mergedMemories)
-                    {
-                        contextBuilder.AppendLine("- " + GraphMemoryInstance.FormatMemoryLine(mem));
-                    }
-                    prompt = prompt + contextBuilder.ToString();
-                    
-                    _lastInjectedNodeIds = new List<string>();
-                    foreach (var mem in mergedMemories)
-                    {
-                        if (mem.Type != ValueType.Object || mem.AsObject() is not JsonObject memObj)
-                            continue;
-                        var nodeId = memObj.Get("nodeId", null);
-                        if (nodeId != null && nodeId.Type == ValueType.String && !string.IsNullOrWhiteSpace(nodeId.AsString()))
-                            _lastInjectedNodeIds.Add(nodeId.AsString());
-                    }
+                    prompt += memorySuffix;
+                    _lastInjectedNodeIds = injectedNodeIds;
                 }
                 else
                 {
@@ -369,7 +362,7 @@ public class AgentInstance : ObjectInstance
                 if (responseObj is JsonObject jsonObj)
                 {
                     var content = jsonObj.Get("content");
-                    if (content.Type == ValueType.String)
+                    if (content.Type == ValueType.String && !IsLlmTransportError(content.AsString()))
                     {
                         var metadata = new JsonObject();
                         metadata.Set("type", RuntimeValue.String("episodic"));
@@ -379,8 +372,8 @@ public class AgentInstance : ObjectInstance
                             metadata.Set("scope", RuntimeValue.String(memoryScope));
                         _memory.CallMethod("remember", new List<RuntimeValue> 
                         { 
-                            RuntimeValue.String(prompt),
-                            content,
+                            RuntimeValue.String(TruncateMemoryText(userText, MaxInjectedMemoryLineChars)),
+                            RuntimeValue.String(TruncateMemoryText(content.AsString(), MaxInjectedMemoryLineChars)),
                             RuntimeValue.Object(metadata)
                         }, _interpreter!);
                     }
@@ -395,6 +388,81 @@ public class AgentInstance : ObjectInstance
         return response;
     }
     
+    internal const int MaxInjectedMemoryLineChars = 1500;
+    internal const int MaxInjectedMemoryChars = 6000;
+
+    /// <summary>
+    /// Appends a bounded memory block. Each line and the whole block are capped so a
+    /// single oversized fact (or a fact that already contains older prompts) cannot
+    /// blow the provider context window.
+    /// </summary>
+    internal static string? BuildWorkingMemorySuffix(IReadOnlyList<RuntimeValue> memories, List<string> injectedNodeIds)
+    {
+        injectedNodeIds.Clear();
+        if (memories == null || memories.Count == 0)
+            return null;
+
+        var body = new System.Text.StringBuilder();
+        var used = 0;
+        foreach (var mem in memories)
+        {
+            var line = GraphMemoryInstance.FormatMemoryLine(mem);
+            if (string.IsNullOrWhiteSpace(line))
+                continue;
+
+            var room = MaxInjectedMemoryChars - used;
+            if (room <= 0)
+                break;
+            if (line.Length > MaxInjectedMemoryLineChars)
+                line = line.Substring(0, MaxInjectedMemoryLineChars) + "...";
+            if (line.Length > room)
+            {
+                var take = Math.Max(0, room - 3);
+                line = (take > 0 ? line.Substring(0, take) : "") + "...";
+            }
+
+            body.Append("- ").AppendLine(line);
+            used += line.Length;
+
+            if (mem.Type == ValueType.Object && mem.AsObject() is JsonObject memObj)
+            {
+                var nodeId = memObj.Get("nodeId", null);
+                if (nodeId != null && nodeId.Type == ValueType.String && !string.IsNullOrWhiteSpace(nodeId.AsString()))
+                    injectedNodeIds.Add(nodeId.AsString());
+            }
+        }
+
+        if (body.Length == 0)
+            return null;
+
+        var suffix = new System.Text.StringBuilder();
+        suffix.AppendLine();
+        suffix.AppendLine("[Relevant memories from past interactions:]");
+        suffix.Append(body);
+        return suffix.ToString();
+    }
+
+    internal static string TruncateMemoryText(string? text, int maxChars)
+    {
+        if (string.IsNullOrEmpty(text) || maxChars <= 0 || text.Length <= maxChars)
+            return text ?? "";
+        return text.Substring(0, maxChars) + "...";
+    }
+
+    internal static bool IsLlmTransportError(string? content)
+    {
+        if (string.IsNullOrEmpty(content) || !content.StartsWith("Error: ", StringComparison.Ordinal))
+            return false;
+        return content.StartsWith("Error: API request failed", StringComparison.Ordinal)
+            || content.StartsWith("Error: Exception during", StringComparison.Ordinal)
+            || content.StartsWith("Error: LLM client not initialized", StringComparison.Ordinal)
+            || content.StartsWith("Error: Unable to get response", StringComparison.Ordinal)
+            || content.StartsWith("Error: Invalid API response", StringComparison.Ordinal)
+            || content.StartsWith("Error: No choices", StringComparison.Ordinal)
+            || content.StartsWith("Error: Server request failed", StringComparison.Ordinal)
+            || content.StartsWith("Error: Invalid server response", StringComparison.Ordinal);
+    }
+
     private static List<RuntimeValue> MergeWorkingMemory(RuntimeValue semanticContext, RuntimeValue recentContext)
     {
         var merged = new List<RuntimeValue>();
@@ -605,6 +673,17 @@ public class AgentInstance : ObjectInstance
                     throw new Exception("setAutoRememberOnThink() expects 1 boolean argument");
                 _autoRememberOnThink = args[0].AsBoolean();
                 return RuntimeValue.Null();
+
+            case "setInjectMemoryOnThink":
+                if (args.Count != 1 || args[0].Type != ValueType.Boolean)
+                    throw new Exception("setInjectMemoryOnThink() expects 1 boolean argument");
+                _injectMemoryOnThink = args[0].AsBoolean();
+                return RuntimeValue.Null();
+
+            case "addMemoryTools":
+                if (args.Count != 0)
+                    throw new Exception("addMemoryTools() expects no arguments");
+                return AddMemoryTools();
             
             case "setMemoryScope":
                 if (args.Count != 1 || args[0].Type != ValueType.String)
@@ -945,6 +1024,29 @@ public class AgentInstance : ObjectInstance
             "recall_progress(query?, maxResults?, phase?) retrieves recent and relevant notes. " +
             "When a memory scope is active, progress notes are scoped automatically.");
         
+        return RuntimeValue.Null();
+    }
+
+    public RuntimeValue AddMemoryTools()
+    {
+        if (_memory == null)
+            throw new Exception("addMemoryTools() requires memory — call useMemory() or enableMemory() first");
+        if (_interpreter == null)
+            throw new Exception("Interpreter not set for Agent");
+        if (_memoryToolsAdded)
+            return RuntimeValue.Null();
+
+        var memoryScope = ResolveMemoryScope();
+        AddTool(MemoryProgressToolInstance.CreateRememberMemoryTool(_memory, _interpreter, memoryScope));
+        AddTool(MemoryProgressToolInstance.CreateRecallMemoryTool(_memory, _interpreter, memoryScope));
+        _memoryToolsAdded = true;
+
+        AppendToSystemPrompt(
+            "\nMemory is not preloaded. remember_memory(note) saves one short fact. " +
+            "recall_memory(query) searches saved facts and old episodic turns. " +
+            "Call recall_memory only when the user refers to something from earlier. " +
+            "Do not call it for greetings or questions that stand alone.");
+
         return RuntimeValue.Null();
     }
 }

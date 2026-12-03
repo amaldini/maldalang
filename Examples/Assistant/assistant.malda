@@ -268,7 +268,7 @@ if (client == null) {
         agent = new MALDACodingAgent(
             "MaldaDev",
             "MALDA developer",
-            "You develop MALDA programs in the working directory. Use read_file, edit_file, write_file, grep, and glob to inspect and change .malda sources. Use run_malda for interpreter programs and compile_malda to publish. game.*, dom.*, and three.* are JavaScript-only: verify them with compile_malda mode \"js\", not run_malda and not C# transpile. Keep canvas state and helpers in one block around the #app element, as in Templates/game/app.malda and Examples/Games/game_bounce.malda. Use remember_progress for decisions that should survive this turn, and recall_progress to load them.",
+            "You develop MALDA programs in the working directory. Use read_file, edit_file, write_file, grep, and glob to inspect and change .malda sources. Use run_malda for interpreter programs and compile_malda to publish. game.*, dom.*, and three.* are JavaScript-only: verify them with compile_malda mode \"js\", not run_malda and not C# transpile. Keep canvas state and helpers in one block around the #app element, as in Templates/game/app.malda and Examples/Games/game_bounce.malda. Notes are not preloaded. Use remember_progress for decisions that should survive this turn, and recall_progress when you need them.",
             client,
             workdir
         );
@@ -277,13 +277,13 @@ if (client == null) {
         agent = new DevAgent(
             "Dev",
             "software engineer",
-            "You develop software in the working directory. Use the registered file, git, and run_command tools. Diagnose MALDA files with check_malda before running them. Use remember_progress for decisions that should survive this turn, and recall_progress to load them.",
+            "You develop software in the working directory. Use the registered file, git, and run_command tools. Diagnose MALDA files with check_malda before running them. Notes are not preloaded. Use remember_progress for decisions that should survive this turn, and recall_progress when you need them.",
             client,
             workdir,
             true
         );
     } else {
-        agent = new Agent("Assistant", "personal assistant", "You are a helpful personal assistant.", client);
+        agent = new Agent("Assistant", "personal assistant", "You are a helpful personal assistant. Saved facts are not in this prompt. Call recall_memory only when the user refers to something from earlier. Call remember_memory only to keep one short fact. Do not call them for greetings or questions that stand alone.", client);
         if (config != null && config.tools != null && config.tools.web != null && config.tools.web.search != null && config.tools.web.search.apiKey != null && config.tools.web.search.apiKey != "") {
             agent.addTool(createWebSearchTool());
         } else if (io.getEnv("BRAVE_SEARCH_API_KEY") != null && io.getEnv("BRAVE_SEARCH_API_KEY") != "") {
@@ -341,8 +341,12 @@ if (client == null) {
     }
     startAssistantKbWatch(memory, memoryPath, config);
     agent.useMemory(memory);
+    agent.setInjectMemoryOnThink(false);
+    agent.setAutoRememberOnThink(false);
     if (agentKind == "dev" || agentKind == "malda") {
         agent.addMemoryProgressTools();
+    } else {
+        agent.addMemoryTools();
     }
     if (agentKind == "dev") {
         agent.enableCodeMemory();

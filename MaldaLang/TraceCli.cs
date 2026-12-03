@@ -381,7 +381,9 @@ public static class TraceCli
         "web_search",
         "ask_user",
         "remember_progress",
-        "recall_progress"
+        "recall_progress",
+        "remember_memory",
+        "recall_memory"
     };
 
     private static string BoolLabel(bool? value) =>
