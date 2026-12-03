@@ -79,6 +79,12 @@ Compact rules for generating correct `.malda`. Prefer this over scraping HTML ma
   `docs/llm/few-shot/36_agents_plan.malda`, `docs/llm/few-shot/37_agents_handoff_think.malda`,
   `docs/llm/few-shot/38_agents_review_reject.malda`, `docs/llm/few-shot/39_agents_plan_verdict.malda`,
   `docs/llm/few-shot/40_agents_consult.malda`, `docs/llm/few-shot/41_agents_plan_out.malda`.
+  Inference harness: keep model ids on the clients. `tierFor` sends a `Low` draft to the
+  open client and a `High` draft to the closed client. A failed open `-> Patch` escalates
+  once to the closed client. The closed client also sits on the `review` edge and returns
+  a short verdict. Quote the pull request from those tiers (`open` price 0, `closed` a
+  constant). Offline: null clients, `evalPrompt`, `think: false`. Example:
+  `Examples/Agents/inference_harness.malda`. Few-shot: `docs/llm/few-shot/49_inference_harness.malda`.
   File / HTTP / MCP / shell tools that should not invent a path, URL, tool name, or
   argv take a capability token, not a string: `cap.fileRead("notes.md")` then
   `cap.read(token)`; `cap.httpGet("https://example.com")` then `cap.fetch`;

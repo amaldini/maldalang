@@ -1,0 +1,144 @@
+// Offline golden: route most drafts to an open-weight model, supervise with a
+// short closed-model verdict, and escalate once when the open draft fails.
+// Clients stay null so construction does not download a model.
+// A live run assigns LlamaCppClient (or a self-hosted OpenAI-compatible server)
+// to openClient and OpenRouterClient / LLMClient to closedClient. Prompts, the
+// team graph, and the ledger stay the same.
+// Run: malda Examples/Agents/inference_harness.malda
+//
+// Closed-tier price is the constant 3. Open-tier price is 0. Each pull request
+// pays for one author tier plus one closed verdict. A failed open draft pays
+// the open price, then one closed rewrite, and still one closed verdict.
+
+schema Patch { path: string; summary: string; }
+schema Verdict { approved: bool; note: string; }
+type Stakes = Low | High;
+
+const CLOSED_PRICE = 3;
+
+function tierFor(stakes) {
+    if (stakes == "High") {
+        return "closed";
+    }
+    return "open";
+}
+
+function stakesName(variant) {
+    match variant {
+        case Low(): return "Low";
+        case High(): return "High";
+    }
+}
+
+function emptyLedger() {
+    return { open: 0, closed: 0, escalations: 0 };
+}
+
+function charge(ledger, tier) {
+    if (tier == "closed") {
+        ledger.closed = ledger.closed + CLOSED_PRICE;
+    }
+    return ledger;
+}
+
+function quotePullRequest(stakes, openOk) {
+    var ledger = emptyLedger();
+    var tier = tierFor(stakes);
+    if (tier == "open" && openOk == false) {
+        charge(ledger, "open");
+        ledger.escalations = ledger.escalations + 1;
+        tier = "closed";
+    }
+    charge(ledger, tier);
+    charge(ledger, "closed");
+    return ledger;
+}
+
+@budget(tokens: 8000, cost: 0.05)
+prompt classify(task) -> Stakes {
+    user: "{task}";
+}
+
+@budget(tokens: 8000, cost: 0.05)
+prompt draft(task) -> Patch {
+    user: "{task}";
+}
+
+var openClient = null;
+var closedClient = null;
+
+var team = agents.team(
+    [
+        { name: "Coder", role: "programmer", instructions: "Smallest correct diff.", client: openClient },
+        { name: "Closer", role: "programmer", instructions: "Rewrite high-stakes diffs.", client: closedClient },
+        { name: "Supervisor", role: "reviewer", instructions: "Reject what you would not merge.", client: closedClient }
+    ],
+    graph directed {
+        nodes: ["Coder", "Closer", "Supervisor"],
+        edges: [
+            { from: "Coder", to: "Supervisor", rel: "review", contract: "Patch" },
+            { from: "Closer", to: "Supervisor", rel: "review", contract: "Patch" },
+            { from: "Supervisor", to: "Coder", rel: "reject", contract: "Patch" },
+            { from: "Supervisor", to: "Closer", rel: "reject", contract: "Patch" }
+        ]
+    }
+);
+
+var lowClass = evalPrompt(classify("rename a helper"), dict { "tag": "Low" });
+io.print(lowClass.ok);
+io.print(tierFor(stakesName(lowClass.data)));
+
+var highClass = evalPrompt(classify("change the public login API"), dict { "tag": "High" });
+io.print(tierFor(stakesName(highClass.data)));
+
+var lowQuote = quotePullRequest("Low", true);
+io.print(lowQuote.open);
+io.print(lowQuote.closed);
+io.print(lowQuote.escalations);
+
+var lowPlan = executePlan({
+    think: false,
+    steps: [
+        { id: "write", description: "Draft the patch", role: "Coder", out: "Patch", fixture: { path: "a.malda", summary: "rename" } },
+        { id: "review", description: "Short verdict", role: "Supervisor", dependsOn: ["write"], out: "Verdict", fixture: { approved: true, note: "ship" } }
+    ]
+}, team);
+io.print(lowPlan.results[0].data.path);
+io.print(lowPlan.results[1].data.approved);
+
+var highQuote = quotePullRequest("High", true);
+io.print(highQuote.open);
+io.print(highQuote.closed);
+io.print(highQuote.escalations);
+
+var badOpen = evalPrompt(draft("rename a helper"), dict { "path": 1, "summary": "nope" });
+io.print(badOpen.ok);
+
+var badPlan = executePlan({
+    think: false,
+    steps: [
+        { id: "write", description: "Draft the patch", role: "Coder", out: "Patch", fixture: { path: 1, summary: "nope" } },
+        { id: "review", description: "Short verdict", role: "Supervisor", dependsOn: ["write"], out: "Verdict", fixture: { approved: true, note: "ship" } }
+    ]
+}, team);
+io.print(badPlan.failed[0]);
+io.print(badPlan.skipped[0]);
+
+var escalated = quotePullRequest("Low", badOpen.ok);
+io.print(escalated.open);
+io.print(escalated.closed);
+io.print(escalated.escalations);
+
+var rewritten = executePlan({
+    think: false,
+    steps: [
+        { id: "write", description: "Rewrite on the closed tier", role: "Closer", out: "Patch", fixture: { path: "a.malda", summary: "rename" } },
+        { id: "review", description: "Short verdict", role: "Supervisor", dependsOn: ["write"], out: "Verdict", fixture: { approved: true, note: "ship" } }
+    ]
+}, team);
+io.print(rewritten.completed.length);
+io.print(rewritten.results[0].data.summary);
+
+var hop = team.review("Coder", "Supervisor", { path: "a.malda", summary: "rename" });
+io.print(hop.ok);
+io.print(hop.approved);
