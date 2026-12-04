@@ -17,6 +17,7 @@ public class MemoryProgressToolInstance : ToolInstance
     private readonly bool _searchAllTypes;
     private readonly string _defaultType;
     private readonly string? _memoryScope;
+    private readonly IReadOnlyList<string>? _scopeHierarchy;
 
     private MemoryProgressToolInstance(
         GraphMemoryInstance memory,
@@ -27,7 +28,8 @@ public class MemoryProgressToolInstance : ToolInstance
         RuntimeValue parameters,
         bool isRecallTool,
         bool searchAllTypes = false,
-        string defaultType = "progress")
+        string defaultType = "progress",
+        IReadOnlyList<string>? scopeHierarchy = null)
     {
         _memory = memory;
         _interpreter = interpreter;
@@ -35,6 +37,7 @@ public class MemoryProgressToolInstance : ToolInstance
         _isRecallTool = isRecallTool;
         _searchAllTypes = searchAllTypes;
         _defaultType = defaultType;
+        _scopeHierarchy = scopeHierarchy;
         Initialize(name, description, parameters, null);
     }
 
@@ -131,7 +134,11 @@ public class MemoryProgressToolInstance : ToolInstance
             defaultType: "semantic");
     }
 
-    public static MemoryProgressToolInstance CreateRecallMemoryTool(GraphMemoryInstance memory, Interpreter interpreter, string? memoryScope = null)
+    public static MemoryProgressToolInstance CreateRecallMemoryTool(
+        GraphMemoryInstance memory,
+        Interpreter interpreter,
+        string? memoryScope = null,
+        IReadOnlyList<string>? scopeHierarchy = null)
     {
         var parameters = new JsonObject();
         var properties = new JsonObject();
@@ -155,11 +162,12 @@ public class MemoryProgressToolInstance : ToolInstance
             interpreter,
             memoryScope,
             "recall_memory",
-            "Search saved facts. Call only when the user refers to something from earlier. Do not call for greetings or self-contained questions.",
+            "Search saved facts. Call only when the user refers to something from earlier. Do not call for greetings or self-contained questions. Questions about the user also return the saved name.",
             RuntimeValue.Object(parameters),
             isRecallTool: true,
             searchAllTypes: true,
-            defaultType: "semantic");
+            defaultType: "semantic",
+            scopeHierarchy: scopeHierarchy);
     }
 
     public RuntimeValue ExecuteMemoryTool(RuntimeValue arguments)
@@ -178,6 +186,18 @@ public class MemoryProgressToolInstance : ToolInstance
             return RuntimeValue.String("Error: remember_progress requires a non-empty 'note' string");
 
         var note = AgentInstance.TruncateMemoryText(noteVal.AsString().Trim(), AgentInstance.MaxInjectedMemoryLineChars);
+        if (_searchAllTypes)
+        {
+            var extracted = AgentInstance.TryExtractStatedName(note);
+            if (extracted != null)
+            {
+                var nameNodeId = _memory.ReplaceCategoryFact(
+                    AgentInstance.UserNameCategory,
+                    AgentInstance.FormatUserNameFact(extracted),
+                    _memoryScope);
+                return RuntimeValue.String($"Saved progress note ({nameNodeId}).");
+            }
+        }
         var memType = GetOptionalString(argsObj, "type") ?? _defaultType;
         var phase = GetOptionalString(argsObj, "phase");
 
@@ -208,25 +228,25 @@ public class MemoryProgressToolInstance : ToolInstance
         if (maxVal != null && maxVal.Type == ValueType.Integer)
             maxResults = Math.Max(1, maxVal.AsInteger());
 
+        if (_searchAllTypes)
+            return ExecuteFactRecall(query, maxResults);
+
         var options = new JsonObject();
-        options.Set("recentCount", RuntimeValue.Integer(_searchAllTypes ? 0 : 5));
-        options.Set("hybrid", RuntimeValue.Boolean(!_searchAllTypes));
-        options.Set("minScore", RuntimeValue.Float(_searchAllTypes ? 0.2f : 0.5f));
+        options.Set("recentCount", RuntimeValue.Integer(5));
+        options.Set("hybrid", RuntimeValue.Boolean(true));
+        options.Set("minScore", RuntimeValue.Float(0.5f));
         options.Set("synapse", RuntimeValue.Boolean(true));
         options.Set("hybridLexical", RuntimeValue.Boolean(true));
-        options.Set("lexicalWeight", RuntimeValue.Float(_searchAllTypes ? 0.65f : 0.25f));
+        options.Set("lexicalWeight", RuntimeValue.Float(0.25f));
         options.Set("excludeType", RuntimeValue.String("pending"));
-        if (!_searchAllTypes)
+        options.Set("includeTypes", RuntimeValue.Array(new List<RuntimeValue>
         {
-            options.Set("includeTypes", RuntimeValue.Array(new List<RuntimeValue>
-            {
-                RuntimeValue.String("progress"),
-                RuntimeValue.String("decision"),
-                RuntimeValue.String("file"),
-                RuntimeValue.String("error"),
-                RuntimeValue.String("semantic")
-            }));
-        }
+            RuntimeValue.String("progress"),
+            RuntimeValue.String("decision"),
+            RuntimeValue.String("file"),
+            RuntimeValue.String("error"),
+            RuntimeValue.String("semantic")
+        }));
         var phase = GetOptionalString(argsObj, "phase");
         if (!string.IsNullOrWhiteSpace(phase))
             options.Set("phase", RuntimeValue.String(phase));
@@ -244,7 +264,35 @@ public class MemoryProgressToolInstance : ToolInstance
             _interpreter);
 
         if (results.Type != ValueType.Array || results.AsArray().Count == 0)
-            return RuntimeValue.String(_searchAllTypes ? "No matching facts found." : "No matching progress notes found.");
+            return RuntimeValue.String("No matching progress notes found.");
+
+        return RuntimeValue.String(FormatBoundedLines(results.AsArray()));
+    }
+
+    private RuntimeValue ExecuteFactRecall(string query, int maxResults)
+    {
+        var options = new JsonObject();
+        if (!string.IsNullOrWhiteSpace(_memoryScope))
+            options.Set("scope", RuntimeValue.String(_memoryScope));
+        if (_scopeHierarchy != null && _scopeHierarchy.Count > 0)
+        {
+            options.Set(
+                "scopeHierarchy",
+                RuntimeValue.Array(_scopeHierarchy.Select(RuntimeValue.String).ToList()));
+        }
+
+        var results = _memory.CallMethod(
+            "recall",
+            new List<RuntimeValue>
+            {
+                RuntimeValue.String(query),
+                RuntimeValue.Integer(maxResults),
+                RuntimeValue.Object(options)
+            },
+            _interpreter);
+
+        if (results.Type != ValueType.Array || results.AsArray().Count == 0)
+            return RuntimeValue.String("No matching facts found.");
 
         return RuntimeValue.String(FormatBoundedLines(results.AsArray()));
     }

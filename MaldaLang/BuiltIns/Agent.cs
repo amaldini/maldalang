@@ -327,6 +327,12 @@ public class AgentInstance : ObjectInstance
                 var recentContext = _memory.CallMethod("getRecent", recentArgs, _interpreter!);
                 
                 var mergedMemories = MergeWorkingMemory(semanticContext, recentContext);
+                if (GraphMemoryInstance.IsUserIdentityQuestion(userText))
+                {
+                    var identityHits = RecallNodes(userText, 5);
+                    if (identityHits.Count > 0)
+                        mergedMemories = PrependUniqueMemories(identityHits, mergedMemories);
+                }
                 var injectedNodeIds = new List<string>();
                 var memorySuffix = BuildWorkingMemorySuffix(mergedMemories, injectedNodeIds);
                 if (memorySuffix != null)
@@ -482,10 +488,10 @@ public class AgentInstance : ObjectInstance
         return MemoryQuestionPattern.IsMatch(text);
     }
 
-    internal const string UserNameCategory = "user-name";
+    internal const string UserNameCategory = GraphMemoryInstance.UserNameCategory;
 
     private static readonly System.Text.RegularExpressions.Regex StatedNamePattern = new(
-        @"\b(?:mi\s+chiamo|il\s+mio\s+nome\s+(?:è|e)(?![\p{L}])|chiamami|my\s+name\s+is|i\s+am\s+called|call\s+me)\b\s*[:\-–]?\s*(?<name>[^\r\n]+)",
+        @"(?:\b(?:mi\s+chiamo|il\s+mio\s+nome\s+(?:è|e)(?![\p{L}])|chiamami|my\s+name\s+is|i\s+am\s+called|call\s+me|l['’]?utente\s+si\s+chiama|the\s+user(?:['’]s)?\s+name\s+is)\b|(?:^|\n)\s*(?:si\s+chiama|nome\s*[:=]))\s*[:\-–]?\s*(?<name>[^\r\n]+)",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase
         | System.Text.RegularExpressions.RegexOptions.CultureInvariant
         | System.Text.RegularExpressions.RegexOptions.Compiled);
@@ -761,36 +767,62 @@ public class AgentInstance : ObjectInstance
     }
 
     private static readonly System.Text.RegularExpressions.Regex MemoryQuestionPattern = new(
-        @"\b(ricordi|ti ricordi|come mi chiamo|il mio nome|la volta scorsa|la scorsa volta|cosa ti ho detto|che ti ho detto|ti ho detto|do you remember|what did i (?:tell|say)|what(?:'s| is) my name|last time)\b|l'altra volta",
+        @"\b(ricordi|ti ricordi|come mi chiamo|il mio nome|chi sono|cosa sai di me|cosa sai su di me|who am i|what do you know about me|la volta scorsa|la scorsa volta|cosa ti ho detto|che ti ho detto|ti ho detto|do you remember|what did i (?:tell|say)|what(?:'s| is) my name|last time)\b|l'altra volta",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase
         | System.Text.RegularExpressions.RegexOptions.CultureInvariant
         | System.Text.RegularExpressions.RegexOptions.Compiled);
 
-    private string? QueryMemoryForQuestion(string question)
+    private List<RuntimeValue> RecallNodes(string question, int maxResults)
     {
-        if (_memory == null || _interpreter == null)
-            return null;
+        if (_memory == null || _interpreter == null || string.IsNullOrWhiteSpace(question))
+            return new List<RuntimeValue>();
+        var results = _memory.CallMethod("recall", new List<RuntimeValue>
+        {
+            RuntimeValue.String(question),
+            RuntimeValue.Integer(maxResults),
+            RuntimeValue.Object(BuildRecallOptions())
+        }, _interpreter);
+        return results.Type == ValueType.Array ? results.AsArray() : new List<RuntimeValue>();
+    }
+
+    private JsonObject BuildRecallOptions()
+    {
         var options = new JsonObject();
-        options.Set("recentCount", RuntimeValue.Integer(0));
-        options.Set("hybrid", RuntimeValue.Boolean(false));
-        options.Set("minScore", RuntimeValue.Float(0.2f));
-        options.Set("synapse", RuntimeValue.Boolean(true));
-        options.Set("hybridLexical", RuntimeValue.Boolean(true));
-        options.Set("lexicalWeight", RuntimeValue.Float(0.65f));
-        options.Set("excludeType", RuntimeValue.String("pending"));
         var memoryScope = ResolveMemoryScope();
         if (!string.IsNullOrWhiteSpace(memoryScope))
             options.Set("scope", RuntimeValue.String(memoryScope));
-        var results = _memory.CallMethod("query", new List<RuntimeValue>
+        var hierarchy = BuildMemoryScopeHierarchy(memoryScope);
+        if (hierarchy.Count > 0)
+            options.Set("scopeHierarchy", RuntimeValue.Array(hierarchy.Select(RuntimeValue.String).ToList()));
+        return options;
+    }
+
+    private static List<RuntimeValue> PrependUniqueMemories(List<RuntimeValue> first, List<RuntimeValue> rest)
+    {
+        var merged = new List<RuntimeValue>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        void Add(RuntimeValue value)
         {
-            RuntimeValue.String(question),
-            RuntimeValue.Integer(5),
-            RuntimeValue.Object(options)
-        }, _interpreter);
-        if (results.Type != ValueType.Array || results.AsArray().Count == 0)
+            var key = GraphMemoryInstance.FormatMemoryLine(value);
+            if (string.IsNullOrWhiteSpace(key))
+                key = value.ToString() ?? "";
+            if (seen.Add(key))
+                merged.Add(value);
+        }
+        foreach (var value in first)
+            Add(value);
+        foreach (var value in rest)
+            Add(value);
+        return merged;
+    }
+
+    private string? QueryMemoryForQuestion(string question)
+    {
+        var results = RecallNodes(question, 5);
+        if (results.Count == 0)
             return null;
         var injected = new List<string>();
-        var suffix = BuildWorkingMemorySuffix(results.AsArray(), injected);
+        var suffix = BuildWorkingMemorySuffix(results, injected);
         if (suffix == null)
             return null;
         return suffix.Replace(
@@ -1405,8 +1437,9 @@ public class AgentInstance : ObjectInstance
             return RuntimeValue.Null();
 
         var memoryScope = ResolveMemoryScope();
+        var hierarchy = BuildMemoryScopeHierarchy(memoryScope);
         AddTool(MemoryProgressToolInstance.CreateRememberMemoryTool(_memory, _interpreter, memoryScope));
-        AddTool(MemoryProgressToolInstance.CreateRecallMemoryTool(_memory, _interpreter, memoryScope));
+        AddTool(MemoryProgressToolInstance.CreateRecallMemoryTool(_memory, _interpreter, memoryScope, hierarchy));
         _memoryToolsAdded = true;
 
         AppendToSystemPrompt(
@@ -1414,7 +1447,8 @@ public class AgentInstance : ObjectInstance
             "recall_memory(query) searches saved facts and old episodic turns. " +
             "Call recall_memory only when the user refers to something from earlier. " +
             "Do not call it for greetings or questions that stand alone. " +
-            "A name the user states is saved on that turn. Other facts they state are summarized when the session ends; call recall_memory when a later question depends on something they told you.");
+            "A name the user states is saved on that turn and recall_memory returns it even when the question uses different words. " +
+            "Other facts they state are summarized when the session ends; call recall_memory when a later question depends on something they told you.");
 
         return RuntimeValue.Null();
     }

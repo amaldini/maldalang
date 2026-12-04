@@ -523,6 +523,7 @@ public partial class LanguageService
             members.Add(new CompletionItem { Label = "remember", Kind = "method", Detail = "remember(fact, context?, metadata?)", InsertText = "remember()" });
             members.Add(new CompletionItem { Label = "query", Kind = "method", Detail = "query(query, maxResults?, options?) — array of hits; options.grounded wraps citations", InsertText = "query()" });
             members.Add(new CompletionItem { Label = "ask", Kind = "method", Detail = "ask(query, maxResults?, options?) — grounded wrapper with citations", InsertText = "ask()" });
+            members.Add(new CompletionItem { Label = "recall", Kind = "method", Detail = "recall(question, maxResults?, options?) — name slot, several probes, recent facts", InsertText = "recall()" });
             members.Add(new CompletionItem { Label = "getRecent", Kind = "method", Detail = "getRecent(count?)", InsertText = "getRecent()" });
             members.Add(new CompletionItem { Label = "getLastQueryDiagnostics", Kind = "method", Detail = "getLastQueryDiagnostics()", InsertText = "getLastQueryDiagnostics()" });
         }
