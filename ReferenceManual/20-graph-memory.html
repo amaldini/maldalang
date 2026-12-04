@@ -408,6 +408,25 @@ var also = memory.query("preferences", 5, { "minScore": 0, "grounded": true });
 var manual = grounded.wrap(also.value, also.citations);</code></pre>
         <p><code>ask(query, maxResults?, options?)</code> uses the same retrieval as <code>query</code>, then wraps hits. Plain <code>query</code> without <code>grounded: true</code> still returns an array. There is no flat <code>grounded()</code> alias. Example: <code>Examples/Memory/grounded_ask.malda</code>.</p>
 
+        <h3>20.3.16 Multi-key recall (<code>recall</code>)</h3>
+        <p><code>recall(question, maxResults?, options?)</code> is what the agent uses when one <code>query</code> on the user's sentence is not enough. It does three things:</p>
+        <ul>
+            <li>When the question is about the user (a name, «chi sono», «cosa sai di me», «what is my name»), it reads the <code>user-name</code> category first. The lookup walks <code>scopeHierarchy</code> from the most specific scope to <code>global</code>. Without that list it uses <code>scope</code>, then <code>scopeParent</code>, then <code>global</code>.</li>
+            <li>It probes the original sentence, the content words alone, and, for name questions, the canonical key <code>nome user name</code>. Probes use BM25 (<code>lexicalWeight</code> 0.3, <code>lexicalMinScore</code> 0) and a vector floor of 0.5, and they do not walk the graph.</li>
+            <li>When the question is about who the user is, or a user question matches nothing, it adds recent <code>semantic</code> facts from those scopes.</li>
+        </ul>
+        <p>A <code>remember</code> with <code>category: "user-name"</code> also indexes the aliases <code>nome</code>, <code>name</code>, and <code>chiamo</code>. <code>maxResults</code> defaults to 5. <code>scope</code>, <code>scopeHierarchy</code>, and <code>scopeParent</code> match <code>query</code>.</p>
+        <pre><code data-run="true" data-expect="The user's name is Andrea.\ntrue\ntrue">var memory = new GraphMemory();
+memory.initialize();
+memory.remember("The user's name is Andrea.", "", { "type": "semantic", "category": "user-name" });
+memory.remember("The user lives in Milan.", "", { "type": "semantic" });
+var hits = memory.recall("come mi chiamo?");
+print(hits[0].fact);
+var broad = memory.recall("chi sono?");
+print(broad.length &gt;= 2);
+var other = memory.recall("che ore sono?");
+print(other.length == 0);</code></pre>
+
         <h2>20.4 Finding Related Nodes</h2>
         <p>The <code>findRelated()</code> method returns memory objects reachable from a node via graph traversal (BFS over outgoing edges, including auto-linked <code>related_to</code> neighbors):</p>
         <pre><code>var memory = new GraphMemory();

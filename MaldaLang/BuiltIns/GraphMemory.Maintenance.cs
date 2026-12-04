@@ -510,7 +510,7 @@ public partial class GraphMemoryInstance
     /// One durable fact per category, such as the user's name. A later statement
     /// replaces the previous fact in the same scope instead of stacking copies.
     /// </summary>
-    internal void ReplaceCategoryFact(string category, string fact, string? scope, string type = "semantic")
+    internal string ReplaceCategoryFact(string category, string fact, string? scope, string type = "semantic")
     {
         ForgetCategory(category, scope);
         EnsureInitialized();
@@ -521,11 +521,12 @@ public partial class GraphMemoryInstance
         metadata.Set("category", RuntimeValue.String(category));
         if (!string.IsNullOrWhiteSpace(scope))
             metadata.Set("scope", RuntimeValue.String(scope));
-        CallRemember(new List<RuntimeValue>
+        var id = CallRemember(new List<RuntimeValue>
         {
             RuntimeValue.String(fact),
             RuntimeValue.Object(metadata)
         });
+        return id.Type == ValueType.String ? id.AsString() : "";
     }
 
     internal string? FindCategoryFact(string category, string? scope)

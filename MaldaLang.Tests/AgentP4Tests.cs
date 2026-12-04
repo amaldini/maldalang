@@ -379,6 +379,9 @@ print(recent.length >= 1);
         Assert.True(AgentInstance.LooksLikeMemoryQuestion("ti ricordi il progetto?"));
         Assert.True(AgentInstance.LooksLikeMemoryQuestion("what is my name?"));
         Assert.True(AgentInstance.LooksLikeMemoryQuestion("l'altra volta avevamo deciso"));
+        Assert.True(AgentInstance.LooksLikeMemoryQuestion("chi sono?"));
+        Assert.True(AgentInstance.LooksLikeMemoryQuestion("cosa sai di me?"));
+        Assert.False(AgentInstance.LooksLikeMemoryQuestion("che ore sono?"));
     }
 
     [Fact]
@@ -390,6 +393,10 @@ print(recent.length >= 1);
         Assert.Equal("Andrea Maldini", AgentInstance.TryExtractStatedName("mi chiamo Andrea Maldini e ho finito"));
         Assert.Equal("Andrea", AgentInstance.TryExtractStatedName("il mio nome è Andrea"));
         Assert.Equal("Sam", AgentInstance.TryExtractStatedName("my name is Sam, thanks"));
+        Assert.Equal("Andrea", AgentInstance.TryExtractStatedName("L'utente si chiama Andrea"));
+        Assert.Equal("Andrea", AgentInstance.TryExtractStatedName("The user's name is Andrea."));
+        Assert.Equal("Andrea", AgentInstance.TryExtractStatedName("nome: Andrea"));
+        Assert.Null(AgentInstance.TryExtractStatedName("questo si chiama parser"));
 
         var interpreter = new Interpreter.Interpreter();
         var memory = new GraphMemoryInstance();

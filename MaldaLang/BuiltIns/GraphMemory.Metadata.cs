@@ -156,7 +156,12 @@ public partial class GraphMemoryInstance
         {
             var val = metadataObj.Get(field, null);
             if (val != null && val.Type == ValueType.String && !string.IsNullOrWhiteSpace(val.AsString()))
+            {
                 description.Append(' ').Append(val.AsString());
+                if (field == "category"
+                    && string.Equals(val.AsString(), UserNameCategory, StringComparison.OrdinalIgnoreCase))
+                    description.Append(" nome name chiamo");
+            }
         }
 
         foreach (var tag in NormalizeTagsValue(metadataObj.Get("tags", null)))
