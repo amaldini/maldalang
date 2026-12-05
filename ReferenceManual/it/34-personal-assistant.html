@@ -185,7 +185,7 @@
             <li>Aggiunge il tool di ricerca web (<code>createWebSearchTool()</code>) se è presente un'API key Brave Search in config o in <code>BRAVE_SEARCH_API_KEY</code>.</li>
             <li>Crea un <code>GraphMemory</code> con <code>embedHash</code> (384 dimensioni) di default, oppure <code>embedBagOfWords</code> / <code>LlamaEmbedder</code> quando configurato. Inizializza prima di <code>load()</code> così la funzione di embedding sopravvive al reload. Carica da <code>~/.malda/memory/assistant</code> quando presente, collega la memoria con <code>agent.useMemory(memory)</code> e salva dopo ogni turno.</li>
             <li>Non incolla la memoria nel prompt. Sono attivi <code>setInjectMemoryOnThink(false)</code> e <code>setAutoRememberOnThink(false)</code>. L'assistente personale chiama <code>recall_memory(query)</code> solo quando serve un fatto precedente, e <code>remember_memory(note)</code> per conservare un fatto breve. Una domanda che cita il passato (<code>come mi chiamo</code>, <code>do you remember</code>, <code>last time</code>) esegue quella ricerca prima della risposta. Un nome detto dall'utente (<code>mi chiamo</code>, <code>il mio nome è</code>, <code>my name is</code>) viene salvato in quel turno ed è il fatto usato per rispondere al successivo <code>come mi chiamo</code>, anche dopo un riavvio. Gli altri fatti non vengono scritti a ogni turno. Alla chiusura della sessione <code>saveSessionFacts()</code> chiede al modello un riassunto breve dei fatti nuovi e salva quelli che non conosceva già. Se il processo si ferma prima, lo stesso riassunto parte all'avvio successivo. I saluti vengono ignorati. Il riassunto non viene reincollato nei prompt successivi: lo rilegge <code>recall_memory</code> o una domanda sul passato. Gli agenti develop usano <code>recall_progress</code> / <code>remember_progress</code> allo stesso modo.</li>
-            <li>Le skill in <code>~/.malda/skills</code> restano scaricate finché non si chiama <code>activate_skill(name)</code>. <code>list_skills</code> mostra nomi e descrizioni. Un file personale <code>~/.malda/assistant.malda</code> sostituisce questo script; <code>malda doctor</code> avvisa se quel file inietta ancora la memoria a ogni turno.</li>
+            <li>Le skill in <code>~/.malda/skills</code> restano scaricate finché non si chiama <code>activate_skill(name)</code>. <code>list_skills</code> mostra il nome di ogni file e una descrizione presa da <code>agentDescription</code> tra virgolette doppie, poi da <code>description</code>, poi dal primo commento <code>//</code> (<a href="#skills">34.7</a>). Un file personale <code>~/.malda/assistant.malda</code> sostituisce questo script; <code>malda doctor</code> avvisa se quel file inietta ancora la memoria a ogni turno.</li>
             <li>Quando la conversazione non entra più nel budget di contesto, i turni precedenti diventano un estratto breve più il messaggio corrente. Un rifiuto del provider per finestra troppo lunga è una sola frase con la dimensione richiesta e il limite del modello.</li>
             <li>Modalità di embedding: <code>MALDA_MEMORY_EMBED</code> o <code>config.agents.memory.embed</code> — <code>hash</code> (default), <code>bow</code> o <code>llama</code> (richiede <code>config.agents.memory.modelPath</code> o <code>providers.local_llama.embedModelPath</code>).</li>
             <li>Scope di memoria: Telegram imposta <code>MALDA_CHAT_ID</code> per messaggio; l'agente delimita letture/scritture a <code>chat:{id}</code>. Override con <code>MALDA_MEMORY_SCOPE</code> o <code>agent.setMemoryScope()</code>. Imposta <code>MALDA_MEMORY_SCOPE_PARENT=project:foo</code> così le query ereditano i fatti a livello di progetto tramite <code>scopeHierarchy</code>.</li>
@@ -271,13 +271,29 @@
         <p>Usa <code>malda cron add</code> per definire ed elencare i job, poi esegui <code>malda cron install</code> (Windows) oppure configura lo scheduler di sistema per eseguire <code>malda agent -m "message"</code> agli orari corrispondenti.</p>
 
         <h2 id="skills">34.7 Skill</h2>
-        <p>Le skill sono file MALDA in <code>~/.malda/skills/</code> che esportano tool (e opzionalmente un <code>agent</code>) per l'assistente. Puoi caricarle in due modi.</p>
-        <h3>Import statico</h3>
-        <p>Usa <code>using Alias = skills.skillname</code> per caricare <code>~/.malda/skills/skillname.malda</code> e importarne i global sotto l'alias. Per esempio:</p>
+        <p>Una skill è un file <code>.malda</code> in <code>~/.malda/skills/</code>. Il nome del file senza <code>.malda</code> è il nome della skill (<code>greeting.malda</code> è <code>greeting</code>). Il file esporta variabili di primo livello. <code>loadSkill</code> e <code>activate_skill</code> eseguono il file e leggono quelle variabili. <code>list_skills</code> non esegue il file.</p>
+        <h3>Formato del file</h3>
+        <ul>
+            <li><code>tools</code> — array. Ogni elemento è il nome di un tool registrato (<code>"greet_user"</code>) oppure un'istanza <code>Tool</code>. Un nome si aggiunge con <code>addTool</code> e deve essere già nel registro dei tool. <code>@Tool</code> nello stesso file registra il nome quando il file viene eseguito. Un'istanza si aggiunge così com'è.</li>
+            <li><code>agent</code> — <code>Agent</code> opzionale. Se è presente, <code>activate_skill</code> lo registra con <code>addSubAgent</code>.</li>
+            <li><code>agentDescription</code> — stringa opzionale. È il testo dello specialista passato a <code>addSubAgent</code>. È anche la descrizione che stampa <code>list_skills</code>, quando il sorgente contiene l'assegnazione tra virgolette doppie <code>agentDescription = "..."</code>.</li>
+            <li><code>description</code> — stringa opzionale, usata solo quando manca <code>agentDescription</code>. <code>list_skills</code> legge l'assegnazione tra virgolette doppie <code>description = "..."</code>. <code>addSubAgent</code> legge il valore dopo l'esecuzione del file.</li>
+        </ul>
+        <p><code>list_skills</code> legge il testo sorgente. Una descrizione costruita per concatenazione, o scritta con virgolette singole, per lui è invisibile. Senza nessuna delle due assegnazioni, usa il primo commento <code>//</code>. La riga stampata si ferma a 160 caratteri. Dopo l'esecuzione, <code>addSubAgent</code> usa <code>agentDescription</code>, poi <code>description</code>, poi <code>"Delegates to the " + name + " skill specialist."</code>. Un file può esportare <code>tools</code>, <code>agent</code>, o entrambi. <code>malda onboard</code> installa <code>~/.malda/skills/greeting.malda</code>. Lo stesso template è <code>Examples/Assistant/skills/greeting.malda</code>.</p>
+        <pre><code>// Greets users by name.
+@Tool("greet_user", "Greets someone by name", "...")
+function greetUserTool(args) { ... }
+var tools = ["greet_user"];
+var agentDescription = "Greets users by name using greet_user when asked to say hello.";
+var agent = new Agent("GreetingSkill", "specialist", "...", skillClient);
+agent.addTool("greet_user");</code></pre>
+        <h3>malda agent</h3>
+        <p><code>malda agent</code> non carica le skill all'avvio. <code>list_skills</code> stampa <code>name: description</code> per ogni file. <code>activate_skill(name)</code> carica quella sola skill, aggiunge i suoi tool e registra il suo <code>agent</code> quando il file lo esporta. Il nome si passa senza <code>.malda</code>. Una seconda chiamata per lo stesso nome segnala che la skill è già attiva. <code>malda doctor</code> controlla che ogni file skill faccia il parse.</p>
+        <h3>Caricamento da uno script</h3>
+        <p>Uno script può importare una skill con <code>using Alias = skills.skillname</code>. Quello carica <code>~/.malda/skills/skillname.malda</code> ed espone i suoi global sotto l'alias.</p>
         <pre><code>using GithubSkill = skills.github;
 // Then: GithubSkill.tools, GithubSkill.agent (if the skill exports them)</code></pre>
-        <h3>Caricamento dinamico</h3>
-        <p>Usa <code>loadSkillsFromDir()</code> per scansionare <code>~/.malda/skills/*.malda</code> in una sola chiamata, oppure <code>getSkillNames()</code> + <code>loadSkill(name)</code> per un controllo esplicito. Ogni skill caricata è un oggetto con i global del modulo più un campo <code>name</code>; i caricamenti falliti includono una stringa <code>error</code>. L'assistente di default usa <code>loadSkillsFromDir()</code>, aggiunge l'array <code>tools</code> di ogni skill all'agente e registra l'<code>agent</code> di ogni skill tramite <code>addSubAgent</code> quando è presente.</p>
+        <p><code>loadSkillsFromDir()</code> scansiona <code>~/.malda/skills/*.malda</code>. <code>getSkillNames()</code> elenca i nomi e <code>loadSkill(name)</code> carica un file. Ogni risultato è un oggetto con i global del modulo più <code>name</code>. Un caricamento fallito ha <code>error</code> e nessun global. <code>loadSkillsFromDir(path)</code> scansiona un'altra directory. <code>malda agent</code> non chiama queste funzioni. Uno script che vuole gli stessi agganci di <code>activate_skill</code> applica il file così:</p>
         <pre><code>var skills = loadSkillsFromDir();
 for (var i = 0; i &lt; skills.length; i++) {
   var s = skills[i];
@@ -286,21 +302,12 @@ for (var i = 0; i &lt; skills.length; i++) {
     for (var j = 0; j &lt; s.tools.length; j++) agent.addTool(s.tools[j]);
   }
   if (s.agent != null) {
-    var desc = s.agentDescription != null &amp;&amp; s.agentDescription != ""
-      ? s.agentDescription : "Delegates to the " + s.name + " skill specialist.";
+    var desc = "Delegates to the " + s.name + " skill specialist.";
+    if (s.agentDescription != null &amp;&amp; s.agentDescription != "") desc = s.agentDescription;
+    else if (s.description != null &amp;&amp; s.description != "") desc = s.description;
     agent.addSubAgent(s.agent, desc);
   }
 }</code></pre>
-        <h3>Convenzione del file skill</h3>
-        <p>Un file skill dovrebbe esportare almeno un array <code>tools</code>. Opzionalmente esporta <code>agent</code> (un'istanza <code>Agent</code>) e <code>agentDescription</code> (descrizione del tool mostrata all'orchestratore). <code>malda onboard</code> installa un template funzionante in <code>~/.malda/skills/greeting.malda</code> (tool + sub-agent). Esempio:</p>
-        <pre><code>// ~/.malda/skills/greeting.malda (installed by malda onboard)
-@Tool("greet_user", "Greets someone by name", "...")
-function greetUserTool(args) { ... }
-var tools = ["greet_user"];
-var agentDescription = "Greets users by name.";
-var agent = new Agent("GreetingSkill", "specialist", "...", skillClient);
-agent.addTool("greet_user");</code></pre>
-        <p>Metti altri file <code>.malda</code> in <code>~/.malda/skills/</code>. L'assistente li scopre e li carica automaticamente quando usi lo script di default. Esegui <code>malda doctor</code> per validare la sintassi delle skill.</p>
 
         <h2>34.8 Canali / Telegram</h2>
         <p>Puoi eseguire l'assistente su un <strong>canale</strong> così comunica con gli utenti tramite un trasporto esterno. Si usa lo stesso script dell'assistente; l'host inietta un canale che fornisce l'input (es. da Telegram) e rimanda l'output di <code>print()</code> su quel canale.</p>
