@@ -46,7 +46,7 @@ python3 scripts/sync-reference-manual-it-status.py
 | 31-full-stack-development.html | 53d1cd3c9c803144bc54da4cf6ea60cfef83a81d1a5d6d13dd7f978ecfe34979 |
 | 32-dotnet-interop.html | f724c0a340f3299a71a98b7b0431cfae5998bc59b63e2dbdfd739d248c568367 |
 | 33-device-integration.html | 6c9c181f25a28694bfed2d9ed6c873d064118bb96cdaba90584fef02ae3135f2 |
-| 34-personal-assistant.html | 6d6050ebff91a606664f4235081a15a65a5ccc68fcd6cb9560ad1f86e0152158 |
+| 34-personal-assistant.html | 4379c39393797a619c1e6eff7128e1b1545333edcde729ec114f6a49c2547ee3 |
 | 35-examples.html | b35037292a080554124f2b79f46961cdf5e887579eecf306f1d20f51f8ed60b0 |
 | 36-property-testing.html | 3f190f678e4e6ebf02160837c182741fe23d60ec09d354a1aed0972126a6a421 |
 | 37-grammar.html | ba6c920b9e85ba437de874389469b67cec1b4343a9f58d103bf3184885f2beef |
