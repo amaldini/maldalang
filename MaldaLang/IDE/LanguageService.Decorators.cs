@@ -200,15 +200,16 @@ public partial class LanguageService
         {
             Name = "MCPTool",
             Description = "MCP tool decorator",
-            Format = "@MCPTool(\"name\", \"description\", schema?)",
-            Documentation = "Registers a function as an MCP (Model Context Protocol) tool. Requires at least 2 arguments: tool name and description. Optional third argument is a MALDA schema/sum-type name (\"WeatherArgs\" or WeatherArgs), a JSON schema object string, or omitted (auto-generated string properties).",
+            Format = "@MCPTool(\"name\", \"description\", schema?, outputSchema?)",
+            Documentation = "Registers a function as an MCP (Model Context Protocol) tool. Requires at least 2 arguments: tool name and description. Optional third argument is an input schema. Optional fourth argument is an output schema (same name or JSON-schema rules). Omitting the fourth argument does not advertise outputSchema. Annotations come from @effects: no @effects sets readOnlyHint; an effect that leaves the host sets openWorldHint.",
             MinArgs = 2,
-            MaxArgs = 3,
+            MaxArgs = 4,
             ArgDescriptions = new List<string>
             {
                 "name (string): Tool identifier",
                 "description (string): Human-readable description",
-                "schema (string/name, optional): Registered schema or sum-type name, or a JSON schema object string. If omitted, auto-generated from function parameters as strings."
+                "schema (string/name, optional): Registered schema or sum-type name, or a JSON schema object string. If omitted, auto-generated from function parameters as strings.",
+                "outputSchema (string/name, optional): Registered schema or sum-type name, or a JSON schema object string, for structuredContent."
             }
         },
         ["PathParam"] = new DecoratorInfo

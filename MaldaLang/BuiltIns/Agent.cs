@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using MaldaLang.BuiltIns.MCP;
 using MaldaLang.Interpreter;
 using MaldaLang.Runtime;
 using MaldaLang.Runtime.Tracing;
@@ -49,6 +50,7 @@ public class AgentInstance : ObjectInstance
     private bool _memoryProgressToolsAdded;
     private bool _memoryToolsAdded;
     private bool _skillToolsAdded;
+    private bool _mcpDiscoveryToolsAdded;
     private readonly HashSet<string> _activatedSkills = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<string> _sessionLines = new();
     private string? _memoryScope;
@@ -81,7 +83,7 @@ public class AgentInstance : ObjectInstance
         if (name == "think" || name == "addTool" || name == "getConversation" || name == "reset" ||
             name == "addToolByName" || name == "addAllTools" || name == "getAvailableTools" || name == "addSubAgent" ||
             name == "enableMemory" || name == "useMemory" || name == "getMemory" || name == "saveMemory" || name == "remember" ||
-            name == "setAutoRememberOnThink" || name == "setInjectMemoryOnThink" || name == "setMemoryScope" || name == "setMemoryScopeParent" || name == "setMemoryScopeHierarchy" || name == "setMemoryRerank" || name == "addMemoryProgressTools" || name == "addMemoryTools" || name == "addSkillTools" || name == "saveSessionFacts" ||
+            name == "setAutoRememberOnThink" || name == "setInjectMemoryOnThink" || name == "setMemoryScope" || name == "setMemoryScopeParent" || name == "setMemoryScopeHierarchy" || name == "setMemoryRerank" || name == "addMemoryProgressTools" || name == "addMemoryTools" || name == "addSkillTools" || name == "addMcpDiscoveryTools" || name == "saveSessionFacts" ||
             name == "setContextTrimHandoff" || name == "getEstimatedContextTokens" || name == "enableTracing")
         {
             var wrapper = new FunctionValue(null, null, false, null);
@@ -1179,6 +1181,11 @@ public class AgentInstance : ObjectInstance
                 if (args.Count == 1 && args[0].Type != ValueType.String)
                     throw new Exception("addSkillTools() directory must be a string");
                 return AddSkillTools(args.Count == 1 ? args[0].AsString() : null);
+
+            case "addMcpDiscoveryTools":
+                if (args.Count != 0)
+                    throw new Exception("addMcpDiscoveryTools() expects no arguments");
+                return AddMcpDiscoveryTools();
             
             case "setMemoryScope":
                 if (args.Count != 1 || args[0].Type != ValueType.String)
@@ -1565,6 +1572,35 @@ public class AgentInstance : ObjectInstance
             "\nSkills are not loaded up front. list_skills shows names and descriptions. " +
             "activate_skill(name) loads one skill when the request needs it.");
         return RuntimeValue.Null();
+    }
+
+    public RuntimeValue AddMcpDiscoveryTools()
+    {
+        if (_mcpDiscoveryToolsAdded)
+            return RuntimeValue.Null();
+
+        var catalog = new McpDiscoveryCatalog
+        {
+            Elicit = question => _conversation?.TryAskUser(question)
+        };
+        AddTool(McpDiscoveryToolInstance.Search(catalog));
+        AddTool(McpDiscoveryToolInstance.Enable(catalog));
+        AddTool(McpDiscoveryToolInstance.Call(catalog));
+        _mcpDiscoveryToolsAdded = true;
+        AppendToSystemPrompt(
+            "\nMCP servers are not connected up front. enable_mcp_server(name, command, args) connects one. " +
+            "search_mcp_tools(query) returns names and descriptions only. " +
+            "Pass detail \"schema\" to load one tool's input schema. " +
+            "call_mcp_tool(name, arguments) is the only way to run one, so this tool list stays stable.");
+        return RuntimeValue.Null();
+    }
+
+    internal IReadOnlyList<string> RegisteredToolNames()
+    {
+        var names = new List<string>(_tools.Count);
+        foreach (var tool in _tools)
+            names.Add(tool.Name);
+        return names;
     }
 
     internal bool IsSkillActivated(string name) => _activatedSkills.Contains(name);

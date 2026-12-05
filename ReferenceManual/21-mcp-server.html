@@ -82,6 +82,15 @@ function getWeather(location, unit) {
 }</code></pre>
         <p>When that third argument is present, the host validates incoming arguments against the schema <strong>before</strong> the function body (same rules as <code>validate()</code>). <code>server.callTool("add", { a: 1, b: 2 })</code> returns <code>{ ok, data }</code> or <code>{ ok: false, error }</code> without starting STDIO. MCP <code>tools/call</code> returns <code>isError: true</code> on failure. Omitting the schema still advertises all-string properties and does not check args. Direct calls such as <code>add(1, 2)</code> are unchanged.</p>
         <p><code>server.getTools()</code> returns <code>{ name, description, inputSchema }</code> for each <code>@MCPTool</code> without starting STDIO — useful to inspect the resolved schema. Same file: <code>Examples/MCP/mcp_schema_tool.malda</code>. <code>@Tool</code> accepts the same third argument and host-validates <code>tool.execute</code> / agent invoke (see the <code>malda new agent</code> scaffold).</p>
+        <p>An optional fourth argument is an output schema, resolved the same way. When it is present, a modern <code>tools/call</code> includes <code>structuredContent</code> if the return value matches; a mismatch is <code>isError: true</code>. Omitting the fourth argument does not advertise <code>outputSchema</code>. Annotations are derived from <code>@effects</code>: no <code>@effects</code> sets <code>readOnlyHint: true</code>; an effect that leaves the host (<code>io</code>, <code>http</code>, <code>shell</code>, and the same family) sets <code>openWorldHint: true</code>. <code>destructiveHint</code> is not set. A tool with no parameters advertises <code>additionalProperties: false</code>. Same file: <code>Examples/MCP/mcp_output_schema.malda</code>.</p>
+        <pre><code>schema AddResult {
+    sum: int;
+}
+
+@MCPTool("add", "Adds two numbers together", "AddArgs", "AddResult")
+function add(a, b) {
+    return dict { "sum": int(a) + int(b) };
+}</code></pre>
 
         <h2>21.3 MCPServer</h2>
         <pre><code>var server = new MCPServer();                    // STDIO transport (default)
@@ -89,11 +98,11 @@ var server = new MCPServer("stdio");            // Explicit STDIO transport</cod
         <ul>
             <li><code>start()</code>: discover <code>@MCPTool</code> functions and serve JSON-RPC</li>
             <li><code>stop()</code>: stop the server</li>
-            <li><code>getTools()</code>: list <code>{ name, description, inputSchema }</code> (works before <code>start()</code>)</li>
+            <li><code>getTools()</code>: list <code>{ name, description, inputSchema }</code>, plus <code>outputSchema</code> and <code>annotations</code> when present (works before <code>start()</code>)</li>
             <li><code>callTool(name, args?)</code>: invoke one tool in-process; <code>{ ok, data }</code> or <code>{ ok: false, error }</code></li>
             <li><code>isRunning</code>: loop until the host disconnects</li>
         </ul>
-        <p>JSON-RPC methods implemented: <code>initialize</code>, <code>tools/list</code>, <code>tools/call</code>, <code>notifications/initialized</code>.</p>
+        <p>JSON-RPC methods implemented: <code>server/discover</code>, <code>initialize</code>, <code>tools/list</code>, <code>tools/call</code>, <code>notifications/initialized</code>. The server speaks MCP <code>2026-07-28</code> (per-request <code>_meta</code>, <code>resultType</code>, cache hints on <code>tools/list</code>) and still answers <code>initialize</code> for <code>2024-11-05</code>, <code>2025-03-26</code>, <code>2025-06-18</code>, and <code>2025-11-25</code>. <code>tools/list</code> is ordered by name and does not require a prior handshake. Server identity on the wire is <code>malda</code>.</p>
 
         <h2>21.4 MCPClient: call another server</h2>
         <p><code>MCPClient</code> starts a child process and speaks the same STDIO protocol. Same file: <code>Examples/MCP/mcp_client_example.malda</code>. Run the client from the repo root so <code>malda</code> can find the server script.</p>
@@ -111,7 +120,8 @@ var sum = client.callTool("add", {"a": 5, "b": 3});
 print(string(sum));
 
 client.disconnect();</code></pre>
-        <p><code>connect(command, args?, env?)</code> returns <code>true</code> on success. <code>callTool(name, arguments?)</code> converts the JSON result to MALDA values. Each tool from <code>getTools()</code> has <code>name</code>, <code>description</code>, and <code>schema</code>.</p>
+        <p><code>connect(command, args?, env?)</code> returns <code>true</code> on success. The client probes <code>server/discover</code> and, when that is not a modern result, falls back to <code>initialize</code> (<code>2025-11-25</code>, then <code>2024-11-05</code>). <code>callTool(name, arguments?)</code> converts the JSON result to MALDA values. <code>isError: true</code> fails the call. A missing <code>resultType</code> counts as <code>complete</code>. <code>input_required</code> asks the user once when the session has one; a batch session fails instead of reading the console. <code>destructiveHint</code> is consulted only after the host marks that server trusted. Each tool from <code>getTools()</code> has <code>name</code>, <code>description</code>, and <code>schema</code>.</p>
+        <p><code>agent.addMcpDiscoveryTools()</code> registers three stable tools — <code>search_mcp_tools</code>, <code>enable_mcp_server</code>, <code>call_mcp_tool</code> — and does not add them to <code>CodingAgent</code> or <code>MALDACodingAgent</code>. Search returns names and descriptions. Pass <code>detail: "schema"</code> for an input schema. <code>call_mcp_tool</code> is the only execution, so the prompt's tool list stays stable.</p>
         <pre><code>var client = new MCPClient("my-server");
 var connected = client.connect("python", ["-m", "mcp_server"], {"API_KEY": "secret"});</code></pre>
         <ul>

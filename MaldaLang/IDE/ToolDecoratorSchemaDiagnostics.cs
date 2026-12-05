@@ -52,27 +52,40 @@ public static class ToolDecoratorSchemaDiagnostics
                 if (decorator.Arguments == null || decorator.Arguments.Count < 3)
                     continue;
 
-                if (!TryGetSchemaName(decorator.Arguments[2], out var schemaName, out var nameLine, out var nameColumn))
-                    continue;
-
-                if (index.IsDeclaredSchemaOrSumType(schemaName))
-                    continue;
-
-                var elevate = options.ElevateTypeSeverity;
-                diagnostics.Add(new Diagnostic
-                {
-                    Severity = elevate ? DiagnosticSeverity.Error : DiagnosticSeverity.Warning,
-                    Message = elevate
-                        ? $"Unknown schema '{schemaName}' on @{decorator.Name} '{func.Name}'."
-                        : $"Unknown schema '{schemaName}' on @{decorator.Name} '{func.Name}'. Use a declared schema or sum-type name, or a JSON schema object string.",
-                    Line = Math.Max(0, nameLine - 1),
-                    Column = Math.Max(0, nameColumn - 1),
-                    SourceFile = func.SourceFile,
-                    Length = Math.Max(1, schemaName.Length),
-                    Source = "malda-schema"
-                });
+                CheckSchemaArgument(decorator, func, 2, index, options, diagnostics);
+                if (decorator.Name == "MCPTool" && decorator.Arguments.Count >= 4)
+                    CheckSchemaArgument(decorator, func, 3, index, options, diagnostics);
             }
         }
+    }
+
+    private static void CheckSchemaArgument(
+        Decorator decorator,
+        FunctionDeclaration func,
+        int argumentIndex,
+        TypeHintNameIndex index,
+        StrictTypesOptions options,
+        List<Diagnostic> diagnostics)
+    {
+        if (!TryGetSchemaName(decorator.Arguments![argumentIndex], out var schemaName, out var nameLine, out var nameColumn))
+            return;
+        if (index.IsDeclaredSchemaOrSumType(schemaName))
+            return;
+
+        var elevate = options.ElevateTypeSeverity;
+        var which = argumentIndex == 3 ? "output schema" : "schema";
+        diagnostics.Add(new Diagnostic
+        {
+            Severity = elevate ? DiagnosticSeverity.Error : DiagnosticSeverity.Warning,
+            Message = elevate
+                ? $"Unknown {which} '{schemaName}' on @{decorator.Name} '{func.Name}'."
+                : $"Unknown {which} '{schemaName}' on @{decorator.Name} '{func.Name}'. Use a declared schema or sum-type name, or a JSON schema object string.",
+            Line = Math.Max(0, nameLine - 1),
+            Column = Math.Max(0, nameColumn - 1),
+            SourceFile = func.SourceFile,
+            Length = Math.Max(1, schemaName.Length),
+            Source = "malda-schema"
+        });
     }
 
     private static bool TryGetSchemaName(

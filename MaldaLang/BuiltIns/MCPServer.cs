@@ -150,6 +150,17 @@ public class MCPServerInstance : ObjectInstance
             row.Set("description", RuntimeValue.String(tool.Description));
             var inputSchema = MCP.ToolSchemaGenerator.GenerateToolSchema(tool);
             row.Set("inputSchema", ToolSchemaResolver.FromJsonElement(inputSchema));
+            if (tool.OutputSchema.HasValue)
+                row.Set("outputSchema", ToolSchemaResolver.FromJsonElement(tool.OutputSchema.Value));
+            if (tool.ReadOnlyHint == true || tool.OpenWorldHint == true)
+            {
+                var annotations = new JsonObject();
+                if (tool.ReadOnlyHint == true)
+                    annotations.Set("readOnlyHint", RuntimeValue.Boolean(true));
+                if (tool.OpenWorldHint == true)
+                    annotations.Set("openWorldHint", RuntimeValue.Boolean(true));
+                row.Set("annotations", RuntimeValue.Object(annotations));
+            }
             tools.Add(RuntimeValue.Object(row));
         }
 

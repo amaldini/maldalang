@@ -46,9 +46,17 @@ public class MCPProtocolHandler
                 return new JsonRpcResponse { JsonRpc = "2.0" }; // No response for notifications
             }
 
+            if (McpProtocol.TryGetRequestedVersion(request.Params, out var requested) &&
+                !McpProtocol.IsSupported(requested))
+            {
+                return UnsupportedVersion(request.Id, requested);
+            }
+
             // Handle requests
             switch (request.Method)
             {
+                case "server/discover":
+                    return HandleDiscover(request);
                 case "initialize":
                     return HandleInitialize(request);
                 case "tools/list":
@@ -84,55 +92,68 @@ public class MCPProtocolHandler
         }
     }
 
+    private JsonRpcResponse HandleDiscover(JsonRpcRequest request)
+    {
+        var result = new Dictionary<string, object>
+        {
+            ["resultType"] = "complete",
+            ["supportedVersions"] = McpProtocol.SupportedVersions,
+            ["capabilities"] = ToolCapabilities(),
+            ["_meta"] = McpProtocol.ServerInfoMeta(),
+            ["ttlMs"] = McpProtocol.ListTtlMs,
+            ["cacheScope"] = McpProtocol.CacheScopePublic
+        };
+        return Success(request.Id, result);
+    }
+
     private JsonRpcResponse HandleInitialize(JsonRpcRequest request)
     {
-        if (request.Params.HasValue)
+        var requested = "2024-11-05";
+        if (request.Params.HasValue &&
+            request.Params.Value.ValueKind == JsonValueKind.Object &&
+            request.Params.Value.TryGetProperty("protocolVersion", out var versionProp) &&
+            versionProp.ValueKind == JsonValueKind.String)
         {
-            var paramsObj = request.Params.Value;
-            if (paramsObj.ValueKind == JsonValueKind.Object)
-            {
-                // Store client info if provided (can be used later)
-                // For now, just mark as initialized
-            }
+            requested = versionProp.GetString() ?? requested;
         }
 
-        // Discover tools from interpreter
+        if (!McpProtocol.IsLegacy(requested))
+            return UnsupportedVersion(request.Id, requested);
+
         DiscoverTools();
 
-        // Build capabilities
-        var capabilities = new Dictionary<string, object>
+        var result = new Dictionary<string, object>
+        {
+            ["protocolVersion"] = requested,
+            ["capabilities"] = ToolCapabilities(),
+            ["serverInfo"] = new Dictionary<string, object>
+            {
+                ["name"] = McpProtocol.ServerName,
+                ["version"] = McpProtocol.ServerVersion
+            }
+        };
+
+        return Success(request.Id, result);
+    }
+
+    private static Dictionary<string, object> ToolCapabilities()
+    {
+        return new Dictionary<string, object>
         {
             ["tools"] = new Dictionary<string, object>
             {
                 ["listChanged"] = false
             }
         };
-
-        var result = new Dictionary<string, object>
-        {
-            ["protocolVersion"] = "2024-11-05",
-            ["version"] = "1.0.0",
-            ["capabilities"] = capabilities,
-            ["serverInfo"] = new Dictionary<string, object>
-            {
-                ["name"] = "spl-mcp-server",
-                ["version"] = "1.0.0"
-            }
-        };
-
-        return new JsonRpcResponse
-        {
-            JsonRpc = "2.0",
-            Id = request.Id,
-            Result = JsonDocument.Parse(JsonSerializer.Serialize(result)).RootElement
-        };
     }
 
     private JsonRpcResponse HandleToolsList(JsonRpcRequest request)
     {
+        DiscoverTools();
+        var modern = McpProtocol.ResponseIsModern(request.Params, request.Method);
         var tools = new List<object>();
 
-        foreach (var tool in _tools.Values)
+        foreach (var tool in _tools.Values.OrderBy(t => t.Name, StringComparer.Ordinal))
         {
             var toolSchema = ToolSchemaGenerator.GenerateMCPToolSchema(tool);
             tools.Add(JsonSerializer.Deserialize<object>(toolSchema.GetRawText())!);
@@ -142,17 +163,25 @@ public class MCPProtocolHandler
         {
             ["tools"] = tools
         };
+        if (modern)
+            StampModernList(result);
 
-        return new JsonRpcResponse
-        {
-            JsonRpc = "2.0",
-            Id = request.Id,
-            Result = JsonDocument.Parse(JsonSerializer.Serialize(result)).RootElement
-        };
+        return Success(request.Id, result);
+    }
+
+    private static void StampModernList(Dictionary<string, object> result)
+    {
+        result["resultType"] = "complete";
+        result["ttlMs"] = McpProtocol.ListTtlMs;
+        result["cacheScope"] = McpProtocol.CacheScopePublic;
+        result["_meta"] = McpProtocol.ServerInfoMeta();
     }
 
     private async Task<JsonRpcResponse> HandleToolsCallAsync(JsonRpcRequest request)
     {
+        DiscoverTools();
+        var modern = McpProtocol.ResponseIsModern(request.Params, request.Method);
+
         if (!request.Params.HasValue)
         {
             return CreateErrorResponse(
@@ -206,7 +235,7 @@ public class MCPProtocolHandler
             if (tool.HasAttachedSchema &&
                 !ToolSchemaResolver.TryValidateArgs(AttachedSchema(tool), argsValue, out var schemaError))
             {
-                return CreateToolErrorResult(request.Id, schemaError);
+                return CreateToolErrorResult(request.Id, schemaError, modern);
             }
 
             RuntimeValue result;
@@ -297,12 +326,21 @@ public class MCPProtocolHandler
                 ["isError"] = false
             };
 
-            return new JsonRpcResponse
+            if (tool.OutputSchema.HasValue)
             {
-                JsonRpc = "2.0",
-                Id = request.Id,
-                Result = JsonDocument.Parse(JsonSerializer.Serialize(mcpResult)).RootElement
-            };
+                var schemaValue = ToolSchemaResolver.FromJsonElement(tool.OutputSchema.Value);
+                if (!ToolSchemaResolver.TryValidateArgs(schemaValue, result, out var outputError))
+                    return CreateToolErrorResult(request.Id, outputError, modern);
+                mcpResult["structuredContent"] = jsonResultObj;
+            }
+
+            if (modern)
+            {
+                mcpResult["resultType"] = "complete";
+                mcpResult["_meta"] = McpProtocol.ServerInfoMeta();
+            }
+
+            return Success(request.Id, mcpResult);
         }
         catch (Exception ex)
         {
@@ -541,6 +579,11 @@ public class MCPProtocolHandler
                         dict[kvp.Key] = ConvertSplToJsonObject(kvp.Value);
                     }
                 }
+                else if (obj is DictionaryInstance dictionary)
+                {
+                    foreach (var kvp in dictionary.Entries)
+                        dict[kvp.Key] = ConvertSplToJsonObject(kvp.Value);
+                }
                 else
                 {
                     // For other object types, try to get common properties
@@ -639,6 +682,7 @@ public class MCPProtocolHandler
                             CustomSchema = customSchema,
                             HasAttachedSchema = tool.HasAttachedSchema
                         };
+                        ToolSchemaGenerator.ApplyTranspiledExtras(toolDef, transpiledMethod);
                         RegisterTool(toolDef);
                     }
                 }
@@ -756,7 +800,7 @@ public class MCPProtocolHandler
         return (result, null);
     }
 
-    private JsonRpcResponse CreateToolErrorResult(object? id, string message)
+    private JsonRpcResponse CreateToolErrorResult(object? id, string message, bool modern)
     {
         var mcpResult = new Dictionary<string, object>
         {
@@ -770,12 +814,42 @@ public class MCPProtocolHandler
             },
             ["isError"] = true
         };
+        if (modern)
+        {
+            mcpResult["resultType"] = "complete";
+            mcpResult["_meta"] = McpProtocol.ServerInfoMeta();
+        }
 
+        return Success(id, mcpResult);
+    }
+
+    private JsonRpcResponse UnsupportedVersion(object? id, string requested)
+    {
+        var data = new Dictionary<string, object>
+        {
+            ["supported"] = McpProtocol.SupportedVersions,
+            ["requested"] = requested
+        };
         return new JsonRpcResponse
         {
             JsonRpc = "2.0",
             Id = id,
-            Result = JsonDocument.Parse(JsonSerializer.Serialize(mcpResult)).RootElement
+            Error = new JsonRpcError
+            {
+                Code = McpProtocol.UnsupportedProtocolVersion,
+                Message = McpProtocol.UnsupportedProtocolVersionMessage,
+                Data = McpProtocol.CloneJson(data)
+            }
+        };
+    }
+
+    private static JsonRpcResponse Success(object? id, Dictionary<string, object> result)
+    {
+        return new JsonRpcResponse
+        {
+            JsonRpc = "2.0",
+            Id = id,
+            Result = McpProtocol.CloneJson(result)
         };
     }
 

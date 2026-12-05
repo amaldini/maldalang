@@ -1,0 +1,18 @@
+schema AddArgs {
+    a: int;
+    b: int;
+}
+
+schema AddResult {
+    sum: int;
+}
+
+@MCPTool("add", "Adds two numbers", "AddArgs", AddResult)
+function add(a, b) {
+    return dict { "sum": int(a) + int(b) };
+}
+
+var tools = new MCPServer().getTools();
+io.print(tools[0].name);
+io.print(tools[0].outputSchema.properties.sum.type);
+io.print(tools[0].annotations.readOnlyHint);

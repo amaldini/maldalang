@@ -82,6 +82,15 @@ function getWeather(location, unit) {
 }</code></pre>
         <p>Se il terzo argomento è presente, l'host valida gli argomenti in ingresso rispetto allo schema <strong>prima</strong> del corpo (stesse regole di <code>validate()</code>). <code>server.callTool("add", { a: 1, b: 2 })</code> restituisce <code>{ ok, data }</code> oppure <code>{ ok: false, error }</code> senza avviare STDIO. MCP <code>tools/call</code> restituisce <code>isError: true</code> in caso di fallimento. Omettere lo schema continua ad annunciare property tutte string e non controlla gli args. Le chiamate dirette come <code>add(1, 2)</code> restano invariate.</p>
         <p><code>server.getTools()</code> restituisce <code>{ name, description, inputSchema }</code> per ogni <code>@MCPTool</code> senza avviare STDIO. Stesso file: <code>Examples/MCP/mcp_schema_tool.malda</code>. <code>@Tool</code> accetta lo stesso terzo argomento e valida in host <code>tool.execute</code> / invoke dell'agente.</p>
+        <p>Il quarto argomento opzionale è uno schema di output, risolto allo stesso modo. Se è presente, un <code>tools/call</code> moderno include <code>structuredContent</code> quando il valore di ritorno corrisponde; se non corrisponde il result ha <code>isError: true</code>. Ometterlo non annuncia <code>outputSchema</code>. Le annotation arrivano da <code>@effects</code>: senza <code>@effects</code> si imposta <code>readOnlyHint: true</code>; un effetto che esce dall'host (<code>io</code>, <code>http</code>, <code>shell</code> e la stessa famiglia) imposta <code>openWorldHint: true</code>. <code>destructiveHint</code> non viene impostato. Un tool senza parametri annuncia <code>additionalProperties: false</code>. Stesso file: <code>Examples/MCP/mcp_output_schema.malda</code>.</p>
+        <pre><code>schema AddResult {
+    sum: int;
+}
+
+@MCPTool("add", "Adds two numbers together", "AddArgs", "AddResult")
+function add(a, b) {
+    return dict { "sum": int(a) + int(b) };
+}</code></pre>
 
         <h2>21.3 MCPServer</h2>
         <pre><code>var server = new MCPServer();                    // STDIO transport (default)
@@ -89,11 +98,11 @@ var server = new MCPServer("stdio");            // Explicit STDIO transport</cod
         <ul>
             <li><code>start()</code>: scopre le funzioni <code>@MCPTool</code> e serve JSON-RPC</li>
             <li><code>stop()</code>: arresta il server</li>
-            <li><code>getTools()</code>: elenca <code>{ name, description, inputSchema }</code> (anche prima di <code>start()</code>)</li>
+            <li><code>getTools()</code>: elenca <code>{ name, description, inputSchema }</code>, più <code>outputSchema</code> e <code>annotations</code> quando presenti (anche prima di <code>start()</code>)</li>
             <li><code>callTool(name, args?)</code>: invoca un tool in-process; <code>{ ok, data }</code> oppure <code>{ ok: false, error }</code></li>
             <li><code>isRunning</code>: resta in loop finché l'host non si disconnette</li>
         </ul>
-        <p>Metodi JSON-RPC implementati: <code>initialize</code>, <code>tools/list</code>, <code>tools/call</code>, <code>notifications/initialized</code>.</p>
+        <p>Metodi JSON-RPC implementati: <code>server/discover</code>, <code>initialize</code>, <code>tools/list</code>, <code>tools/call</code>, <code>notifications/initialized</code>. Il server parla MCP <code>2026-07-28</code> (<code>_meta</code> per richiesta, <code>resultType</code>, hint di cache su <code>tools/list</code>) e risponde ancora a <code>initialize</code> per <code>2024-11-05</code>, <code>2025-03-26</code>, <code>2025-06-18</code> e <code>2025-11-25</code>. <code>tools/list</code> è ordinato per nome e non richiede un handshake precedente. L'identità sul filo è <code>malda</code>.</p>
 
         <h2>21.4 MCPClient: chiamare un altro server</h2>
         <p><code>MCPClient</code> avvia un processo figlio e parla lo stesso protocollo STDIO. Stesso file: <code>Examples/MCP/mcp_client_example.malda</code>. Esegui il client dalla root del repo così <code>malda</code> trova lo script del server.</p>
@@ -111,7 +120,8 @@ var sum = client.callTool("add", {"a": 5, "b": 3});
 print(string(sum));
 
 client.disconnect();</code></pre>
-        <p><code>connect(command, args?, env?)</code> restituisce <code>true</code> se la connessione riesce. <code>callTool(name, arguments?)</code> converte il risultato JSON in valori MALDA. Ogni tool di <code>getTools()</code> ha <code>name</code>, <code>description</code> e <code>schema</code>.</p>
+        <p><code>connect(command, args?, env?)</code> restituisce <code>true</code> se la connessione riesce. Il client prova <code>server/discover</code> e, se il risultato non è moderno, ripiega su <code>initialize</code> (<code>2025-11-25</code>, poi <code>2024-11-05</code>). <code>callTool(name, arguments?)</code> converte il risultato JSON in valori MALDA. <code>isError: true</code> fa fallire la chiamata. Un <code>resultType</code> assente vale <code>complete</code>. <code>input_required</code> chiede all'utente una sola volta se la sessione ne ha uno; una sessione batch fallisce invece di leggere la console. <code>destructiveHint</code> si consulta solo dopo che l'host ha marcato quel server come fidato. Ogni tool di <code>getTools()</code> ha <code>name</code>, <code>description</code> e <code>schema</code>.</p>
+        <p><code>agent.addMcpDiscoveryTools()</code> registra tre tool stabili — <code>search_mcp_tools</code>, <code>enable_mcp_server</code>, <code>call_mcp_tool</code> — e non li aggiunge ai bundle di <code>CodingAgent</code> o <code>MALDACodingAgent</code>. La ricerca restituisce nomi e descrizioni. Passa <code>detail: "schema"</code> per lo schema di input. <code>call_mcp_tool</code> è l'unica esecuzione, così l'elenco di tool nel prompt resta stabile.</p>
         <pre><code>var client = new MCPClient("my-server");
 var connected = client.connect("python", ["-m", "mcp_server"], {"API_KEY": "secret"});</code></pre>
         <ul>

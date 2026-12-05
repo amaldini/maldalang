@@ -334,6 +334,26 @@ public partial class ConversationInstance : ObjectInstance
         _inputProvider = inputProvider;
     }
 
+    /// <summary>
+    /// One question through the same input provider as <c>ask_user</c>.
+    /// Returns null when this session has no user (batch).
+    /// </summary>
+    public string? TryAskUser(string question)
+    {
+        if (_inputProvider == null || string.IsNullOrWhiteSpace(question))
+            return null;
+        try
+        {
+            if (_inputProvider.HasQueuedInput())
+                return _inputProvider.GetQueuedInput();
+            return _inputProvider.GetInputAsync(question).GetAwaiter().GetResult();
+        }
+        catch (InputRequiredException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>The system prompt currently sent with each request.</summary>
     internal string SystemPromptText => _systemPrompt;
 

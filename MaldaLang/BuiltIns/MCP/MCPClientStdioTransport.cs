@@ -148,6 +148,20 @@ public class MCPClientStdioTransport : IDisposable
         }
     }
 
+    public async Task SendNotificationAsync(JsonRpcRequest request)
+    {
+        if (!_isRunning || _stdin == null)
+            throw new InvalidOperationException("Transport is not running");
+
+        request.Id = null;
+        var json = JsonSerializer.Serialize(request, new JsonSerializerOptions
+        {
+            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+        });
+        await _stdin.WriteLineAsync(json);
+        await _stdin.FlushAsync();
+    }
+
     public async Task<JsonRpcResponse> SendRequestAsync(JsonRpcRequest request)
     {
         if (!_isRunning || _stdin == null)

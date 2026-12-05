@@ -399,7 +399,7 @@ public partial class CSharpTranspiler
                     ? named.Value
                     : decorator.Arguments[i];
                 // Bare schema/sum-type names on @Tool / @MCPTool are not C# identifiers.
-                if (i == 2 &&
+                if ((i == 2 || (i == 3 && decorator.Name == "MCPTool")) &&
                     arg is IdentifierExpression schemaName &&
                     (decorator.Name == "Tool" || decorator.Name == "MCPTool"))
                 {

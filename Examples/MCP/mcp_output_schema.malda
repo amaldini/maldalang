@@ -1,0 +1,45 @@
+// @MCPTool fourth argument is an output schema name.
+// No @effects → readOnlyHint. @effects("io") → openWorldHint. No STDIO.
+
+schema AddArgs {
+    a: int;
+    b: int;
+}
+
+schema AddResult {
+    sum: int;
+}
+
+@MCPTool("add", "Adds two numbers", "AddArgs", "AddResult")
+function add(a, b) {
+    return dict { "sum": int(a) + int(b) };
+}
+
+@effects("io")
+@MCPTool("read_note", "Reads a note")
+function readNote(path) {
+    return path;
+}
+
+@MCPTool("ping", "No parameters")
+function ping() {
+    return "ok";
+}
+
+var server = new MCPServer();
+var tools = server.getTools();
+var i = 0;
+while (i < tools.length) {
+    var t = tools[i];
+    if (t.name == "add") {
+        io.print(t.outputSchema.properties.sum.type);
+        io.print(t.annotations.readOnlyHint);
+    }
+    if (t.name == "read_note") {
+        io.print(t.annotations.openWorldHint);
+    }
+    if (t.name == "ping") {
+        io.print(t.inputSchema.additionalProperties);
+    }
+    i = i + 1;
+}

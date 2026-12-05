@@ -104,14 +104,19 @@ Compact rules for generating correct `.malda`. Prefer this over scraping HTML ma
   `Examples/Tools/capability_http_mcp_shell.malda`.
   Few-shots: `docs/llm/few-shot/26_tool_cap_read.malda`,
   `docs/llm/few-shot/42_cap_http_mcp_shell.malda`.
-  `@MCPTool("name", "desc", schema?)` / `@Tool(...)` optional third argument is a
-  registered schema or sum-type name (`"AddArgs"` or `AddArgs`), a JSON schema object
-  string, or omitted (all parameters advertised as strings, no host check).
-  An attached schema is enforced on `MCPServer.callTool`, MCP `tools/call`,
-  `tool.execute`, and agent invoke — same rules as `validate()`.
-  `new MCPServer().getTools()` returns `{ name, description, inputSchema }` without
-  starting STDIO. Example: `Examples/MCP/mcp_schema_tool.malda`.
-  Few-shots: `docs/llm/few-shot/31_mcptool_schema.malda`, `32_mcptool_validate.malda`.
+  `@MCPTool("name", "desc", schema?, outputSchema?)` / `@Tool(...)` optional third
+  argument is a registered schema or sum-type name (`"AddArgs"` or `AddArgs`), a JSON
+  schema object string, or omitted (all parameters advertised as strings, no host check).
+  `@MCPTool` optional fourth argument is an output schema, same resolution rules.
+  Omitting it does not advertise `outputSchema`. An attached input schema is enforced
+  on `MCPServer.callTool`, MCP `tools/call`, `tool.execute`, and agent invoke — same
+  rules as `validate()`. No `@effects` sets `readOnlyHint`; an effect that leaves the
+  host (`io`, `http`, `shell`, …) sets `openWorldHint`. `destructiveHint` is not set.
+  `new MCPServer().getTools()` returns `{ name, description, inputSchema }` and, when
+  present, `outputSchema` and `annotations`, without starting STDIO.
+  Example: `Examples/MCP/mcp_schema_tool.malda`, `Examples/MCP/mcp_output_schema.malda`.
+  Few-shots: `docs/llm/few-shot/31_mcptool_schema.malda`, `32_mcptool_validate.malda`,
+  `50_mcptool_output.malda`.
   Without `await`, you get a `PromptInstance` (schema attached when resolvable and no
   `gather:`). `evalPrompt(instance, fixture)` (or `instance.eval(fixture)`) runs the same
   extract / validate / coerce path as `await` on a dict or LLM-shaped JSON string — no

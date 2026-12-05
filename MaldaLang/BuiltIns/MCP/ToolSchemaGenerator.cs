@@ -18,6 +18,11 @@ public class MCPToolDefinition
     public string FunctionName { get; set; } = "";
     public JsonElement? CustomSchema { get; set; }
     public bool HasAttachedSchema { get; set; }
+    public JsonElement? OutputSchema { get; set; }
+    /// <summary>True only when the function has no <c>@effects</c> decorator.</summary>
+    public bool? ReadOnlyHint { get; set; }
+    /// <summary>True when an <c>@effects</c> name leaves the host (io, http, shell, …).</summary>
+    public bool? OpenWorldHint { get; set; }
     public MethodInfo? TranspiledMethod { get; set; } // For transpiled tools
 }
 
@@ -57,15 +62,85 @@ public static class ToolSchemaGenerator
                 customSchema = ToolSchemaResolver.ToJsonElement(resolved);
         }
 
-        return new MCPToolDefinition
+        JsonElement? outputSchema = null;
+        if (decorator.Arguments.Count >= 4)
+        {
+            var outputValue = EvaluateDecoratorArgument(decorator.Arguments[3], interpreter);
+            var resolvedOutput = ToolSchemaResolver.Resolve(outputValue);
+            if (resolvedOutput != null)
+                outputSchema = ToolSchemaResolver.ToJsonElement(resolvedOutput);
+        }
+
+        var definition = new MCPToolDefinition
         {
             Name = toolName,
             Description = description,
             Function = function,
             FunctionName = functionName,
             CustomSchema = customSchema,
-            HasAttachedSchema = customSchema.HasValue
+            HasAttachedSchema = customSchema.HasValue,
+            OutputSchema = outputSchema
         };
+        ApplyEffectAnnotations(definition, function.Decorators, interpreter);
+        return definition;
+    }
+
+    public static void ApplyTranspiledExtras(MCPToolDefinition definition, MethodInfo method)
+    {
+        var sawEffects = false;
+        foreach (var attr in method.GetCustomAttributes(false))
+        {
+            var typeName = attr.GetType().Name;
+            var args = attr.GetType().GetProperty("Arguments")?.GetValue(attr) as object[];
+            if (args == null)
+                continue;
+
+            if ((typeName == "MCPToolAttribute" || typeName.EndsWith("Attribute") &&
+                    typeName.Substring(0, typeName.Length - 9) == "MCPTool") &&
+                args.Length >= 4 && args[3] != null)
+            {
+                var resolved = ToolSchemaResolver.Resolve(RuntimeValue.String(args[3].ToString() ?? ""));
+                if (resolved != null)
+                    definition.OutputSchema = ToolSchemaResolver.ToJsonElement(resolved);
+            }
+
+            if (typeName.Equals("effectsAttribute", StringComparison.OrdinalIgnoreCase))
+            {
+                sawEffects = true;
+                foreach (var arg in args)
+                {
+                    if (McpProtocol.IsOpenWorldEffect(arg?.ToString()))
+                        definition.OpenWorldHint = true;
+                }
+            }
+        }
+
+        if (!sawEffects)
+            definition.ReadOnlyHint = true;
+    }
+
+    private static void ApplyEffectAnnotations(
+        MCPToolDefinition definition,
+        List<Decorator>? decorators,
+        Interpreter interpreter)
+    {
+        var effects = decorators?.FirstOrDefault(d =>
+            string.Equals(d.Name, "effects", StringComparison.OrdinalIgnoreCase));
+        if (effects == null)
+        {
+            definition.ReadOnlyHint = true;
+            return;
+        }
+
+        if (effects.Arguments == null)
+            return;
+
+        foreach (var arg in effects.Arguments)
+        {
+            var value = EvaluateDecoratorArgument(arg, interpreter);
+            if (value.Type == ValueType.String && McpProtocol.IsOpenWorldEffect(value.AsString()))
+                definition.OpenWorldHint = true;
+        }
     }
 
     public static JsonElement GenerateToolSchema(MCPToolDefinition tool)
@@ -118,7 +193,10 @@ public static class ToolSchemaGenerator
             }
         }
 
-        schema["required"] = required;
+        if (required.Count > 0)
+            schema["required"] = required;
+        if (properties.Count == 0)
+            schema["additionalProperties"] = false;
 
         return JsonDocument.Parse(JsonSerializer.Serialize(schema)).RootElement;
     }
@@ -133,6 +211,17 @@ public static class ToolSchemaGenerator
             ["description"] = tool.Description,
             ["inputSchema"] = parameterSchema
         };
+
+        if (tool.OutputSchema.HasValue)
+            toolSchema["outputSchema"] = tool.OutputSchema.Value;
+
+        var annotations = new Dictionary<string, object>();
+        if (tool.ReadOnlyHint == true)
+            annotations["readOnlyHint"] = true;
+        if (tool.OpenWorldHint == true)
+            annotations["openWorldHint"] = true;
+        if (annotations.Count > 0)
+            toolSchema["annotations"] = annotations;
 
         return JsonDocument.Parse(JsonSerializer.Serialize(toolSchema)).RootElement;
     }

@@ -46,6 +46,14 @@ public class MCPToolInstance : ToolInstance
             // Convert JSON result back to MALDA RuntimeValue
             return ConvertJsonToSPL(result);
         }
+        catch (McpToolFailedException ex)
+        {
+            return RuntimeValue.String("Error: " + ex.Message);
+        }
+        catch (McpInputRequiredException ex)
+        {
+            return RuntimeValue.String("Error: " + ex.Message);
+        }
         catch (Exception ex)
         {
             return RuntimeValue.String($"Error executing MCP tool '{_toolName}': {ex.Message}");

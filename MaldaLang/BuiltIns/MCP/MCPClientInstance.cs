@@ -301,7 +301,7 @@ public class MCPClientInstance : ObjectInstance
 
         try
         {
-            _client.DiscoverToolsAsync()
+            _client.DiscoverToolsAsync(force: true)
                 .GetAwaiter()
                 .GetResult();
             

@@ -38,6 +38,7 @@ After generating a snippet, diagnose with `malda check path.malda --json` before
 | `29_runprogram_in_step.malda` | `step result = runProgram(prog)` (durable; plan JSON is input) |
 | `31_mcptool_schema.malda` | `@MCPTool` third arg is a schema name; `getTools()` prints `inputSchema` |
 | `32_mcptool_validate.malda` | `MCPServer.callTool` host-validates args against the attached schema |
+| `50_mcptool_output.malda` | `@MCPTool` fourth arg is an output schema; `getTools()` prints `outputSchema` and `readOnlyHint` |
 | `33_check_malda.malda` | `createCheckMaldaTool` + `execute` on a snippet (same report as `malda check --json`) |
 | `34_agents_team.malda` | `agents.team` + graph `rel`/`contract` + `handoff` (offline, no LLM) |
 | `35_agents_kind.malda` | `agents.define` `kind: "CodingAgent"` (offline, no LLM) |

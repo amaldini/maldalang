@@ -277,6 +277,43 @@ public class McpToolSchemaTests : TestBase
     }
 
     [Fact]
+    public void Example_McpOutputSchema_PrintsHints()
+    {
+        var path = PlanningPaths.ResolveRepoFile("Examples", "MCP", "mcp_output_schema.malda");
+        var output = RunProgram(File.ReadAllText(path));
+        Assert.Contains("integer", output, StringComparison.Ordinal);
+        Assert.Contains("true", output, StringComparison.Ordinal);
+        Assert.Contains("false", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FewShot_McpToolOutput_RunsUnderInterpreter()
+    {
+        var path = PlanningPaths.ResolveRepoFile("docs", "llm", "few-shot", "50_mcptool_output.malda");
+        var output = RunProgram(File.ReadAllText(path));
+        Assert.Contains("add", output, StringComparison.Ordinal);
+        Assert.Contains("integer", output, StringComparison.Ordinal);
+        Assert.Contains("true", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void UnknownOutputSchemaName_Throws()
+    {
+        var ex = Assert.ThrowsAny<Exception>(() => RunProgram("""
+            schema AddArgs {
+                a: int;
+                b: int;
+            }
+            @MCPTool("add", "Adds", "AddArgs", "NotAResult")
+            function add(a, b) {
+                return a;
+            }
+            new MCPServer().getTools();
+            """));
+        Assert.Contains("NotAResult", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void FewShot_McpToolValidate_RunsUnderInterpreter()
     {
         var path = PlanningPaths.ResolveRepoFile("docs", "llm", "few-shot", "32_mcptool_validate.malda");
