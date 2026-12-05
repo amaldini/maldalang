@@ -843,6 +843,112 @@ public class GraphMemoryTests : TestBase
     }
 
     [Fact]
+    public void Recall_FindsUserNameWithoutTheStoredWording()
+    {
+        var (memory, interpreter) = NewMemory();
+        Remember(memory, interpreter, "The user's name is Andrea.", "user-name");
+        Remember(memory, interpreter, "The user lives in Milan.", null);
+
+        var byQuestion = RecallFacts(memory, interpreter, "come mi chiamo?");
+        Assert.Contains("Andrea", byQuestion[0]);
+        var byKey = RecallFacts(memory, interpreter, "nome");
+        Assert.Contains("Andrea", byKey[0]);
+
+        var other = RecallFacts(memory, interpreter, "che ore sono?");
+        Assert.DoesNotContain(other, line => line.Contains("Andrea", StringComparison.Ordinal));
+
+        var who = RecallFacts(memory, interpreter, "chi sono?");
+        Assert.Contains(who, line => line.Contains("Andrea", StringComparison.Ordinal));
+        Assert.Contains(who, line => line.Contains("Milan", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Recall_PrefersCloserScopeAndStillReadsTheParent()
+    {
+        var (memory, interpreter) = NewMemory();
+        memory.ReplaceCategoryFact(GraphMemoryInstance.UserNameCategory, "The user's name is Bianca.", "team:alpha");
+
+        var parentHits = RecallFacts(memory, interpreter, "come mi chiamo?", "chat:1", "chat:1", "team:alpha", "global");
+        Assert.Contains("Bianca", parentHits[0]);
+
+        memory.ReplaceCategoryFact(GraphMemoryInstance.UserNameCategory, "The user's name is Andrea.", "chat:1");
+        var childHits = RecallFacts(memory, interpreter, "nome", "chat:1", "chat:1", "team:alpha", "global");
+        Assert.Contains("Andrea", childHits[0]);
+        Assert.DoesNotContain("Bianca", childHits[0]);
+    }
+
+    [Fact]
+    public void RecallMemory_SavesNameSlotAndFindsItByAnotherKey()
+    {
+        var (memory, interpreter) = NewMemory();
+        var remember = MemoryProgressToolInstance.CreateRememberMemoryTool(memory, interpreter);
+        var note = new JsonObject();
+        note.Set("note", RuntimeValue.String("L'utente si chiama Andrea"));
+        remember.ExecuteMemoryTool(RuntimeValue.Object(note));
+
+        var recall = MemoryProgressToolInstance.CreateRecallMemoryTool(memory, interpreter, "chat:9");
+        var args = new JsonObject();
+        args.Set("query", RuntimeValue.String("nome"));
+        var found = recall.ExecuteMemoryTool(RuntimeValue.Object(args)).AsString();
+        Assert.Contains("The user's name is Andrea.", found);
+
+        args.Set("query", RuntimeValue.String("che ore sono?"));
+        var other = recall.ExecuteMemoryTool(RuntimeValue.Object(args)).AsString();
+        Assert.DoesNotContain("Andrea", other);
+    }
+
+    private static (GraphMemoryInstance Memory, MaldaLang.Interpreter.Interpreter Interpreter) NewMemory()
+    {
+        var memory = new GraphMemoryInstance();
+        var interpreter = new MaldaLang.Interpreter.Interpreter();
+        memory.CallMethod("initialize", new List<RuntimeValue>(), interpreter);
+        return (memory, interpreter);
+    }
+
+    private static void Remember(GraphMemoryInstance memory, MaldaLang.Interpreter.Interpreter interpreter, string fact, string? category)
+    {
+        var meta = new JsonObject();
+        meta.Set("type", RuntimeValue.String("semantic"));
+        if (!string.IsNullOrWhiteSpace(category))
+            meta.Set("category", RuntimeValue.String(category));
+        memory.CallMethod("remember", new List<RuntimeValue>
+        {
+            RuntimeValue.String(fact),
+            RuntimeValue.String(""),
+            RuntimeValue.Object(meta)
+        }, interpreter);
+    }
+
+    private static List<string> RecallFacts(
+        GraphMemoryInstance memory,
+        MaldaLang.Interpreter.Interpreter interpreter,
+        string question,
+        string? scope = null,
+        params string[] hierarchy)
+    {
+        var args = new List<RuntimeValue>
+        {
+            RuntimeValue.String(question),
+            RuntimeValue.Integer(5)
+        };
+        if (scope != null || hierarchy.Length > 0)
+        {
+            var options = new JsonObject();
+            if (!string.IsNullOrWhiteSpace(scope))
+                options.Set("scope", RuntimeValue.String(scope));
+            if (hierarchy.Length > 0)
+            {
+                options.Set(
+                    "scopeHierarchy",
+                    RuntimeValue.Array(hierarchy.Select(RuntimeValue.String).ToList()));
+            }
+            args.Add(RuntimeValue.Object(options));
+        }
+        var results = memory.CallMethod("recall", args, interpreter);
+        return results.AsArray().Select(GraphMemoryInstance.FormatMemoryLine).ToList();
+    }
+
+    [Fact]
     public void ProgressTool_AppliesMemoryScope()
     {
         var memory = new GraphMemoryInstance();

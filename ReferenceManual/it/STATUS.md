@@ -32,7 +32,7 @@ python3 scripts/sync-reference-manual-it-status.py
 | 17-database.html | cb5bd5b7668c0d9335bb6109551b855329dcf215561a9e46f1938e9deb07c0a2 |
 | 18-actors.html | a45a8badc9c6bd7171e077923635e1ab09810e134ee9ea2c9030b1534f19dbc6 |
 | 19-agent-orchestration.html | 2fc1174501d5fdc9cb9c107159eabdecef376a7a3155123adb4d80898a78b250 |
-| 20-graph-memory.html | 7aff487a69f9fa881f476c067ac7245ad132919219e558ec801afd72ef074d95 |
+| 20-graph-memory.html | 8eff78cf5556c253e625fbad4a4b2c7cfbb5f7c76ab5a685437556187fbb36de |
 | 21-mcp-server.html | 43a67327404e4da8b64fabc624d12dccfffec65dea759af6ce80fc9c945002de |
 | 22-acp.html | df7cf4ae2c1878c56965df58d1672fff10deec1f8aa607bf4d60d2b9651673cc |
 | 23-durable-workflows.html | fc2f459e4d54047d6668fbf4636fdd1a226503f78802d295302f142ac13b190c |

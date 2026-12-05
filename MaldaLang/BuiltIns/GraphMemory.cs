@@ -84,7 +84,7 @@ public partial class GraphMemoryInstance : ObjectInstance
             name == "forgetByScope" || name == "forgetByCategory" || name == "forgetByTag" ||
             name == "getLastQueryDiagnostics" ||
             name == "startKbWatch" || name == "stopKbWatch" ||
-            name == "ask")
+            name == "ask" || name == "recall")
         {
             var wrapper = new FunctionValue(null, null, false, null);
             wrapper.BuiltInInstance = this;
@@ -112,6 +112,8 @@ public partial class GraphMemoryInstance : ObjectInstance
                     return CallQuery(args);
                 case "ask":
                     return CallAsk(args);
+                case "recall":
+                    return CallRecall(args);
                 case "getRecent":
                     return CallGetRecent(args);
                 case "addCodeElement":
