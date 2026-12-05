@@ -693,7 +693,10 @@ const FALLBACK_GLOSSARY_EN = [
             "evalPrompt()"
         ],
         "href": "13-built-in-functions.html#evalPrompt",
-        "summary": "Run a prompt against a fixture without calling a model — useful in tests."
+        "summary": "Check one prompt against a fixture, with no model. Useful in tests. The host program that sets clients, kind, tools, and memory is the harness.",
+        "also": [
+            "19-agent-orchestration.html#inference-harness"
+        ]
     },
     {
         "id": "actor",
@@ -748,6 +751,22 @@ const FALLBACK_GLOSSARY_EN = [
         "also": [
             "13-built-in-functions.html#agent-teams",
             "15-graphs.html"
+        ]
+    },
+    {
+        "id": "harness",
+        "term": "Harness",
+        "aliases": [
+            "inference harness",
+            "coding harness",
+            "harness"
+        ],
+        "href": "19-agent-orchestration.html#inference-harness",
+        "summary": "The host program. For each role it sets the client, kind, tools, and memory (memoryScope or GraphMemory), then the routing policy, the budget, and when to stop. Prompts and the team graph stay the same when clients are swapped.",
+        "also": [
+            "19-agent-orchestration.html#agents-define",
+            "19-agent-orchestration.html#agent-class",
+            "20-graph-memory.html"
         ]
     },
     {
@@ -1710,7 +1729,10 @@ const FALLBACK_GLOSSARY_IT = [
             "evalPrompt()"
         ],
         "href": "13-built-in-functions.html#evalPrompt",
-        "summary": "Esegue un prompt su un fixture senza chiamare un modello — utile nei test."
+        "summary": "Controlla un solo prompt contro un fixture, senza modello. Utile nei test. Il programma host che fissa client, kind, tool e memoria è l'harness.",
+        "also": [
+            "19-agent-orchestration.html#inference-harness"
+        ]
     },
     {
         "id": "actor",
@@ -1767,6 +1789,24 @@ const FALLBACK_GLOSSARY_IT = [
         "also": [
             "13-built-in-functions.html#agent-teams",
             "15-graphs.html"
+        ]
+    },
+    {
+        "id": "harness",
+        "term": "Harness",
+        "aliases": [
+            "inference harness",
+            "coding harness",
+            "harness",
+            "harness di inferenza",
+            "harness di coding"
+        ],
+        "href": "19-agent-orchestration.html#inference-harness",
+        "summary": "Il programma host. Per ogni ruolo fissa il client, il kind, i tool e la memoria (memoryScope o GraphMemory), poi la politica di instradamento, il budget e quando fermarsi. Prompt e grafo del team restano gli stessi quando si scambiano i client.",
+        "also": [
+            "19-agent-orchestration.html#agents-define",
+            "19-agent-orchestration.html#agent-class",
+            "20-graph-memory.html"
         ]
     },
     {

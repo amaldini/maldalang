@@ -12,7 +12,7 @@ python3 scripts/sync-reference-manual-it-status.py
 | File | EN SHA-256 |
 |------|------------|
 | index.html | 85a9f1434a043b446a214baae0f2d63fef3c0a8dd17f440f7565af72f7b6bcd3 |
-| learn.html | edb90ee204f2fc1b87006c050cb13fa69f2087d103db6e52b4232ccd1b080cde |
+| learn.html | 9418c51212aac029064172b08c2134ee8d8a37b9772fa1adce39e66e5445e8cc |
 | 01-introduction.html | 32207428b5465663110c0153c91a33256caa681ed0a281100b55007a1ee06d71 |
 | 02-tools.html | db6ab92f34edf620b229c3aa051e83345ce2cb1b901752e9ade23630d4d0030d |
 | 03-lexical-structure.html | f5a2a7d7441dd9a820c4e7a99852fbec627890804f561c016c75f82084384eb1 |
@@ -22,16 +22,16 @@ python3 scripts/sync-reference-manual-it-status.py
 | 07-expressions.html | fc4af0ee9dec1ba94d8f4f581d0a6eb34ff9493a9e2dc8b415619735507b0c64 |
 | 08-control-structures.html | f0c33350153802c4353d550ed94c4ea8d9f24826c994553bdd5dbabe6c5d7180 |
 | 09-functions.html | 310fea8f60aef34840d2c15349ef54b4cc142e651529cb2d223d725a4c9a1482 |
-| 10-prompts.html | b4e5a8096d264992217380bf576188d204c54f830f22cb73d1f0825988e13877 |
+| 10-prompts.html | 0661cad36ee5e0afcc5f487cc3ee32cbc9cad3e68486e9466d532727a403faf0 |
 | 11-classes-objects.html | 8d0f9d15ea51bf592410c6955d83116bd536864776a54f3b1077924dcb7c1966 |
 | 12-input-output.html | eb638bbffdf9426916160c06c7a08556df70cc394005380e51ab4ced71586a1f |
-| 13-built-in-functions.html | ebe9d3e2ebc32ca086cf442c9ae5dd9c1955bbe294ca83cf757d239f006ae111 |
+| 13-built-in-functions.html | fc6a56c840c00d185d19b5c47ea432e1a9ce4c6686e29953f09907c5d1a1da1a |
 | 14-neural-nets.html | 9ab68d5c27c9619e06d609cd47aa16b91e4e1a1ad2c0c468ba74927d6ba8c9bb |
 | 15-graphs.html | dd3497713f451e46598f47aae70bb6256c5e3de8fbb37f7dcbf459fd0734a61a |
 | 16-vectordb.html | 7c30868b7f3e9cb2c3fc1895aae0a28f776607c34235a62947b3c889ba545e65 |
 | 17-database.html | cb5bd5b7668c0d9335bb6109551b855329dcf215561a9e46f1938e9deb07c0a2 |
 | 18-actors.html | a45a8badc9c6bd7171e077923635e1ab09810e134ee9ea2c9030b1534f19dbc6 |
-| 19-agent-orchestration.html | 7c1351a2a346901762f21b9302d1482016fe8c0cd988f11531d9bc7d9945061e |
+| 19-agent-orchestration.html | 2fc1174501d5fdc9cb9c107159eabdecef376a7a3155123adb4d80898a78b250 |
 | 20-graph-memory.html | 7aff487a69f9fa881f476c067ac7245ad132919219e558ec801afd72ef074d95 |
 | 21-mcp-server.html | 43a67327404e4da8b64fabc624d12dccfffec65dea759af6ce80fc9c945002de |
 | 22-acp.html | df7cf4ae2c1878c56965df58d1672fff10deec1f8aa607bf4d60d2b9651673cc |

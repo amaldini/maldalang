@@ -716,7 +716,7 @@ print(label);</code></pre>
         <p>Vedi <code>Examples/Basics/as_variant.malda</code> e <code>docs/llm/few-shot/25_as_variant.malda</code>.</p>
 
         <h3 id="evalPrompt">13.7.1.2 evalPrompt(prompt, fixture, typeName?)</h3>
-        <p>Harness offline su un <code>PromptInstance</code>: fixture in, valore coercizzato out. <strong>Non</strong> chiama un LLM, non consuma <code>@budget</code> e non esegue il round gather. La fixture è un dict/oggetto oppure una stringa JSON in forma LLM (fence markdown e un <code>{ … }</code> circostante si estraggono come con <code>await</code>). La forma del risultato è quella di <code>validate</code>:</p>
+        <p>Fixture offline su un <code>PromptInstance</code>: fixture in, valore coercizzato out. Il programma host che fissa client, <code>kind</code>, tool e memoria è l'<a href="19-agent-orchestration.html#inference-harness">harness</a>. <strong>Non</strong> chiama un LLM, non consuma <code>@budget</code> e non esegue il round gather. La fixture è un dict/oggetto oppure una stringa JSON in forma LLM (fence markdown e un <code>{ … }</code> circostante si estraggono come con <code>await</code>). La forma del risultato è quella di <code>validate</code>:</p>
         <ul>
             <li>In caso di successo: <code>{ ok: true, data }</code> — <code>data</code> è ciò che avrebbe restituito <code>await prompt … -&gt; Type</code> (oggetto per uno schema, <strong>variant</strong> per un sum type, valore programma per <code>program(Api)</code>).</li>
             <li>In caso di fallimento extract / parse / schema: <code>{ ok: false, error }</code>. Nessun ciclo di repair.</li>

@@ -715,7 +715,7 @@ print(label);</code></pre>
         <p>See <code>Examples/Basics/as_variant.malda</code> and <code>docs/llm/few-shot/25_as_variant.malda</code>.</p>
 
         <h3 id="evalPrompt">13.7.1.2 evalPrompt(prompt, fixture, typeName?)</h3>
-        <p>Offline fixture in/out on a <code>PromptInstance</code>. Does <strong>not</strong> call an LLM, consume <code>@budget</code>, or run a gather tool round. The fixture is a dict/object or an LLM-shaped JSON string (markdown fences and a surrounding <code>{ … }</code> extract the same way <code>await</code> does). The result shape matches <code>validate</code>:</p>
+        <p>Offline fixture in/out on one <code>PromptInstance</code>. The host program that sets clients, <code>kind</code>, tools, and memory is the <a href="19-agent-orchestration.html#inference-harness">harness</a>. Does <strong>not</strong> call an LLM, consume <code>@budget</code>, or run a gather tool round. The fixture is a dict/object or an LLM-shaped JSON string (markdown fences and a surrounding <code>{ … }</code> extract the same way <code>await</code> does). The result shape matches <code>validate</code>:</p>
         <ul>
             <li>On success: <code>{ ok: true, data }</code> — <code>data</code> is what <code>await prompt … -&gt; Type</code> would have returned (object for a schema, <strong>variant</strong> for a sum type, program value for <code>program(Api)</code>).</li>
             <li>On extract / parse / schema failure: <code>{ ok: false, error }</code>. There is no repair loop.</li>

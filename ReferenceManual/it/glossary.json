@@ -229,7 +229,8 @@
       "term": "evalPrompt",
       "aliases": ["evalPrompt()"],
       "href": "13-built-in-functions.html#evalPrompt",
-      "summary": "Esegue un prompt su un fixture senza chiamare un modello — utile nei test."
+      "also": ["19-agent-orchestration.html#inference-harness"],
+      "summary": "Controlla un solo prompt contro un fixture, senza modello. Utile nei test. Il programma host che fissa client, kind, tool e memoria è l'harness."
     },
     {
       "id": "actor",
@@ -269,6 +270,18 @@
         "15-graphs.html"
       ],
       "summary": "Team multi-agente dichiarativi: agents.define / agents.team collegano spec di ruolo a un grafo diretto. Gli hop tipizzati restano solo validazione se think non è true."
+    },
+    {
+      "id": "harness",
+      "term": "Harness",
+      "aliases": ["inference harness", "coding harness", "harness", "harness di inferenza", "harness di coding"],
+      "href": "19-agent-orchestration.html#inference-harness",
+      "also": [
+        "19-agent-orchestration.html#agents-define",
+        "19-agent-orchestration.html#agent-class",
+        "20-graph-memory.html"
+      ],
+      "summary": "Il programma host. Per ogni ruolo fissa il client, il kind, i tool e la memoria (memoryScope o GraphMemory), poi la politica di instradamento, il budget e quando fermarsi. Prompt e grafo del team restano gli stessi quando si scambiano i client."
     },
     {
       "id": "tool",

@@ -1269,6 +1269,15 @@ print(badOut.skipped[0]);</code></pre>
         </ul>
         <p>Few-shot per gli agenti: <code>docs/llm/few-shot/34_agents_team.malda</code> fino a <code>41_agents_plan_out.malda</code>, più <code>49_inference_harness.malda</code>. La topologia statica del team (grafi / plan letterali) è anche segnalata come <code>malda-agents</code> da <code>malda check</code> — vedi <a href="24-agentic-runs.html">24.10</a>.</p>
         <h3 id="inference-harness">19.17.9 Harness di inferenza</h3>
+        <div class="info-box">
+            <strong>Un harness è il programma host.</strong> Per ogni ruolo fissa il client, il <code>kind</code>, i <code>tools</code> e la memoria (<code>memoryScope</code>, oppure <code>enableMemory</code> / <code>useMemory</code> per una GraphMemory). Poi fissa la politica di instradamento, il <code>@budget</code> e quando fermarsi. Prompt e grafo del team restano gli stessi quando si scambiano i client.
+            <ul>
+                <li><code>evalPrompt</code> controlla un <code>PromptInstance</code> contro un fixture, senza modello. Vedi <a href="13-built-in-functions.html#evalPrompt">13.7.1.2</a>.</li>
+                <li><code>kind</code>, <code>tools</code> e <code>memoryScope</code> sono campi della spec in <a href="#agents-define">19.17.1</a>. Le chiamate di memoria sono in <a href="#agent-class">19.7</a> e nel <a href="20-graph-memory.html">20. GraphMemory</a>.</li>
+                <li><code>Examples/Agents/inference_harness.malda</code> mostra client, ruoli e grafo. I tre membri sono <code>Agent</code> di default, senza tool e senza memoria.</li>
+            </ul>
+            <p>Le pagine che citano l'harness degli snippet parlano del runner che esegue gli esempi di questo manuale.</p>
+        </div>
         <p>Un harness di coding tiene gli id dei modelli sui client e la politica di instradamento in funzioni ordinarie. <code>tierFor</code> manda la bozza comune al client open-weight. Il client chiuso scrive un verdetto breve su un arco <code>review</code>, e riscrive la bozza quando la posta in gioco è alta o la bozza open fallisce <code>validate</code>. Una escalation, poi stop. <code>@budget(cost:)</code> limita un turno live. Con <code>think: false</code> e le fixture, un registro di prezzi dichiarati per tier (open <code>0</code>, closed una costante) sostituisce <code>usage.cost</code>.</p>
         <p>Golden offline: <code>Examples/Agents/inference_harness.malda</code>. Few-shot: <code>docs/llm/few-shot/49_inference_harness.malda</code>. In un'esecuzione live assegna <code>LlamaCppClient</code> (o un server compatibile OpenAI che ospiti tu) al client open e <code>OpenRouterClient</code> o <code>LLMClient</code> al client closed. Prompt, grafo del team e registro restano gli stessi quando quei client vengono scambiati. Tieni <code>await prompt</code> fuori dal corpo di un workflow; una pipeline durevole esegue il modello dentro uno <code>step</code> memoizzato (vedi <code>Examples/Workflows/runprogram_in_step.malda</code>).</p>
         <div class="see-also">
