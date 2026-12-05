@@ -334,12 +334,16 @@ public partial class ConversationInstance : ObjectInstance
         _inputProvider = inputProvider;
     }
 
+    /// <summary>The system prompt currently sent with each request.</summary>
+    internal string SystemPromptText => _systemPrompt;
+
     /// <summary>
     /// Sets the system prompt without clearing messages. Used when restoring from a trace replay.
     /// </summary>
     public void SetSystemPrompt(string systemPrompt)
     {
         _systemPrompt = systemPrompt ?? "";
+        ReplaceSystemMessageContent(_systemPrompt);
     }
 
     /// <summary>

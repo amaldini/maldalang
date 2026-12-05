@@ -385,6 +385,130 @@ print(recent.length >= 1);
     }
 
     [Fact]
+    public void ClockFact_UsesTheGivenLocalInstant()
+    {
+        var guessed = new DateTimeOffset(2025, 7, 2, 15, 0, 0, TimeSpan.FromHours(2));
+        var fact = AgentInstance.FormatClockFact(guessed);
+        Assert.Contains("Wednesday, 2 July 2025, 15:00", fact);
+        Assert.Contains("mercoledì 2 luglio 2025", fact);
+        Assert.Contains("2025-07-02", fact);
+        Assert.Contains("UTC+02:00", fact);
+        Assert.Contains("Do not invent a date.", fact);
+
+        var today = new DateTimeOffset(2026, 12, 5, 11, 17, 0, TimeSpan.FromHours(1));
+        var stamped = AgentInstance.WithClock("You are helpful.", today);
+        Assert.Contains("Saturday, 5 December 2026, 11:17", stamped);
+        Assert.Contains("sabato 5 dicembre 2026", stamped);
+        Assert.Contains("2026-12-05", stamped);
+        Assert.StartsWith("You are helpful.", stamped);
+
+        var next = AgentInstance.WithClock(stamped + "\n\n## Later note", today.AddDays(1));
+        Assert.Contains("Sunday, 6 December 2026", next);
+        Assert.DoesNotContain("2026-12-05", next);
+        Assert.Contains("## Later note", next);
+        Assert.Equal(1, CountOf(next, AgentInstance.ClockPrefix));
+    }
+
+    [Fact]
+    public void LooksLikeClockQuestion_MatchesDateQuestionsOnly()
+    {
+        Assert.True(AgentInstance.LooksLikeClockQuestion("che giorno é oggi?"));
+        Assert.True(AgentInstance.LooksLikeClockQuestion("che giorno è oggi?"));
+        Assert.True(AgentInstance.LooksLikeClockQuestion("che giorno e' oggi?"));
+        Assert.True(AgentInstance.LooksLikeClockQuestion("che ore sono?"));
+        Assert.True(AgentInstance.LooksLikeClockQuestion("che giorno siamo?"));
+        Assert.True(AgentInstance.LooksLikeClockQuestion("qual'è la data di oggi?"));
+        Assert.True(AgentInstance.LooksLikeClockQuestion("what day is it?"));
+        Assert.True(AgentInstance.LooksLikeClockQuestion("what's the time?"));
+        Assert.False(AgentInstance.LooksLikeClockQuestion("ciao, come mi chiamo?"));
+        Assert.False(AgentInstance.LooksLikeClockQuestion("ah bene, e qual'é il mio nome?"));
+        Assert.False(AgentInstance.LooksLikeClockQuestion("che giorno vieni?"));
+    }
+
+    [Fact]
+    public void Think_StampsLocalClockAndAttachesItToDateQuestions()
+    {
+        var client = new LLMClientInstance
+        {
+            ApiUrl = "https://example.invalid",
+            ApiKey = "",
+            Model = "test"
+        };
+        var agent = new AgentInstance();
+        agent.Initialize("Assistant", "personal assistant", "Help.", client);
+
+        TryThink(agent, "ciao");
+        var system = SystemMessage(agent);
+        var before = DateTimeOffset.Now.ToString("yyyy-MM-dd");
+        Assert.Contains(AgentInstance.ClockPrefix.Trim(), system);
+        Assert.Contains(before, system);
+        Assert.Equal("ciao", LastUserMessage(agent));
+
+        TryThink(agent, "che giorno é oggi?");
+        var dated = LastUserMessage(agent);
+        Assert.StartsWith("che giorno é oggi?", dated);
+        Assert.Contains(AgentInstance.ClockPrefix.Trim(), dated);
+        Assert.Contains(DateTimeOffset.Now.ToString("yyyy-MM-dd"), dated);
+        Assert.Contains("Do not invent a date.", dated);
+        Assert.Equal(1, CountOf(SystemMessage(agent), AgentInstance.ClockPrefix));
+
+        TryThink(agent, "Final question");
+        Assert.Equal("Final question", LastUserMessage(agent));
+    }
+
+    private static void TryThink(AgentInstance agent, string message)
+    {
+        try
+        {
+            agent.Think(RuntimeValue.String(message));
+        }
+        catch
+        {
+            // The dummy client has no network. The prompt is assembled before the request.
+        }
+    }
+
+    private static string SystemMessage(AgentInstance agent)
+    {
+        var conversation = agent.GetConversation().AsObject() as ConversationInstance;
+        Assert.NotNull(conversation);
+        foreach (var message in conversation!.GetMessages().AsArray())
+        {
+            var obj = message.AsObject();
+            if (obj.Get("role").AsString() == "system")
+                return obj.Get("content").AsString();
+        }
+        throw new System.Exception("missing system message");
+    }
+
+    private static string LastUserMessage(AgentInstance agent)
+    {
+        var conversation = agent.GetConversation().AsObject() as ConversationInstance;
+        Assert.NotNull(conversation);
+        string? last = null;
+        foreach (var message in conversation!.GetMessages().AsArray())
+        {
+            var obj = message.AsObject();
+            if (obj.Get("role").AsString() == "user")
+                last = obj.Get("content").AsString();
+        }
+        Assert.NotNull(last);
+        return last!;
+    }
+
+    private static int CountOf(string text, string needle)
+    {
+        var count = 0;
+        var index = 0;
+        while ((index = text.IndexOf(needle, index, StringComparison.Ordinal)) >= 0)
+        {
+            count++;
+            index += needle.Length;
+        }
+        return count;
+    }
+
+    [Fact]
     public void StatedName_IsSavedAndFoundAfterReload()
     {
         Assert.Null(AgentInstance.TryExtractStatedName("ciao come stai?"));
