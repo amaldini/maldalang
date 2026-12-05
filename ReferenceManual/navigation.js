@@ -770,6 +770,18 @@ const FALLBACK_GLOSSARY_EN = [
         ]
     },
     {
+        "id": "golden",
+        "term": "Golden",
+        "aliases": [
+            "golden",
+            "goldens",
+            "offline golden",
+            "offline goldens"
+        ],
+        "href": "19-agent-orchestration.html#team-examples",
+        "summary": "An offline example whose printed output is the reference. It makes no model call. Interpreter and transpile are compared on that output."
+    },
+    {
         "id": "tool",
         "term": "Tools",
         "aliases": [
@@ -1808,6 +1820,19 @@ const FALLBACK_GLOSSARY_IT = [
             "19-agent-orchestration.html#agent-class",
             "20-graph-memory.html"
         ]
+    },
+    {
+        "id": "golden",
+        "term": "Golden",
+        "aliases": [
+            "golden",
+            "goldens",
+            "offline golden",
+            "golden offline",
+            "offline goldens"
+        ],
+        "href": "19-agent-orchestration.html#team-examples",
+        "summary": "Un esempio offline il cui output stampato è il riferimento. Non chiama un modello. Interprete e transpile si confrontano su quell'output."
     },
     {
         "id": "tool",

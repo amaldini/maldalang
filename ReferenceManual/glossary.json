@@ -282,6 +282,13 @@
       "summary": "The host program. For each role it sets the client, kind, tools, and memory (memoryScope or GraphMemory), then the routing policy, the budget, and when to stop. Prompts and the team graph stay the same when clients are swapped."
     },
     {
+      "id": "golden",
+      "term": "Golden",
+      "aliases": ["golden", "goldens", "offline golden", "offline goldens"],
+      "href": "19-agent-orchestration.html#team-examples",
+      "summary": "An offline example whose printed output is the reference. It makes no model call. Interpreter and transpile are compared on that output."
+    },
+    {
       "id": "tool",
       "term": "Tools",
       "aliases": ["@Tool", "Tool", "createReadFileTool", "createWebFetchTool"],

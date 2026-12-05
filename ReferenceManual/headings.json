@@ -2005,6 +2005,12 @@
   },
   {
     "file": "20-graph-memory.html",
+    "level": 3,
+    "id": "",
+    "title": "20.3.16 Multi-key recall (recall)"
+  },
+  {
+    "file": "20-graph-memory.html",
     "level": 2,
     "id": "",
     "title": "20.4 Finding Related Nodes"

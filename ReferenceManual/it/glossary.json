@@ -284,6 +284,13 @@
       "summary": "Il programma host. Per ogni ruolo fissa il client, il kind, i tool e la memoria (memoryScope o GraphMemory), poi la politica di instradamento, il budget e quando fermarsi. Prompt e grafo del team restano gli stessi quando si scambiano i client."
     },
     {
+      "id": "golden",
+      "term": "Golden",
+      "aliases": ["golden", "goldens", "offline golden", "golden offline", "offline goldens"],
+      "href": "19-agent-orchestration.html#team-examples",
+      "summary": "Un esempio offline il cui output stampato è il riferimento. Non chiama un modello. Interprete e transpile si confrontano su quell'output."
+    },
+    {
       "id": "tool",
       "term": "Tool",
       "aliases": ["@Tool", "Tool", "createReadFileTool", "createWebFetchTool"],
