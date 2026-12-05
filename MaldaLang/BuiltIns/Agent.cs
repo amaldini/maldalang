@@ -5,6 +5,7 @@ namespace MaldaLang.BuiltIns;
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using MaldaLang.Interpreter;
@@ -363,7 +364,12 @@ public class AgentInstance : ObjectInstance
                 // A missed lookup must not block the turn.
             }
         }
-        
+
+        var clock = DateTimeOffset.Now;
+        if (LooksLikeClockQuestion(userText))
+            prompt += FormatClockSuffix(clock);
+        RefreshClock(clock);
+
         _conversation.AddUserMessage(prompt, attachments);
         var timeoutMs = promptOrInstance.Type == ValueType.Object &&
                         promptOrInstance.AsObject() is PromptInstance boundedPrompt &&
@@ -486,6 +492,95 @@ public class AgentInstance : ObjectInstance
         if (string.IsNullOrWhiteSpace(text))
             return false;
         return MemoryQuestionPattern.IsMatch(text);
+    }
+
+    /// <summary>One line, so a later edit after it survives the next refresh.</summary>
+    internal const string ClockPrefix = "[Current local date and time:] ";
+
+    internal static string FormatClockFact(DateTimeOffset now)
+    {
+        var en = now.ToString("dddd, d MMMM yyyy, HH:mm", CultureInfo.InvariantCulture);
+        var it = now.ToString("dddd d MMMM yyyy", CultureInfo.GetCultureInfo("it-IT"));
+        var iso = now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var offset = now.ToString("zzz", CultureInfo.InvariantCulture);
+        return en + " (" + it + ", " + iso + ", UTC" + offset + "). Use this clock for today's date and the current time. Do not invent a date.";
+    }
+
+    internal static string FormatClockSuffix(DateTimeOffset now)
+    {
+        return "\n" + ClockPrefix + FormatClockFact(now) + "\n";
+    }
+
+    internal static string WithClock(string? systemPrompt, DateTimeOffset now)
+    {
+        var text = systemPrompt ?? "";
+        var line = ClockPrefix + FormatClockFact(now);
+        var start = text.IndexOf(ClockPrefix, StringComparison.Ordinal);
+        if (start < 0)
+            return text.Length == 0 ? line : text.TrimEnd() + "\n\n" + line;
+        var end = text.IndexOf('\n', start);
+        if (end < 0)
+            end = text.Length;
+        return text.Substring(0, start) + line + text.Substring(end);
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex ClockQuestionPattern = new(
+        @"\b(?:" +
+        @"che\s+giorno\s+e'?(?:\s+oggi)?" +
+        @"|che\s+giorno\s+oggi" +
+        @"|che\s+giorno\s+siamo" +
+        @"|oggi\s+che\s+giorno" +
+        @"|che\s+data(?:\s+e'?)?(?:\s+oggi)?" +
+        @"|data\s+di\s+oggi" +
+        @"|che\s+ore\s+sono" +
+        @"|che\s+ora\s+e" +
+        @"|qual\s*'?\s*e\s+(?:la\s+)?data" +
+        @"|what\s+day\s+is\s+(?:it|today)" +
+        @"|what(?:'s|\s+is)\s+(?:the\s+)?(?:date|time|day)" +
+        @"|what\s+time\s+is\s+it" +
+        @"|today'?s\s+date" +
+        @"|current\s+(?:date|time|day)" +
+        @")\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase
+        | System.Text.RegularExpressions.RegexOptions.CultureInvariant
+        | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    internal static bool LooksLikeClockQuestion(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+        return ClockQuestionPattern.IsMatch(FoldClockText(text));
+    }
+
+    private static string FoldClockText(string text)
+    {
+        var folded = new System.Text.StringBuilder(text.Length);
+        foreach (var ch in text)
+        {
+            folded.Append(ch switch
+            {
+                'à' or 'á' or 'â' or 'ä' => 'a',
+                'À' or 'Á' or 'Â' or 'Ä' => 'A',
+                'è' or 'é' or 'ê' or 'ë' => 'e',
+                'È' or 'É' or 'Ê' or 'Ë' => 'E',
+                'ì' or 'í' or 'î' or 'ï' => 'i',
+                'Ì' or 'Í' or 'Î' or 'Ï' => 'I',
+                'ò' or 'ó' or 'ô' or 'ö' => 'o',
+                'Ò' or 'Ó' or 'Ô' or 'Ö' => 'O',
+                'ù' or 'ú' or 'û' or 'ü' => 'u',
+                'Ù' or 'Ú' or 'Û' or 'Ü' => 'U',
+                '\u2019' or '`' => '\'',
+                _ => ch
+            });
+        }
+        return folded.ToString();
+    }
+
+    private void RefreshClock(DateTimeOffset now)
+    {
+        if (_conversation == null)
+            return;
+        _conversation.SetSystemPrompt(WithClock(_conversation.SystemPromptText, now));
     }
 
     internal const string UserNameCategory = GraphMemoryInstance.UserNameCategory;
