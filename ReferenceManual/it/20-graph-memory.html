@@ -402,7 +402,7 @@ var manual = grounded.wrap(also.value, also.citations);</code></pre>
             <li>Se la domanda riguarda chi è l'utente, o una domanda sull'utente non trova nulla, aggiunge i fatti <code>semantic</code> recenti di quegli scope.</li>
         </ul>
         <p>Un <code>remember</code> con <code>category: "user-name"</code> indicizza anche gli alias <code>nome</code>, <code>name</code> e <code>chiamo</code>. <code>maxResults</code> vale 5 se manca. <code>scope</code>, <code>scopeHierarchy</code> e <code>scopeParent</code> sono gli stessi di <code>query</code>.</p>
-        <pre><code>var memory = new GraphMemory();
+        <pre><code data-run="true" data-expect="The user's name is Andrea.\ntrue\ntrue">var memory = new GraphMemory();
 memory.initialize();
 memory.remember("The user's name is Andrea.", "", { "type": "semantic", "category": "user-name" });
 memory.remember("The user lives in Milan.", "", { "type": "semantic" });
